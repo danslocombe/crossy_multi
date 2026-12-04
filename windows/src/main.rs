@@ -58,6 +58,7 @@ mod config_manager;
 mod config_types;
 mod file_watcher;
 mod functional_test;
+mod screen_shader;
 
 #[cfg(feature = "steam")]
 mod steam;
@@ -364,37 +365,7 @@ fn main() {
                 raylib_sys::BeginDrawing();
                 raylib_sys::ClearBackground(BLACK);
 
-                let settings = crate::settings::get();
-
-                //if (settings.crt_shader) {
-                {
-                    //let iTime_ptr: *const i32 = std::ptr::from_ref(&client.screen_shader.iTime);
-                    let iTime_ptr: *const i32 = std::ptr::from_ref(&client.visual_effects.t);
-                    raylib_sys::SetShaderValue(client.screen_shader.shader, client.screen_shader.shader_iTime_loc, iTime_ptr.cast(), raylib_sys::ShaderUniformDataType::SHADER_UNIFORM_INT as i32);
-
-                    let crt: i32 = if settings.crt {1} else {0};
-                    let crt_ptr: *const i32 = std::ptr::from_ref(&crt);
-                    raylib_sys::SetShaderValue(client.screen_shader.shader, client.screen_shader.shader_crt_loc, crt_ptr.cast(), raylib_sys::ShaderUniformDataType::SHADER_UNIFORM_INT as i32);
-
-                    let vignette: i32 = if settings.vignette {1} else {0};
-                    let vignette_ptr: *const i32 = std::ptr::from_ref(&vignette);
-                    raylib_sys::SetShaderValue(client.screen_shader.shader, client.screen_shader.shader_vignette_loc, vignette_ptr.cast(), raylib_sys::ShaderUniformDataType::SHADER_UNIFORM_INT as i32);
-
-                    let mut amp = client.visual_effects.noise * screen_shader_config().noise_amp_mult;
-                    if (!settings.flashing) {
-                        amp = 0.0;
-                    }
-                    let amp_ptr: *const f32 = std::ptr::from_ref(&amp);
-                    raylib_sys::SetShaderValue(client.screen_shader.shader, client.screen_shader.shader_amp_loc, amp_ptr.cast(), raylib_sys::ShaderUniformDataType::SHADER_UNIFORM_FLOAT as i32);
-                    raylib_sys::BeginShaderMode(client.screen_shader.shader);
-                }
-
-                raylib_sys::DrawTexturePro(framebuffer.texture, mapping_info.source, mapping_info.destination, raylib_sys::Vector2{ x: 0.0, y: 0.0 }, 0.0, WHITE);
-
-                //if (settings.crt_shader) {
-                {
-                    raylib_sys::EndShaderMode();
-                }
+                client.screen_shader.draw_framebuffer(client.visual_effects.t, client.visual_effects.noise, framebuffer.texture, &mapping_info);
 
                 //if (!client.trailer_mode) {
                     //raylib_sys::DrawFPS(raylib_sys::GetScreenWidth() - 100, 20);
@@ -588,48 +559,6 @@ impl FrameBufferToScreenInfo {
     }}
 }
 
-#[derive(Debug, Default, FieldsInspect)]
-pub struct ScreenShaderConfig {
-    // Screen shader disturbance per unit of VisualEffects::noise.
-    pub noise_amp_mult: f32,
-}
-
-pub static mut g_screen_shader_config: MaybeUninit<ScreenShaderConfig> = MaybeUninit::uninit();
-
-pub fn screen_shader_config() -> &'static ScreenShaderConfig {
-    unsafe { g_screen_shader_config.assume_init_ref() }
-}
-
-struct ScreenShader {
-    shader: raylib_sys::Shader,
-    shader_iTime_loc: i32,
-    shader_crt_loc: i32,
-    shader_vignette_loc: i32,
-    shader_amp_loc: i32,
-}
-
-impl ScreenShader {
-    pub fn new() -> Self {
-        unsafe {
-            let path = format!("{}/shaders/pause.fs", resource_dir());
-            let shader = raylib_sys::LoadShader(std::ptr::null(), c_str_leaky(&path));
-            if shader.id == raylib_sys::rlGetShaderIdDefault() || shader.locs.is_null() {
-                err!("Could not load screen shader {}", path);
-            }
-            let shader_iTime_loc = raylib_sys::GetShaderLocation(shader, c_str_leaky("iTime"));
-            let shader_crt_loc = raylib_sys::GetShaderLocation(shader, c_str_leaky("crt"));
-            let shader_vignette_loc = raylib_sys::GetShaderLocation(shader, c_str_leaky("vignette"));
-            let shader_amp_loc = raylib_sys::GetShaderLocation(shader, c_str_leaky("amp"));
-            Self {
-                shader,
-                shader_iTime_loc,
-                shader_crt_loc,
-                shader_vignette_loc,
-                shader_amp_loc,
-            }
-        }
-    }
-}
 fn dan_lerp_v2(p0: V2, p: V2, k: f32) -> V2 {
     V2::new(dan_lerp(p0.x, p.x, k), dan_lerp(p0.y, p.y, k))
 }

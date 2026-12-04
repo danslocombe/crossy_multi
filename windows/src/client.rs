@@ -27,7 +27,7 @@ pub struct Client {
     pub entities: EntityManager,
     pub visual_effects: VisualEffects,
 
-    pub screen_shader: crate::ScreenShader,
+    pub screen_shader: crate::screen_shader::ScreenShader,
 
     pub big_text_controller: crate::bigtext::BigTextController,
     pub player_input_controller: PlayerInputController,
@@ -153,7 +153,7 @@ impl Client {
             entities,
             prop_controller: PropController::new(),
             visual_effects: VisualEffects::default(),
-            screen_shader: crate::ScreenShader::new(),
+            screen_shader: crate::screen_shader::ScreenShader::load(),
             big_text_controller: Default::default(),
             player_input_controller: PlayerInputController::default(),
             prev_rules: Default::default(),

@@ -60,7 +60,7 @@ pub fn init_config_watcher() {
     unsafe {
         let mut registrations = Vec::new();
 
-        register_config!(registrations, ScreenShaderConfig, crate::g_screen_shader_config);
+        register_config!(registrations, ScreenShaderConfig, crate::screen_shader::g_screen_shader_config);
         register_config!(registrations, RowColorsConfig, crate::client::g_row_colors_config);
         register_config!(registrations, CameraConfig, crate::client::g_camera_config);
         register_config!(registrations, VisualEffectsConfig, crate::client::g_visual_effects_config);
