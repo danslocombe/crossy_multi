@@ -46,7 +46,7 @@ cargo test --manifest-path windows/Cargo.toml --no-default-features --test funct
   the game panicked.
 - `cargo test` runs `windows/tests/functional.rs`, an integration test that finds every
   `windows/tests/functional/*.test` and runs the binary (`env!("CARGO_BIN_EXE_roadtoads")`) on each, one process
-  per test, several in parallel. Each test shows up as its own result with the game's output on failure.
+  per test, several in parallel. Local only, no CI. Each test shows up as its own result with the game's output on failure.
   Running the binary as a subprocess keeps all test code out of the game and isolates the game's globals.
 - `--trace` prints an event log (see Event trace), for writing tests and debugging failures.
 - `--out <dir>` is where failure captures and traces go (default `tmp/functional/<test name>/`).
@@ -100,42 +100,62 @@ With the frame cap off, a 3000-tick test at N=16 is about 190 frames: well under
 
 ## Test file format
 
-Line based like `--input-file`, one directive per line, `#` comments. Ticks are absolute.
+Metadata, then one input track per controller, then expectations. One directive per line, `#` comments.
 
 ```
-# The arrows player hops into the first road and is run over; wasd survives and wins the round.
+# p1 hops into traffic and dies; p2 survives and wins round 1.
 seed car_death_1
-command start_round 2
+ticks 700
+controllers 2
+start round
 
-repeat arrows up 10 9 6
+p1: 9 w8*6
+p2:
 
-by 120 dead arrows
-at 120 alive wasd
+by 120 dead p1
+at 120 alive p2
 by 400 state RoundCooldown
-by 700 wins wasd 1
-by 700 state RoundWarmup
+by 700 wins p2 1
 at 700 round 2
-end 700
 ```
 
-### Setup
+### Metadata
 
 | Directive | Meaning |
 |---|---|
-| `seed <seed>` | Required. The map seed. |
-| `command <console command...>` | Run a console command before tick 1 (in order), e.g. `start_round 3`, `skip_title`, `set <variant> <value>`. |
-| `end <tick>` | Required. The run stops after this tick; any `by` not yet met fails. |
+| `seed <seed>` | Required. The map seed. Fixed seeds tie tests to map generation on purpose: a generation change shows up as failing tests, which are checked and re-recorded with `--trace`. |
+| `ticks <n>` | Required. Run length; the run stops after tick `n` and any `by` not yet met fails. |
+| `controllers <n>` | Required, 1 to 6. Track `pN` is bound to the Nth device in join order: arrows, wasd, pad0..pad3. |
+| `start title \| lobby \| round` | Where tick 1 begins. `title`: the real title screen (an `x` press moves on). `lobby`: the title is skipped; players join with their first press, as in real play. `round`: `start_round <controllers>`, so tick 1 is the first tick of round 1 with every controller joined. Default `lobby`. |
+| `command <console command...>` | Run a console command before tick 1, after `start` (in order), e.g. `set <variant> <value>`. |
 
-### Input
+### Tracks
 
-| Directive | Meaning |
-|---|---|
-| `press <device> <dir> <tick>` | As in `--input-file`. Devices `arrows`, `wasd`, `pad0`..`pad3`; dirs `up`, `down`, `left`, `right`. |
-| `repeat <device> <dir> <first> <every> <count>` | As in `--input-file`. |
-| `random <device> <seed> <first> <last> <every>` | A press in a random direction (`FroggyRand` from `seed`) every `every` ticks: monkey testing. |
+`p<N>: <tokens>` gives controller N's inputs from tick 1. A controller with no line, or an empty one, presses
+nothing.
 
-A press on an unbound device joins a new player, as in real play. Players are referred to by device in
-expectations; the test runner reads the device → `PlayerId` binding from `PlayerInputController`.
+A token is `<buttons><wait>`: the buttons are pressed on the current tick, then the track waits `<wait>` ticks
+before its next token, so a token takes `1 + wait` ticks.
+
+- Buttons: `w` `a` `s` `d` for up, left, down, right, and `x` for action. Several letters press several buttons on
+  the same tick.
+- Wait: a number, default 0 (`a` is `a0`). A token with no buttons is a pure wait: `30` idles for 30 ticks.
+- Repeats: `w8*6` repeats a token 6 times; `(a2 d2)*3` repeats a group.
+- Spaces between tokens are optional: `a10as0x10` and `a10 as0 x10` are the same.
+
+`a10as0x10`: tick 1 left; ticks 2-11 idle; tick 12 left and down; tick 13 action; ticks 14-23 idle; then
+nothing.
+
+A press is one tick of the key going down, which is what movement reads (holding a direction does nothing more
+in this game). With two directions on the same tick the device read takes one in its usual priority (left,
+right, up, down), as a real keyboard would; the game's input is one direction per tick. `x` does nothing in
+gameplay today; on the title screen it is the "press any key" that moves on, and it will be menu select if menu
+tests are added.
+
+A track that runs past `ticks` is a script error. Tracks drive `scripted_input` (pressed buttons per device per
+tick), so with `start lobby` a controller's first press joins its player, exactly like real play.
+
+Phase 2 (monkey testing): `p<N>: random <seed> <every>` presses a random direction every `every` ticks.
 
 ### Expectations
 
@@ -156,14 +176,14 @@ Conditions (state after the tick; all read from `client.timeline.top_state()` or
 | `state <Lobby\|RoundWarmup\|Round\|RoundCooldown\|EndWinner\|EndAllLeft>` | `rules_state.fst` is that variant. |
 | `round <n>` | `fst.get_round_id() == n`. |
 | `players <n>` | `player_states.count_populated() == n`. |
-| `joined <device>` / `not_joined <device>` | The device has a player. |
-| `alive <device>` / `dead <device>` / `not_in_game <device>` | `fst.get_player_alive(id)`. |
-| `at_pos <device> <x> <y>` | The player is stationary at grid `(x, y)`. |
-| `moving <device>` | The player is mid-hop. |
-| `pushed <device>` | The player is being pushed (`MovingState::push_info.pushed_by`). |
-| `wins <device> <n>` | `fst.winner_counts()` for the player is `n`. |
-| `winner <device>` | `fst` is `EndWinner` with that player. |
-| `skin <device> <skin>` | The client's `PlayerLocal` has that skin. |
+| `joined pN` / `not_joined pN` | Controller N's device has a player (the runner reads the device → `PlayerId` binding from `PlayerInputController`). |
+| `alive pN` / `dead pN` / `not_in_game pN` | `fst.get_player_alive(id)`. |
+| `at_pos pN <x> <y>` | The player is stationary at grid `(x, y)`. |
+| `moving pN` | The player is mid-hop. |
+| `pushed pN` | The player is being pushed (`MovingState::push_info.pushed_by`). |
+| `wins pN <n>` | `fst.winner_counts()` for the player is `n`. |
+| `winner pN` | `fst` is `EndWinner` with that player. |
+| `skin pN <skin>` | The client's `PlayerLocal` has that skin. |
 | `corpses <n>`, `crowns <n>` | Client entity counts (visual consequences of a death / win). |
 | `title` | The title screen is showing. |
 | `not <cond>` | Negation. |
@@ -189,10 +209,10 @@ tick (no core changes):
 
 ```
 t=1     state Round (round 1)
-t=10    arrows P1 hop up (7,8)->(7,7)
-t=118   arrows P1 died (road, (7,3))
+t=10    p1 hop up (7,8)->(7,7)
+t=118   p1 died (road, (7,3))
 t=240   state RoundCooldown
-t=480   wasd P2 wins round 1 (1 win)
+t=480   p2 wins round 1 (1 win)
 t=480   state RoundWarmup (round 2)
 ```
 
@@ -206,9 +226,8 @@ Phase 2: golden traces. `trace_golden` in a test compares the whole trace with a
 
 ## Determinism check
 
-`--test <file> --determinism` runs the test twice in one process (resetting the client and the global entity
-id counter between runs, or as two processes from the harness) and fails if the event traces differ. The
-monkey test runs this way.
+`determinism` in a test file makes the harness run it twice (two processes) and fail if the event traces
+differ. The monkey test runs this way.
 
 ## First tests
 
@@ -216,38 +235,41 @@ Seeds are picked by running with `--trace` until the map gives the wanted situat
 
 | Test | Script | Expectations |
 |---|---|---|
-| `lobby_join` | `skip_title`; press arrows, wasd, pad0 at different ticks. | `players` goes 1, 2, 3 at the right ticks; each device `joined`. |
-| `lobby_drown` | `skip_title`; join arrows; hop down into the lobby river. | `by` the hop end: `not_joined arrows`, `players 0`. |
-| `lobby_raft_start` | `skip_title`; join two players; walk both onto the raft. | `by`: `state RoundWarmup`, `round 1`. |
-| `car_death` | `start_round 2`; arrows hops up into traffic. | `dead arrows`, `alive wasd`, `corpses 1`, then `RoundCooldown`, `wins wasd 1`, round 2 starts. |
+| `title_to_lobby` | `start title`; p1 presses `x`. | `title` until the press, then `state Lobby`, `not title`. |
+| `lobby_join` | `start lobby`, 3 controllers pressing at different ticks. | `players` goes 1, 2, 3 at the right ticks; each `joined`. |
+| `lobby_drown` | `start lobby`; p1 joins and hops down into the lobby river. | `by` the hop end: `not_joined p1`, `players 0`. |
+| `lobby_raft_start` | `start lobby`; two players walk onto the raft. | `by`: `state RoundWarmup`, `round 1`. |
+| `car_death` | `start round`, 2 controllers; p1 hops up into traffic. | `dead p1`, `alive p2`, `corpses 1`, then `RoundCooldown`, `wins p2 1`, round 2 starts. |
 | `river_drown` | A seed with a river near the start; hop into the water off the logs. | `dead`, no corpse (drownings leave bubbles). |
-| `push` | `start_round 2`; two players side by side, one hops into the other. | `pushed`, the pushed player's position moved by one. |
-| `game_winner` | `start_round 2`; the same player wins three rounds. | `winner wasd` then `state Lobby`, `crowns`. |
-| `screen_kill` | `start_round 2`; one player hops up steadily, the other stays. | The idle player dies off the bottom of the screen. |
-| `monkey` | `start_round 4`; `random` on all four devices for 6000 ticks, `--determinism`. | No panic; identical traces. |
+| `push` | `start round`; two players side by side, one hops into the other. | `pushed`, the pushed player's position moved by one. |
+| `game_winner` | `start round`; the same player wins three rounds. | `winner p2` then `state Lobby`, `crowns`. |
+| `screen_kill` | `start round`; one player hops up steadily, the other stays. | The idle player dies off the bottom of the screen. |
+| `monkey` | `start round`, 4 controllers on `random` for 6000 ticks, `determinism`. | No panic; identical traces. |
 
 ## Implementation plan
 
 1. `--ticks-per-frame`, tick numbering, and the test-mode switches (input isolation, default settings, no
    file writes, hidden window, no pacing). Check existing captures are unchanged at N=1.
-2. `windows/src/functional_test.rs`: parse the test file, hold the expectations, evaluate them after every tick,
-   report. `PlayerInputController::player_for_device` for device lookups.
-3. Event trace (`--trace`).
-4. `windows/tests/functional.rs` harness, then the first tests above.
-5. Snapshots, `--determinism`, golden traces.
+2. `scripted_input` holds buttons per device per tick (directions plus action), with the action wired to the
+   title screen's "any key".
+3. `windows/src/functional_test.rs`: parse the test file (metadata, tracks, expectations), feed the tracks to
+   `scripted_input`, evaluate expectations after every tick, report. `PlayerInputController::player_for_device`
+   for `pN` lookups.
+4. Event trace (`--trace`).
+5. `windows/tests/functional.rs` harness, then the first tests above.
+6. Snapshots, `determinism`, `random` tracks, golden traces.
 
 Roughly 600-900 lines, most of it the test file parser and the condition evaluator. No `core` changes.
 
+## Decisions
+
+- One process per test, run in parallel by the harness. No client reset or global resets needed.
+- No CI for now; tests run locally (they need a GPU context).
+- Fixed seeds. Tests are deliberately coupled to map generation and its percentages, so they also guard seed
+  stability; a generation change means re-recording the affected tests.
+- No menu or pause tests for now.
+
 ## Open questions
 
-- **One process per test** (simple, isolated, ~2s startup each) or one process running many tests with a
-  client reset between them (faster, but every global, e.g. `g_next_id`, must reset)? Proposal: one process per
-  test, run in parallel by the harness.
-- **CI**: the game needs a GPU context. Windows dev machines are fine; Linux CI would need `xvfb-run` and
-  Mesa. Is CI wanted now?
-- **Map dependence**: round tests depend on what a seed generates, so a change to map generation breaks them
-  (correctly, but noisily). A test-only way to describe the first rows (a road at row 3, a river at row 6) would
-  make them robust; it needs a `core` hook, so it's left for later.
-- **Menus**: scripting the pause menu and title needs `MenuInput` from the script. Phase 2.
-- Should test mode also enable `debug_assert`-style checks that are too slow for normal play (e.g. comparing
-  client entities against simulation state every tick)?
+- Should test mode also enable checks that are too slow for normal play (e.g. comparing client entities against
+  simulation state every tick)?
