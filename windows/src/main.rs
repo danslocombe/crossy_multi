@@ -57,6 +57,7 @@ mod config;
 mod config_manager;
 mod config_types;
 mod file_watcher;
+mod functional_test;
 
 #[cfg(feature = "steam")]
 mod steam;
@@ -100,10 +101,53 @@ fn main() {
         println!("Running in debug mode");
     }
 
+    let testing = launch_args.test_file.is_some();
+    let recording = launch_args.record_file.is_some();
+    if testing {
+        // Isolated and repeatable: only the test's inputs reach the game, the player's files are left alone.
+        launch_args::set_real_input(false);
+        launch_args::set_user_files(false);
+    }
+    if testing || recording || launch_args.screenshot_frames.is_some() {
+        launch_args::set_deterministic_clock(true);
+    }
+
     // Console first so startup can log.
     console::init_console();
     resource_dir::init();
     config::init_config_watcher();
+
+    let mut test_script = None;
+    if let Some(path) = launch_args.test_file.as_ref() {
+        match functional_test::load(path) {
+            Ok(script) => test_script = Some(script),
+            Err(e) => {
+                err!("{}", e);
+                std::process::exit(2);
+            }
+        }
+    }
+
+    let mut record_start = functional_test::StartMode::Lobby;
+    let mut record_controllers = 2;
+    if recording {
+        if launch_args.seed.is_none() {
+            err!("--record needs --seed");
+            std::process::exit(2);
+        }
+        if let Some(start) = launch_args.start.as_ref() {
+            match functional_test::StartMode::parse(start) {
+                Some(mode) => record_start = mode,
+                None => {
+                    err!("--start expects title, lobby or round, got '{}'", start);
+                    std::process::exit(2);
+                }
+            }
+        }
+        if let Some(n) = launch_args.controllers {
+            record_controllers = n as usize;
+        }
+    }
 
     if let Some(path) = launch_args.input_file.as_ref() {
         match scripted_input::load(path) {
@@ -118,7 +162,6 @@ fn main() {
     }
 
     if launch_args.screenshot_frames.is_some() {
-        launch_args::set_deterministic_clock(true);
         if let Err(e) = std::fs::create_dir_all(&launch_args.screenshot_dir) {
             err!("Could not create screenshot dir '{}': {}", launch_args.screenshot_dir, e);
             std::process::exit(1);
@@ -136,17 +179,28 @@ fn main() {
         });
 
         raylib_sys::SetTraceLogLevel(raylib_sys::TraceLogLevel::LOG_WARNING as i32);
-        raylib_sys::SetConfigFlags(
-            raylib_sys::ConfigFlags::FLAG_WINDOW_RESIZABLE as u32
-            | raylib_sys::ConfigFlags::FLAG_VSYNC_HINT as u32);
+        if testing {
+            // Hidden and as fast as it can go.
+            raylib_sys::SetConfigFlags(raylib_sys::ConfigFlags::FLAG_WINDOW_HIDDEN as u32);
+        }
+        else {
+            raylib_sys::SetConfigFlags(
+                raylib_sys::ConfigFlags::FLAG_WINDOW_RESIZABLE as u32
+                | raylib_sys::ConfigFlags::FLAG_VSYNC_HINT as u32);
+        }
 
         raylib_sys::InitWindow(1000, 800, c_str_leaky("Road Toads"));
 
         let mut frame_pacing_vsync: Option<bool> = None;
-        update_frame_pacing(&mut frame_pacing_vsync);
+        if testing {
+            raylib_sys::SetTargetFPS(0);
+        }
+        else {
+            update_frame_pacing(&mut frame_pacing_vsync);
+        }
 
-        // Captures are always windowed and silent so they're consistent and don't disturb anyone.
-        let capturing = launch_args.screenshot_frames.is_some();
+        // Captures and tests are always windowed and silent so they're consistent and don't disturb anyone.
+        let capturing = launch_args.screenshot_frames.is_some() || testing;
 
         if (settings::get().fullscreen && !capturing) {
             raylib_sys::ToggleBorderlessWindowed();
@@ -168,32 +222,62 @@ fn main() {
         pause::init_pause_fonts();
 
         #[cfg(feature = "steam")]
-        steam::init();
+        if !testing {
+            steam::init();
+        }
 
         let framebuffer = raylib_sys::LoadRenderTexture(160, 160);
 
-        let seed = match launch_args.seed.as_ref() {
+        let mut seed = match launch_args.seed.as_ref() {
             Some(seed) => seed.clone(),
             None => shitty_rand_seed(),
         };
+        if let Some(script) = test_script.as_ref() {
+            seed = script.seed.clone();
+        }
         let mut client = Client::new(debug_param, &seed);
+
+        if let Some(script) = test_script.as_ref() {
+            let json_path = match launch_args.json_path.as_ref() {
+                Some(path) => path.clone(),
+                None => format!("{}.json", script.path),
+            };
+            let state_every = match launch_args.state_every {
+                Some(n) => n,
+                None => 1,
+            };
+            // Before setup, so a panic in setup still writes the JSON.
+            functional_test::begin(script, &json_path, launch_args.ticks_per_frame(), state_every);
+
+            functional_test::setup(&mut client, script.start, script.controllers);
+            for command in script.commands.iter() {
+                console::run_command(command, &mut client);
+            }
+        }
+        if recording {
+            functional_test::setup(&mut client, record_start, record_controllers);
+            scripted_input::start_recording();
+        }
 
         for command in launch_args.commands.iter() {
             console::run_command(command, &mut client);
         }
 
+        // Recordings must see every tick's real input, so they run one tick per frame.
+        let ticks_per_frame = if recording { 1 } else { launch_args.ticks_per_frame() };
+
         let mut frame: i64 = 0;
+        let mut tick: i64 = 0;
         while !raylib_sys::WindowShouldClose() && !client.exit {
             frame += 1;
-            scripted_input::set_frame(frame);
 
             // The window can move to a monitor with a different refresh rate, re-check occasionally.
-            if frame % 60 == 0 {
+            if !testing && frame % 60 == 0 {
                 update_frame_pacing(&mut frame_pacing_vsync);
             }
 
             #[cfg(feature = "steam")]
-            {
+            if !testing {
                 // Tick steam input, run callbacks.
                 let current_actionset = if client.pause.is_some() || client.title_screen.is_some() {
                     steam::ActionSet::InMenu
@@ -205,9 +289,34 @@ fn main() {
             }
 
             let mapping_info = FrameBufferToScreenInfo::compute(&framebuffer.texture);
-            client.tick();
 
-            if key_pressed(raylib_sys::KeyboardKey::KEY_GRAVE) {
+            // Drawing doesn't change state, so several ticks can run per drawn frame.
+            for _ in 0..ticks_per_frame {
+                tick += 1;
+                scripted_input::set_tick(tick);
+                client.tick();
+
+                if functional_test::running() {
+                    functional_test::after_tick(tick, &client);
+
+                    if functional_test::wants_capture(tick) {
+                        raylib_sys::BeginTextureMode(framebuffer);
+                        client.draw();
+                        raylib_sys::EndTextureMode();
+                        let path = functional_test::capture_path(tick);
+                        save_framebuffer(&path, &framebuffer);
+                        functional_test::add_capture(tick, &path);
+                    }
+
+                    if functional_test::finished(tick) {
+                        functional_test::write(true, None);
+                        client.exit = true;
+                        break;
+                    }
+                }
+            }
+
+            if launch_args::real_input() && key_pressed(raylib_sys::KeyboardKey::KEY_GRAVE) {
                 console::toggle_open();
             };
 
@@ -232,7 +341,9 @@ fn main() {
                 }
             }
 
-            console::tick(&mut client);
+            if launch_args::real_input() {
+                console::tick(&mut client);
+            }
             config::tick();
 
             {
@@ -302,8 +413,8 @@ fn main() {
                 }
 
                 // Before the console so log lines don't end up in captures.
-                if launch_args.should_capture(frame) {
-                    capture_frame(&launch_args, frame, &framebuffer);
+                if launch_args.should_capture(tick) {
+                    capture_frame(&launch_args, tick, &framebuffer);
                 }
 
                 console::draw(&client);
@@ -313,7 +424,7 @@ fn main() {
 
             console::flush();
 
-            if launch_args.should_exit(frame) {
+            if launch_args.should_exit(tick) {
                 client.exit = true;
             }
 
@@ -321,6 +432,10 @@ fn main() {
             //raylib_sys::UnloadTexture(texture);
 
             c_string_temp_allocator.assume_init_mut().clear();
+        }
+
+        if let Some(path) = launch_args.record_file.as_ref() {
+            functional_test::write_recording(path, &seed, record_start, record_controllers, tick);
         }
     }
 }
@@ -335,13 +450,18 @@ unsafe fn capture_frame(launch_args: &launch_args::LaunchArgs, frame: i64, frame
 
     if launch_args.screenshot_framebuffer {
         let path = format!("{}/framebuffer_{:06}.png", launch_args.screenshot_dir, frame);
-        let mut image = raylib_sys::LoadImageFromTexture(framebuffer.texture);
-        // Render textures are stored bottom-up.
-        raylib_sys::ImageFlipVertical(&mut image);
-        raylib_sys::ExportImage(image, c_str_temp(&path));
-        raylib_sys::UnloadImage(image);
-        info!("Saved {}", path);
+        save_framebuffer(&path, framebuffer);
     }
+}}
+
+// The raw 160x160 game framebuffer, before the screen shader.
+unsafe fn save_framebuffer(path: &str, framebuffer: &raylib_sys::RenderTexture2D) { unsafe {
+    let mut image = raylib_sys::LoadImageFromTexture(framebuffer.texture);
+    // Render textures are stored bottom-up.
+    raylib_sys::ImageFlipVertical(&mut image);
+    raylib_sys::ExportImage(image, c_str_temp(path));
+    raylib_sys::UnloadImage(image);
+    info!("Saved {}", path);
 }}
 
 // The game ticks once per frame, so it must run at 60fps.

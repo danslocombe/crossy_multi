@@ -71,6 +71,15 @@ impl PlayerInputController {
         }
     }
 
+    // The player bound to this device, if any.
+    pub fn player_for_device(&self, device: InputDevice) -> Option<PlayerId> {
+        match device {
+            InputDevice::Arrows => self.arrow_key_player,
+            InputDevice::Wasd => self.wasd_player,
+            InputDevice::Pad(i) => self.controller_a_players[i as usize],
+        }
+    }
+
     // Creates a player bound to this device, None if the device already has one or the game is full.
     pub fn join(&mut self,
             device: InputDevice,

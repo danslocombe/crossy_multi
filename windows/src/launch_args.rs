@@ -1,22 +1,32 @@
 // Command line arguments. Everything except --debug is dev only (ignored in publish builds).
+// Frames and ticks are the same unless --ticks-per-frame is above 1.
 //
 //   --debug                    Debug mode (console log lines on screen).
 //   --seed <seed>              Fixed map seed instead of a random one.
-//   --screenshot <frames>      Run for <frames> frames then exit, capturing the last frame
-//                              (or every --screenshot-interval frames). Windowed, muted.
-//   --screenshot-interval <n>  Capture every n frames.
+//   --screenshot <ticks>       Run for <ticks> ticks then exit, capturing the last one
+//                              (or every --screenshot-interval ticks). Windowed, muted.
+//   --screenshot-interval <n>  Capture every n ticks.
 //   --screenshot-dir <dir>     Where captures go (created if missing), default '.'.
 //   --screenshot-framebuffer   Also save the raw 160x160 framebuffer (before the screen shader).
 //   --input-file <path>        Scripted presses, see scripted_input.rs.
-//   -c <command>...            Console commands to run before the first frame, one per argument. Must be last.
+//   --test <file.rtt>          Functional test: play the input file in test mode and write --json, see
+//                              functional_test.rs and docs/functional-tests-spec.md.
+//   --json <path>              Where --test writes its results (default <file>.json).
+//   --state-every <n>          --test records the full state every n ticks (default 1).
+//   --ticks-per-frame <n>      Ticks per window update (default 16 for --test, otherwise 1).
+//   --record <file.rtt>        Record every press read from real devices into an input file, written on exit.
+//                              Uses --seed (required), --start and --controllers like a test file.
+//   --start title|lobby|round  Where tick 1 begins for --record (default lobby).
+//   --controllers <n>          Players joined by --start round for --record (default 2).
+//   -c <command>...            Console commands to run before the first tick, one per argument. Must be last.
 
 #[cfg(feature = "publish")]
 pub const PUBLISH: bool = true;
 #[cfg(not(feature = "publish"))]
 pub const PUBLISH: bool = false;
 
-// Set for capture runs: clocks that would otherwise run in real time (the music) count frames instead,
-// so the same seed, inputs and frame numbers give identical captures.
+// Set for capture, test and record runs: clocks that would otherwise run in real time (the music) count
+// ticks instead, so the same seed, inputs and tick numbers give identical runs.
 static mut g_deterministic_clock: bool = false;
 
 pub fn deterministic_clock() -> bool {
@@ -25,6 +35,28 @@ pub fn deterministic_clock() -> bool {
 
 pub fn set_deterministic_clock(value: bool) {
     unsafe { g_deterministic_clock = value; }
+}
+
+// Off in test mode: the keyboard and gamepads are not read, only scripted input reaches the game.
+static mut g_real_input: bool = true;
+
+pub fn real_input() -> bool {
+    unsafe { g_real_input }
+}
+
+pub fn set_real_input(value: bool) {
+    unsafe { g_real_input = value; }
+}
+
+// Off in test mode: settings, console history and the log file are neither read nor written.
+static mut g_user_files: bool = true;
+
+pub fn user_files() -> bool {
+    unsafe { g_user_files }
+}
+
+pub fn set_user_files(value: bool) {
+    unsafe { g_user_files = value; }
 }
 
 #[derive(Default, Debug)]
@@ -36,6 +68,13 @@ pub struct LaunchArgs {
     pub screenshot_dir: String,
     pub screenshot_framebuffer: bool,
     pub input_file: Option<String>,
+    pub test_file: Option<String>,
+    pub json_path: Option<String>,
+    pub state_every: Option<i64>,
+    pub ticks_per_frame: Option<i64>,
+    pub record_file: Option<String>,
+    pub start: Option<String>,
+    pub controllers: Option<i64>,
     pub commands: Vec<String>,
 }
 
@@ -86,6 +125,34 @@ impl LaunchArgs {
                 parsed.input_file = Some(next.unwrap().clone());
                 i += 1;
             }
+            else if arg.eq_ignore_ascii_case("--test") && next.is_some() {
+                parsed.test_file = Some(next.unwrap().clone());
+                i += 1;
+            }
+            else if arg.eq_ignore_ascii_case("--json") && next.is_some() {
+                parsed.json_path = Some(next.unwrap().clone());
+                i += 1;
+            }
+            else if arg.eq_ignore_ascii_case("--state-every") && next.is_some() {
+                parsed.state_every = parse_positive(arg, next.unwrap());
+                i += 1;
+            }
+            else if arg.eq_ignore_ascii_case("--ticks-per-frame") && next.is_some() {
+                parsed.ticks_per_frame = parse_positive(arg, next.unwrap());
+                i += 1;
+            }
+            else if arg.eq_ignore_ascii_case("--record") && next.is_some() {
+                parsed.record_file = Some(next.unwrap().clone());
+                i += 1;
+            }
+            else if arg.eq_ignore_ascii_case("--start") && next.is_some() {
+                parsed.start = Some(next.unwrap().clone());
+                i += 1;
+            }
+            else if arg.eq_ignore_ascii_case("--controllers") && next.is_some() {
+                parsed.controllers = parse_positive(arg, next.unwrap());
+                i += 1;
+            }
             else {
                 println!("Ignoring unknown argument '{}'", arg);
             }
@@ -96,20 +163,33 @@ impl LaunchArgs {
         parsed
     }
 
-    pub fn should_capture(&self, frame: i64) -> bool {
+    pub fn ticks_per_frame(&self) -> i64 {
+        if let Some(n) = self.ticks_per_frame {
+            return n;
+        }
+
+        if self.test_file.is_some() {
+            16
+        }
+        else {
+            1
+        }
+    }
+
+    pub fn should_capture(&self, tick: i64) -> bool {
         let Some(last) = self.screenshot_frames else {
             return false;
         };
 
         match self.screenshot_interval {
-            Some(interval) => frame % interval == 0 || frame == last,
-            None => frame == last,
+            Some(interval) => tick % interval == 0 || tick == last,
+            None => tick == last,
         }
     }
 
-    pub fn should_exit(&self, frame: i64) -> bool {
+    pub fn should_exit(&self, tick: i64) -> bool {
         match self.screenshot_frames {
-            Some(last) => frame >= last,
+            Some(last) => tick >= last,
             None => false,
         }
     }
@@ -119,7 +199,7 @@ fn parse_positive(flag: &str, value: &str) -> Option<i64> {
     match value.parse::<i64>() {
         Ok(x) if x > 0 => Some(x),
         _ => {
-            println!("Expected a positive frame count after {}, got '{}'", flag, value);
+            println!("Expected a positive number after {}, got '{}'", flag, value);
             None
         }
     }

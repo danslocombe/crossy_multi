@@ -68,6 +68,10 @@ impl MenuInput {
     }
 
     pub fn read() -> (Self, Option<i32>, Option<u64>) {
+        if !crate::launch_args::real_input() {
+            return (Self::None, None, None);
+        }
+
         let input = Self::read_raylib_keyboard();
         if (input != Self::None) {
             return (input, None, None);
@@ -172,6 +176,16 @@ pub fn arrow_game_input() -> game::Input {
         return input;
     }
 
+    if !crate::launch_args::real_input() {
+        return game::Input::None;
+    }
+
+    let input = arrow_keys();
+    crate::scripted_input::record(InputDevice::Arrows, input);
+    input
+}
+
+fn arrow_keys() -> game::Input {
     if (!crate::console::eating_input()) {
         if (key_pressed(raylib_sys::KeyboardKey::KEY_LEFT)) {
             return game::Input::Left;
@@ -195,6 +209,16 @@ pub fn wasd_game_input() -> game::Input {
         return input;
     }
 
+    if !crate::launch_args::real_input() {
+        return game::Input::None;
+    }
+
+    let input = wasd_keys();
+    crate::scripted_input::record(InputDevice::Wasd, input);
+    input
+}
+
+fn wasd_keys() -> game::Input {
     if (!crate::console::eating_input()) {
         if (key_pressed(raylib_sys::KeyboardKey::KEY_A)) {
             return game::Input::Left;
@@ -219,6 +243,16 @@ pub fn game_input_controller_raylib(gamepad_id: i32) -> game::Input {
         return input;
     }
 
+    if !crate::launch_args::real_input() {
+        return game::Input::None;
+    }
+
+    let input = gamepad_buttons(gamepad_id);
+    crate::scripted_input::record(InputDevice::Pad(gamepad_id), input);
+    input
+}
+
+fn gamepad_buttons(gamepad_id: i32) -> game::Input {
     if (unsafe { raylib_sys::IsGamepadAvailable(gamepad_id) })
     {
         if gamepad_pressed(gamepad_id, raylib_sys::GamepadButton::GAMEPAD_BUTTON_LEFT_FACE_LEFT) {
@@ -282,6 +316,10 @@ pub fn game_input_controller_raylib(gamepad_id: i32) -> game::Input {
 static mut g_hack_last_steam_input_toggle_t: i32 = 0;
 
 pub fn toggle_pause() -> bool {
+    if !crate::launch_args::real_input() {
+        return false;
+    }
+
     if key_pressed(raylib_sys::KeyboardKey::KEY_ESCAPE) {
         return true;
     }
@@ -315,6 +353,23 @@ pub fn toggle_pause() -> bool {
 }
 
 pub fn goto_next_title() -> bool {
+    if crate::scripted_input::any_pressed() {
+        return true;
+    }
+
+    if !crate::launch_args::real_input() {
+        return false;
+    }
+
+    let pressed = any_real_button();
+    if pressed {
+        // Recorded as controller 1's action, which is what plays it back.
+        crate::scripted_input::record_buttons(0, crate::scripted_input::BUTTON_ACTION);
+    }
+    pressed
+}
+
+fn any_real_button() -> bool {
     unsafe {
         if raylib_sys::GetKeyPressed() != 0 {
             return true;

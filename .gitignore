@@ -4,3 +4,7 @@ logs
 gif_out
 gifs
 tmp/
+
+# Functional test outputs
+*.rtt.json
+__pycache__/

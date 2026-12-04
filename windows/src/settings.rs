@@ -132,8 +132,16 @@ impl GlobalSettingsState {
 }
 
 pub fn init() {
+    // Test runs use the defaults so a player's settings can't change them.
+    let state = if crate::launch_args::user_files() {
+        GlobalSettingsState::load()
+    }
+    else {
+        GlobalSettingsState::default()
+    };
+
     unsafe {
-        g_settings = MaybeUninit::new(GlobalSettingsState::load());
+        g_settings = MaybeUninit::new(state);
     }
 }
 
@@ -152,6 +160,10 @@ pub fn set_save(new : GlobalSettingsState) {
 }
 
 pub fn save() {
+    if !crate::launch_args::user_files() {
+        return;
+    }
+
     unsafe {
         if let Err(e) = g_settings.assume_init_ref().save() {
             println!("Failed to save settings {}", e);

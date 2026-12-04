@@ -37,15 +37,38 @@ Arguments (parsed in `windows/src/launch_args.rs`; everything but `--debug` is i
 
 - `--debug` — show console log lines on screen.
 - `--seed <seed>` — fixed map seed (otherwise random per launch).
-- `--screenshot <frames>`, `--screenshot-interval <n>`, `--screenshot-dir <dir>`, `--screenshot-framebuffer` — capture frames then exit. See `.github/skills/screenshot/SKILL.md`.
-- `--input-file <path>` — scripted presses (`windows/src/scripted_input.rs`): `press <device> <dir> <frame>`, `repeat <device> <dir> <first_frame> <every> <count>`; devices `arrows`, `wasd`, `pad0`..`pad3`.
-- `-c <command> <command> ...` — console commands run before the first frame, one per argument. Must be last.
+- `--screenshot <ticks>`, `--screenshot-interval <n>`, `--screenshot-dir <dir>`, `--screenshot-framebuffer` — capture then exit. See `.github/skills/screenshot/SKILL.md`.
+- `--input-file <path>` — scripted presses (`windows/src/scripted_input.rs`): `press <device> <dir> <tick>`, `repeat <device> <dir> <first_tick> <every> <count>`; devices `arrows`, `wasd`, `pad0`..`pad3`.
+- `--test <file.rtt> [--json <out>] [--ticks-per-frame <n>] [--state-every <n>]` — run a functional test, see Functional Tests.
+- `--record <file.rtt> --seed <seed> [--start title|lobby|round] [--controllers <n>]` — play normally and save every press as a test input file on exit.
+- `--ticks-per-frame <n>` — simulation ticks per window update (default 1; 16 for `--test`).
+- `-c <command> <command> ...` — console commands run before the first tick, one per argument. Must be last.
+
+Ticks are `Client::tick`s (60 a second), numbered from 1 after setup; with one tick per frame they're the same as frames.
 
 The in-game console opens with backtick. It's ported from Crunda's `client_lib/console_lib.rs` into `windows/src/console_lib.rs`; keep that file close to Crunda's so later changes port across. It has cursor editing, history (Up/Down, saved to `console.history`), Tab argument autocomplete (`AutocompleteHandler`), and appends everything it prints to `log.txt`; both live in the settings storage folder (`%APPDATA%/crossy`, `~/.crossy` on Linux). Commands are registered in `init_console` in `windows/src/console.rs` as `fn do_x(args: &[&str], client: &mut Client)`; `help` lists them. Useful ones:
 
 - `start_round [players]` — leave the title screen, join players bound to arrows, wasd, pad0.. and run the simulation (lobby bypassed, no inputs) until the round starts. Lowers `min_players` if fewer players are requested.
 - `skip_title`, `lobby [seed]`, `restart`, `new [seed]`, `win [player]`, `min_players <n>`, `add_player`, `skin [player] <skin>`, `debug`, `trailer_mode`.
 - `start_recording <name>` / `stop_recording` — dump framebuffer PNG frames to `gifs/<name>/`.
+- `get` / `set <key> [value]` / `clear <key>` — config variants (see Config System). `panic [message]` crashes on purpose.
+
+## Functional Tests
+
+Spec: `docs/functional-tests-spec.md`. The game plays a `.rtt` input file through the real client and writes what happened as JSON; Python tests (standard library `unittest`) assert on it.
+
+```
+cargo build --manifest-path windows/Cargo.toml --no-default-features
+python -m unittest discover -s windows/tests/functional -v
+python windows/tests/functional/rt.py windows/tests/functional/car_death.rtt --map   # print what happens
+```
+
+- **Input files** (`windows/tests/functional/*.rtt`): `seed`, `ticks`, `controllers`, `start title|lobby|round`, optional `command` and `capture <tick>` lines, then a track per controller, e.g. `p1 9w8w8w`. A track is `<buttons><wait>` tokens from tick 1: `w a s d` (up, left, down, right) and `x` (action) pressed on the current tick, then `<wait>` idle ticks; a bare number is a wait. `pN` is the Nth device in join order (arrows, wasd, pad0..pad3). Parsing is in `windows/src/functional_test.rs` (`parse_track`, with unit tests).
+- **Test mode** (`--test`): only the file's presses reach the game (no real keyboard or pads), default settings, no user files written, muted, hidden window, no frame cap, 16 ticks per frame. Runs are deterministic and identical at any ticks per frame (drawing doesn't change state); `test_harness.py` checks both.
+- **JSON**: `events` (state, join, leave, hop, push, death with cause road/river/screen/log/other and `moving_to`, round_won, game_won, skin, title_left), `states` (the state after every tick, players keyed by controller), `map` (row types seen on screen per round, 0 is the lobby), `panic` (set if the game panicked; the JSON is still written). Exit code 0, 2 for a bad input file, 101 for a panic.
+- **Python** (`rt.py`): `rt.run(file)` returns a `Run` with `events(type, **fields)`, `first`, `last`, `state_at(tick)`, `player_at(tick, controller)`, `rows(round)`; `rt.assert_same(file)` and `rt.assert_deterministic(file)`. Outputs go to `tmp/functional/<name>/`.
+- **Writing a test**: pick a seed whose layout fits (a 1-tick `start round` run's `rows(1)` shows the first screen), write rough tracks, run `rt.py` to see the events, adjust, then freeze the file and assert. Seeds are fixed on purpose: tests are coupled to map generation, so a generation change shows up as failures to check and re-record.
+- **Recording** (`--record`): for anything that needs skilled play. Recording runs one tick per frame with the deterministic clock and writes the presses the game read from real devices, so playing the file back reproduces the game. A recording of a bug is its repro.
 
 ## Architecture
 

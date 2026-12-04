@@ -1,6 +1,7 @@
 # Functional tests: spec
 
-Status: proposal, not implemented.
+Status: implemented (`windows/src/functional_test.rs`, `windows/tests/functional/`). `AGENTS.md` has the
+short version; this is the design.
 
 ## Goal
 
@@ -139,7 +140,7 @@ startup.
   "events": [
     { "tick": 1,   "type": "state",     "state": "Round", "round": 1 },
     { "tick": 10,  "type": "hop",       "controller": 1, "from": [7, 8], "to": [7, 7] },
-    { "tick": 118, "type": "death",     "controller": 1, "cause": "road", "pos": [7, 3] },
+    { "tick": 118, "type": "death",     "controller": 1, "cause": "road", "pos": [7, 4], "moving_to": [7, 3] },
     { "tick": 240, "type": "state",     "state": "RoundCooldown", "round": 1 },
     { "tick": 480, "type": "round_won", "controller": 2, "wins": 1 },
     { "tick": 480, "type": "state",     "state": "RoundWarmup", "round": 2 }
@@ -147,7 +148,7 @@ startup.
   "states": [
     { "tick": 1, "state": "Round", "round": 1, "screen_y": 0, "title": false,
       "players": [
-        { "controller": 1, "player_id": 1, "pos": [7, 8], "moving": false, "pushed_by": null,
+        { "controller": 1, "player_id": 1, "pos": [7, 8], "on_log": false, "moving": false, "pushed_by": null,
           "alive": "Alive", "wins": 0, "skin": "Frog" }
       ],
       "corpses": 0, "crowns": 0 }
@@ -164,7 +165,7 @@ startup.
 | `join` / `leave` | `controller`, `player_id` | A controller's player appears / is removed (lobby drowning, leaving). |
 | `hop` | `controller`, `from`, `to` | A player starts a move. |
 | `push` | `controller`, `by` | A player starts being pushed. |
-| `death` | `controller`, `cause` (`road`, `river`, `screen`, `other`), `pos` | A player's alive state becomes dead. |
+| `death` | `controller`, `cause` (`road`, `river`, `screen`, `log`, `other`), `pos`, `moving_to` | A player's alive state becomes dead. Mid-hop, core checks cars at the hop's target while the position only changes on landing, so a car death mid-hop has `pos` the row left and `moving_to` the row the car was on. `log`: carried off the edge on a log. |
 | `round_won` | `controller`, `wins` | A player's win count goes up. |
 | `game_won` | `controller` | `EndWinner`. |
 | `skin` | `controller`, `skin` | A player's skin changes (outfit switcher). |
@@ -193,11 +194,26 @@ class CarDeath(unittest.TestCase):
         self.assertEqual(run.state_at(700)["round"], 2)
 ```
 
+- `map` lists the row types seen on screen in each round (`"0"` is the lobby): `{"1": [{"y": 4, "type": "Road"}, ...]}`.
+  Only on-screen rows are read, since those are already generated.
+- The run's JSON defaults to `<file>.rtt.json`; `rt.py` writes to `tmp/functional/<name>/out.json` with the game's
+  output in `output.txt`.
+
+## Recording
+
+`roadtoads --record out.rtt --seed <seed> [--start title|lobby|round] [--controllers N]` plays normally (one tick
+per frame, deterministic clock) and on exit writes every press the game read from real devices as an input file
+(tracks for arrows, wasd, pad0..pad3 as p1..p6; a title-screen key press is recorded as p1's `x`). Playing it back
+with `--test` reproduces the game, so recordings are how skilled play and bug repros become tests.
+
+## Python side (as built)
+
 - `rt.run(path, ticks_per_frame=16, extra_args=[])` runs the binary (fails the test with its output on a
   non-zero exit or panic) and returns a `Run`.
-- `Run.events(type=None, **fields)`, `Run.first(...)`, `Run.state_at(tick)`, `Run.player_at(tick, controller)`.
+- `Run.events(type=None, **fields)`, `Run.first(...)`, `Run.last(...)`, `Run.state_at(tick)`,
+  `Run.player_at(tick, controller)`, `Run.rows(round)`.
 - `rt.assert_same(path)` runs at N=1 and N=16 and compares; `rt.assert_deterministic(path)` runs twice.
-- `python rt.py <file.rtt>` prints the events in a readable form, for writing tests:
+- `python rt.py <file.rtt> [--map]` prints the events (and rows) in a readable form, for writing tests:
 
 ```
 t=1     state Round (round 1)

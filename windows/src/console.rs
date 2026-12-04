@@ -64,6 +64,7 @@ pub fn init_console() {
         Command::new("get", Box::new(do_get)),
         Command::new("set", Box::new(do_set)),
         Command::new("clear", Box::new(do_clear)),
+        Command::new("panic", Box::new(do_panic)),
     ];
 
     let command_set = CommandSet {
@@ -76,11 +77,18 @@ pub fn init_console() {
         ],
     };
 
-    let storage_root = crate::settings::storage_root();
-    _ = std::fs::create_dir_all(&storage_root);
+    // Test runs leave the console history and log alone (output still goes to stdout).
+    let mut console = if crate::launch_args::user_files() {
+        let storage_root = crate::settings::storage_root();
+        _ = std::fs::create_dir_all(&storage_root);
 
-    let mut console = Console::new_with_file(command_set, format!("{}/console.history", storage_root));
-    console.output_log_file = Some(format!("{}/log.txt", storage_root));
+        let mut console = Console::new_with_file(command_set, format!("{}/console.history", storage_root));
+        console.output_log_file = Some(format!("{}/log.txt", storage_root));
+        console
+    }
+    else {
+        Console::new(command_set)
+    };
     console.write_with_type("===================================".to_owned(), LineType::Info);
     console.write_with_type("Road Toads - startup".to_owned(), LineType::Info);
     console.write_with_type("===================================".to_owned(), LineType::Info);
@@ -147,6 +155,11 @@ fn do_help(args: &[&str], _client: &mut Client) {
     }
 
     info!("Commands: {}", names.join(", "));
+}
+
+// For checking crash handling, e.g. that functional tests still write their JSON.
+fn do_panic(args: &[&str], _client: &mut Client) {
+    panic!("panic command: {}", args.join(" "));
 }
 
 // Config variants, see AGENTS.md. 'get' lists them all.
