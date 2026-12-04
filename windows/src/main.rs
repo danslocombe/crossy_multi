@@ -53,11 +53,17 @@ mod input;
 mod resource_dir;
 mod launch_args;
 mod scripted_input;
+mod config;
+mod config_manager;
+mod config_types;
+mod file_watcher;
 
 #[cfg(feature = "steam")]
 mod steam;
 
 use std::mem::MaybeUninit;
+
+use fields_iter::FieldsInspect;
 
 use client::Client;
 use pause::Pause;
@@ -97,6 +103,7 @@ fn main() {
     // Console first so startup can log.
     console::init_console();
     resource_dir::init();
+    config::init_config_watcher();
 
     if let Some(path) = launch_args.input_file.as_ref() {
         match scripted_input::load(path) {
@@ -226,6 +233,7 @@ fn main() {
             }
 
             console::tick(&mut client);
+            config::tick();
 
             {
                 raylib_sys::BeginTextureMode(framebuffer);
@@ -261,7 +269,7 @@ fn main() {
                     let vignette_ptr: *const i32 = std::ptr::from_ref(&vignette);
                     raylib_sys::SetShaderValue(client.screen_shader.shader, client.screen_shader.shader_vignette_loc, vignette_ptr.cast(), raylib_sys::ShaderUniformDataType::SHADER_UNIFORM_INT as i32);
 
-                    let mut amp = client.visual_effects.noise * 2.0;// / 16.0;
+                    let mut amp = client.visual_effects.noise * screen_shader_config().noise_amp_mult;
                     if (!settings.flashing) {
                         amp = 0.0;
                     }
@@ -458,6 +466,18 @@ impl FrameBufferToScreenInfo {
             destination: destination,
         };
     }}
+}
+
+#[derive(Debug, Default, FieldsInspect)]
+pub struct ScreenShaderConfig {
+    // Screen shader disturbance per unit of VisualEffects::noise.
+    pub noise_amp_mult: f32,
+}
+
+pub static mut g_screen_shader_config: MaybeUninit<ScreenShaderConfig> = MaybeUninit::uninit();
+
+pub fn screen_shader_config() -> &'static ScreenShaderConfig {
+    unsafe { g_screen_shader_config.assume_init_ref() }
 }
 
 struct ScreenShader {

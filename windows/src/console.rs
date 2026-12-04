@@ -9,31 +9,36 @@ pub struct QuakeConsoleLogger {
 
 impl DebugLogger for QuakeConsoleLogger {
     fn log(&self, logline: &str) {
-        unsafe {
-            g_console.assume_init_mut().write_with_type(logline.to_owned(), LineType::Info);
-        }
+        write(logline.to_owned(), LineType::Info);
     }
 }
 
 pub fn info(s: &str) {
-    unsafe {
-        g_console.assume_init_mut().write_with_type(s.to_owned(), LineType::Info);
-    }
+    write(s.to_owned(), LineType::Info);
 }
 
 pub fn big(s: &str) {
-    unsafe {
-        g_console.assume_init_mut().write_with_type(s.to_owned(), LineType::Big);
-    }
+    write(s.to_owned(), LineType::Big);
 }
 
 pub fn err(s: &str) {
+    write(format!("Error: {}", s), LineType::Error);
+}
+
+// Before init_console (and in tests) lines only go to stdout.
+fn write(line: String, line_type: LineType) {
     unsafe {
-        g_console.assume_init_mut().write_with_type(format!("Error: {}", s), LineType::Error);
+        if g_console_initialized {
+            g_console.assume_init_mut().write_with_type(line, line_type);
+        }
+        else {
+            println!("{}", line);
+        }
     }
 }
 
 static mut g_console: MaybeUninit<Console<Client>> = MaybeUninit::uninit();
+static mut g_console_initialized: bool = false;
 
 pub fn init_console() {
     let commands = vec![
@@ -56,6 +61,9 @@ pub fn init_console() {
         Command::new("dump_controllers", Box::new(do_dump_controllers)),
         Command::new("skip_title", Box::new(do_skip_title)),
         Command::new("start_round", Box::new(do_start_round)),
+        Command::new("get", Box::new(do_get)),
+        Command::new("set", Box::new(do_set)),
+        Command::new("clear", Box::new(do_clear)),
     ];
 
     let command_set = CommandSet {
@@ -79,6 +87,7 @@ pub fn init_console() {
 
     unsafe {
         g_console = MaybeUninit::new(console);
+        g_console_initialized = true;
     }
 }
 
@@ -138,6 +147,52 @@ fn do_help(args: &[&str], _client: &mut Client) {
     }
 
     info!("Commands: {}", names.join(", "));
+}
+
+// Config variants, see AGENTS.md. 'get' lists them all.
+fn do_get(args: &[&str], _client: &mut Client) {
+    if (args.len() == 0) {
+        crate::config::dump_variants();
+        return;
+    }
+
+    if (args.len() != 1) {
+        err!("Expected zero or one arguments to get, eg 'get key', got {}", args.len());
+        return;
+    }
+
+    if let Some(value) = crate::config::try_get_variant(args[0])
+    {
+        info!("{} = {}", args[0], value);
+    }
+    else {
+        info!("{} is not defined", args[0]);
+    }
+}
+
+fn do_set(args: &[&str], _client: &mut Client) {
+    if (!(args.len() == 1 || args.len() == 2)) {
+        err!("Expected one or two arguments to set, eg 'set key' or 'set key value', got {}", args.len());
+        return;
+    }
+
+    let value = if args.len() == 1 {
+        "true"
+    }
+    else {
+        args[1]
+    };
+
+    crate::config::set_variant(args[0], value, true);
+}
+
+fn do_clear(args: &[&str], _client: &mut Client) {
+    if (args.len() != 1) {
+        err!("Expected one argument to clear, eg 'clear key', got {}", args.len());
+        return;
+    }
+
+    crate::config::clear_variant(args[0], true);
 }
 
 fn autocomplete_skin(args: &[&str]) -> Vec<String> {

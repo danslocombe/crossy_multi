@@ -23,9 +23,24 @@ strum = "0.26.3"
 strum_macros = "0.26.4"
 steamworks = { version = "0.11.0", features = ["raw-bindings"], optional = true }
 png = "0.17.16"
+# Config system (same versions as Crunda)
+fields-iter = "0.0.3"
+fields-iter-macros = "0.0.1"
 
 [target.'cfg(target_os="windows")'.dependencies.windows-sys]
 version = "0.59.0"
 features = [
     "Win32_UI", "Win32", "Win32_UI_Input", "Win32_UI_Input_XboxController"
 ]
+
+# File watcher for config hot reload (same as Crunda's client_lib)
+[target.'cfg(target_os="windows")'.dependencies.windows]
+version = "0.61"
+features = [
+    "Win32_Storage_FileSystem",
+    "Win32_System_IO",
+    "Win32_Security"
+]
+
+[target.'cfg(target_os="linux")'.dependencies]
+inotify = { version = "0.10", default-features = false }

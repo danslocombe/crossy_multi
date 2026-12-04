@@ -1,0 +1,144 @@
+// Config files and the one ConfigManager. Ported from Crunda's core/src/config.rs (register_config!,
+// the bundled file list) and client/src/config.rs (init, watching, variants).
+//
+// Each config is a struct deriving Default and FieldsInspect, held in a `g_` static, with a `[StructName]`
+// section in one of the ini files in windows/config. Dev builds read the files from disk and reload them
+// when they change; publish builds embed them.
+
+use std::mem::MaybeUninit;
+
+use crate::config_manager::ConfigManager;
+use crate::file_watcher::FileWatcher;
+
+#[macro_export]
+macro_rules! register_config {
+    ($registrations:expr, $name:ident, $global:expr) => {
+        $global = MaybeUninit::new(Default::default());
+        $registrations.push(
+            $crate::config_manager::ConfigRegistration {
+                name: stringify!($name).to_owned(),
+                data: $global.assume_init_mut(),
+            }
+        )
+    };
+}
+
+#[cfg(feature = "publish")]
+macro_rules! config_entry {
+    ($x: expr) => {
+        ($x, include_bytes!(concat!("../config/", $x, ".ini")) as &[u8])
+    };
+}
+
+#[cfg(not(feature = "publish"))]
+macro_rules! config_entry {
+    ($x: expr) => {
+        // Don't embed on non-publish, we read from config
+        ($x, &[] as &[u8])
+    };
+}
+
+// Load order, which is also the order values are applied in.
+const CONFIGS: &[(&str, &[u8])] = &[
+    config_entry!("rendering"),
+];
+
+static mut g_config_manager: MaybeUninit<ConfigManager> = MaybeUninit::uninit();
+static mut g_file_watchers: MaybeUninit<Vec<FileWatcher>> = MaybeUninit::uninit();
+
+// windows/config, next to windows/resources.
+pub fn config_directory() -> String {
+    format!("{}/../config", crate::resource_dir())
+}
+
+pub fn init_config_watcher() {
+    unsafe {
+        let mut registrations = Vec::new();
+
+        register_config!(registrations, ScreenShaderConfig, crate::g_screen_shader_config);
+
+        let config_directory = config_directory();
+        let mut manager = ConfigManager::init(registrations);
+        for (stem, bundled) in CONFIGS {
+            let name = format!("{}.ini", stem);
+            if crate::launch_args::PUBLISH {
+                manager.add_file(&name, None, bundled);
+            }
+            else {
+                manager.add_file_from_disk(&name, &format!("{}/{}", config_directory, name));
+            }
+        }
+        manager.apply_all();
+
+        let watch_for_updates = !crate::launch_args::PUBLISH;
+        let mut watchers = Vec::new();
+        if watch_for_updates {
+            watchers.push(FileWatcher::new(&config_directory, true));
+        }
+        g_file_watchers = MaybeUninit::new(watchers);
+
+        g_config_manager = MaybeUninit::new(manager);
+    }
+}
+
+// Once per frame: reloads changed files.
+pub fn tick() {
+    unsafe {
+        let watchers = g_file_watchers.assume_init_mut();
+        let mut any_changed = false;
+        for w in watchers.iter_mut() {
+            if w.check_for_changes() {
+                any_changed = true;
+            }
+        }
+        if any_changed {
+            info!("[Config] Reloading");
+            g_config_manager.assume_init_mut().refresh_all();
+        }
+    }
+}
+
+pub fn manager() -> &'static mut ConfigManager {
+    unsafe {
+        g_config_manager.assume_init_mut()
+    }
+}
+
+pub fn dump_variants() {
+    unsafe {
+        let manager = g_config_manager.assume_init_ref();
+        for (k, v) in manager.variants.iter() {
+            info!("{} = {}", k, v);
+        }
+    }
+}
+
+pub fn try_get_variant(key: &str) -> Option<&'static str> {
+    unsafe {
+        let manager = g_config_manager.assume_init_ref();
+        match manager.variants.get(key) {
+            Some(value) => Some(value.as_str()),
+            None => None,
+        }
+    }
+}
+
+pub fn set_variant(key: &str, value: &str, refresh: bool) {
+    unsafe {
+        let manager = g_config_manager.assume_init_mut();
+        _ = manager.variants.insert(key.to_owned(), value.to_owned());
+        if (refresh) {
+            manager.refresh_all();
+        }
+    }
+}
+
+pub fn clear_variant(key: &str, refresh: bool) {
+    unsafe {
+        let manager = g_config_manager.assume_init_mut();
+        _ = manager.variants.remove(key);
+        if (refresh) {
+            manager.refresh_all();
+        }
+    }
+}
