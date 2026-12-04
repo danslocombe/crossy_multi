@@ -50,6 +50,8 @@ mod settings;
 mod pause;
 mod input;
 mod resource_dir;
+mod launch_args;
+mod scripted_input;
 
 #[cfg(feature = "steam")]
 mod steam;
@@ -85,7 +87,8 @@ const screen_height_f: f32 = 160.0;
 fn main() {
     let args : Vec<_> = std::env::args().collect();
     println!("Parsed args: {:?}", args);
-    let debug_param = args.iter().any(|x| x.eq_ignore_ascii_case("--debug"));
+    let launch_args = launch_args::LaunchArgs::parse(&args);
+    let debug_param = launch_args.debug;
     if (debug_param) {
         println!("Running in debug mode");
     }
@@ -93,6 +96,25 @@ fn main() {
     // Console first so startup can log.
     console::init_console();
     resource_dir::init();
+
+    if let Some(path) = launch_args.input_file.as_ref() {
+        match scripted_input::load(path) {
+            Ok(count) => {
+                info!("Loaded {} scripted presses from {}", count, path);
+            },
+            Err(e) => {
+                err!("{}", e);
+                std::process::exit(1);
+            }
+        }
+    }
+
+    if launch_args.screenshot_frames.is_some() {
+        if let Err(e) = std::fs::create_dir_all(&launch_args.screenshot_dir) {
+            err!("Could not create screenshot dir '{}': {}", launch_args.screenshot_dir, e);
+            std::process::exit(1);
+        }
+    }
 
     settings::init();
 
@@ -114,12 +136,18 @@ fn main() {
         let mut frame_pacing_vsync: Option<bool> = None;
         update_frame_pacing(&mut frame_pacing_vsync);
 
-        if (settings::get().fullscreen) {
+        // Captures are always windowed and silent so they're consistent and don't disturb anyone.
+        let capturing = launch_args.screenshot_frames.is_some();
+
+        if (settings::get().fullscreen && !capturing) {
             raylib_sys::ToggleBorderlessWindowed();
             raylib_sys::HideCursor();
         }
 
         raylib_sys::InitAudioDevice();
+        if capturing {
+            raylib_sys::SetMasterVolume(0.0);
+        }
 
         raylib_sys::SetExitKey(raylib_sys::KeyboardKey::KEY_NULL as i32);
 
@@ -135,12 +163,20 @@ fn main() {
 
         let framebuffer = raylib_sys::LoadRenderTexture(160, 160);
 
-        let seed = shitty_rand_seed();
+        let seed = match launch_args.seed.as_ref() {
+            Some(seed) => seed.clone(),
+            None => shitty_rand_seed(),
+        };
         let mut client = Client::new(debug_param, &seed);
+
+        for command in launch_args.commands.iter() {
+            console::run_command(command, &mut client);
+        }
 
         let mut frame: i64 = 0;
         while !raylib_sys::WindowShouldClose() && !client.exit {
             frame += 1;
+            scripted_input::set_frame(frame);
 
             // The window can move to a monitor with a different refresh rate, re-check occasionally.
             if frame % 60 == 0 {
@@ -255,9 +291,18 @@ fn main() {
                     pause.draw_gui();
                 }
 
+                // Before the console so log lines don't end up in captures.
+                if launch_args.should_capture(frame) {
+                    capture_frame(&launch_args, frame, &framebuffer);
+                }
+
                 console::draw(&client);
 
                 raylib_sys::EndDrawing();
+            }
+
+            if launch_args.should_exit(frame) {
+                client.exit = true;
             }
 
             //raylib_sys::UnloadImage(image);
@@ -265,6 +310,25 @@ fn main() {
 
             c_string_temp_allocator.assume_init_mut().clear();
         }
+    }
+}
+
+// Saves the screen (after the screen shader) and optionally the raw 160x160 framebuffer.
+unsafe fn capture_frame(launch_args: &launch_args::LaunchArgs, frame: i64, framebuffer: &raylib_sys::RenderTexture2D) {
+    let path = format!("{}/frame_{:06}.png", launch_args.screenshot_dir, frame);
+    let screen_image = raylib_sys::LoadImageFromScreen();
+    raylib_sys::ExportImage(screen_image, c_str_temp(&path));
+    raylib_sys::UnloadImage(screen_image);
+    info!("Saved {}", path);
+
+    if launch_args.screenshot_framebuffer {
+        let path = format!("{}/framebuffer_{:06}.png", launch_args.screenshot_dir, frame);
+        let mut image = raylib_sys::LoadImageFromTexture(framebuffer.texture);
+        // Render textures are stored bottom-up.
+        raylib_sys::ImageFlipVertical(&mut image);
+        raylib_sys::ExportImage(image, c_str_temp(&path));
+        raylib_sys::UnloadImage(image);
+        info!("Saved {}", path);
     }
 }
 

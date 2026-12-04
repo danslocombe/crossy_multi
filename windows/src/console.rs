@@ -1,6 +1,6 @@
 use std::{io::BufWriter, mem::MaybeUninit, str::FromStr};
 
-use crossy_multi_core::{crossy_ruleset::{CrossyRulesetFST, EndWinnerState, WINNER_TIME_US}, ring_buffer::RingBuffer, timeline::Timeline, DebugLogger, Input, PlayerId, PlayerInputs, Pos};
+use crossy_multi_core::{crossy_ruleset::{CrossyRulesetFST, EndWinnerState, WINNER_TIME_US}, ring_buffer::RingBuffer, timeline::{Timeline, TICK_INTERVAL_US}, DebugLogger, Input, PlayerId, PlayerInputs, Pos};
 
 use crate::{player_local::{PlayerInputController, Skin}, Client};
 
@@ -100,7 +100,17 @@ pub fn init_console() {
             "dump_controllers",
             Box::new(do_dump_controllers),
         ));
+        command_set.commands.push(Command::new("skip_title", Box::new(do_skip_title)));
+        command_set.commands.push(Command::new("start_round", Box::new(do_start_round)));
         g_console = MaybeUninit::new(Console::new(command_set));
+    }
+}
+
+// For -c commands at startup.
+pub fn run_command(command: &str, client: &mut Client) {
+    info!("Running command '{}'", command);
+    unsafe {
+        g_console.assume_init_ref().command_set.run(command.to_owned(), client);
     }
 }
 
@@ -637,6 +647,75 @@ fn do_exit(args: &[&str], client: &mut Client) {
     big!("Shutting down..");
 
     client.exit = true;
+}
+
+fn do_skip_title(args: &[&str], client: &mut Client) {
+    if (args.len() != 0) {
+        err!("Expected no arguments to skip_title, got {}", args.len());
+        return;
+    }
+
+    client.title_screen = None;
+}
+
+// Joins players bound to arrows, wasd, pad0.. then runs the simulation with no inputs
+// (lobby bypassed) until the round starts. Skips the title, lobby and countdown.
+fn do_start_round(args: &[&str], client: &mut Client) {
+    if (args.len() > 1) {
+        err!("Usage: start_round [player_count]");
+        return;
+    }
+
+    let mut player_count = 2;
+    if args.len() == 1 {
+        match args[0].parse::<usize>() {
+            Ok(count) if count >= 1 && count <= crate::input::JOIN_ORDER.len() => player_count = count,
+            _ => {
+                err!("Could not parse '{}' as a player count 1..={}", args[0], crate::input::JOIN_ORDER.len());
+                return;
+            }
+        }
+    }
+
+    client.title_screen = None;
+    client.pause = None;
+
+    if !matches!(client.timeline.top_state().rules_state.fst, CrossyRulesetFST::Lobby { .. }) {
+        err!("start_round only works from the lobby, use 'lobby' first");
+        return;
+    }
+
+    for device in crate::input::JOIN_ORDER {
+        if client.timeline.top_state().player_states.count_populated() >= player_count {
+            break;
+        }
+
+        client.player_input_controller.join(device, &mut client.timeline, &mut client.entities.players, &client.entities.outfit_switchers);
+    }
+
+    let joined = client.timeline.top_state().player_states.count_populated();
+    let config = &mut client.timeline.top_state_mut_unsafe().rules_state.config;
+    let prev_bypass_lobby = config.bypass_lobby;
+    config.bypass_lobby = true;
+    if (config.minimum_players as usize > joined) {
+        info!("Lowering min_players from {} to {}", config.minimum_players, joined);
+        config.minimum_players = joined as u8;
+    }
+
+    // Raft departure plus the intro countdown is ~600 ticks.
+    let mut ticks = 0;
+    while !matches!(client.timeline.top_state().rules_state.fst, CrossyRulesetFST::Round(_)) {
+        if ticks > 5000 {
+            err!("start_round: round did not start after {} ticks", ticks);
+            break;
+        }
+
+        client.timeline.tick(Some(PlayerInputs::default()), TICK_INTERVAL_US);
+        ticks += 1;
+    }
+
+    client.timeline.top_state_mut_unsafe().rules_state.config.bypass_lobby = prev_bypass_lobby;
+    info!("start_round: {} players, round started after {} ticks", joined, ticks);
 }
 
 fn do_start_recording(args: &[&str], client: &mut Client) {

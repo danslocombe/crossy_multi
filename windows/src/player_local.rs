@@ -2,7 +2,7 @@ use crossy_multi_core::{crossy_ruleset::{player_in_lobby_ready_zone, AliveState,
 use froggy_rand::FroggyRand;
 use strum_macros::EnumString;
 
-use crate::{audio, bigtext::BigTextController, client::VisualEffects, console, diff, entities::{create_dust, Bubble, Corpse, Crown, Dust, Entity, EntityContainer, EntityType, IsEntity, OutfitSwitcher}, gamepad_pressed, key_pressed, lerp_snap, sprites};
+use crate::{audio, bigtext::BigTextController, client::VisualEffects, console, diff, entities::{create_dust, Bubble, Corpse, Crown, Dust, Entity, EntityContainer, EntityType, IsEntity, OutfitSwitcher}, gamepad_pressed, input::InputDevice, key_pressed, lerp_snap, sprites};
 
 #[derive(Debug)]
 pub struct PlayerLocal {
@@ -69,6 +69,28 @@ impl PlayerInputController {
         if let Some(i) = self.steam_input_players.find_value(remove_player_id) {
             self.steam_input_players.remove(i);
         }
+    }
+
+    // Creates a player bound to this device, None if the device already has one or the game is full.
+    pub fn join(&mut self,
+            device: InputDevice,
+            timeline: &mut Timeline,
+            players_local: &mut EntityContainer<PlayerLocal>,
+            outfit_switchers: &EntityContainer<OutfitSwitcher>) -> Option<PlayerId>
+    {
+        let (registration, controller_id) = match device {
+            InputDevice::Arrows => (&mut self.arrow_key_player, None),
+            InputDevice::Wasd => (&mut self.wasd_player, None),
+            InputDevice::Pad(i) => (&mut self.controller_a_players[i as usize], Some(i)),
+        };
+
+        if registration.is_some() {
+            return None;
+        }
+
+        let mut player_inputs = PlayerInputs::default();
+        let mut new_players = Vec::new();
+        Self::create_player(registration, Input::None, &mut player_inputs, timeline, players_local, outfit_switchers, &mut new_players, controller_id, None)
     }
 
     pub fn tick(&mut self,

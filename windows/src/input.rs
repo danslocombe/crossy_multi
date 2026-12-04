@@ -11,6 +11,43 @@ pub fn using_steam_input() -> bool {
     unsafe { g_steam_input }
 }
 
+// A local input source a player can be bound to.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum InputDevice {
+    Arrows,
+    Wasd,
+    // Raylib gamepad id, 0..4
+    Pad(i32),
+}
+
+// Order start_round binds new players in.
+pub const JOIN_ORDER: [InputDevice; 6] = [
+    InputDevice::Arrows,
+    InputDevice::Wasd,
+    InputDevice::Pad(0),
+    InputDevice::Pad(1),
+    InputDevice::Pad(2),
+    InputDevice::Pad(3),
+];
+
+impl InputDevice {
+    pub fn parse(s: &str) -> Option<Self> {
+        if s.eq_ignore_ascii_case("arrows") {
+            return Some(Self::Arrows);
+        }
+        if s.eq_ignore_ascii_case("wasd") {
+            return Some(Self::Wasd);
+        }
+        for i in 0..4 {
+            if s.eq_ignore_ascii_case(&format!("pad{}", i)) {
+                return Some(Self::Pad(i));
+            }
+        }
+
+        None
+    }
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum MenuInput {
     None,
@@ -131,6 +168,10 @@ impl MenuInput {
 }
 
 pub fn arrow_game_input() -> game::Input {
+    if let Some(input) = crate::scripted_input::pressed(InputDevice::Arrows) {
+        return input;
+    }
+
     if (!crate::console::eating_input()) {
         if (key_pressed(raylib_sys::KeyboardKey::KEY_LEFT)) {
             return game::Input::Left;
@@ -150,6 +191,10 @@ pub fn arrow_game_input() -> game::Input {
 }
 
 pub fn wasd_game_input() -> game::Input {
+    if let Some(input) = crate::scripted_input::pressed(InputDevice::Wasd) {
+        return input;
+    }
+
     if (!crate::console::eating_input()) {
         if (key_pressed(raylib_sys::KeyboardKey::KEY_A)) {
             return game::Input::Left;
@@ -170,6 +215,10 @@ pub fn wasd_game_input() -> game::Input {
 
 
 pub fn game_input_controller_raylib(gamepad_id: i32) -> game::Input {
+    if let Some(input) = crate::scripted_input::pressed(InputDevice::Pad(gamepad_id)) {
+        return input;
+    }
+
     if (unsafe { raylib_sys::IsGamepadAvailable(gamepad_id) })
     {
         if gamepad_pressed(gamepad_id, raylib_sys::GamepadButton::GAMEPAD_BUTTON_LEFT_FACE_LEFT) {
