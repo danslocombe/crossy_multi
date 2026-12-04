@@ -50,7 +50,7 @@ The in-game console opens with backtick. It's ported from Crunda's `client_lib/c
 ## Architecture
 
 - **Simulation (`core`)**: `Timeline` holds a history of `GameState`s; `Timeline::tick(Some(PlayerInputs), TICK_INTERVAL_US)` simulates one 60hz tick. `GameState::rules_state.fst` (`CrossyRulesetFST`) is the game flow: `Lobby` → `RoundWarmup` (countdown) → `Round` → `RoundCooldown` → ... → `EndWinner` / `EndAllLeft`. `GameConfig` (`minimum_players`, `required_win_count`, `bypass_lobby`) lives on the rules state. The map is generated lazily from the seed per round.
-- **Client (`windows`)**: `Client::tick` reads input (`PlayerInputController` binds each local device to a `PlayerId`), ticks the timeline, then updates local visual entities (`EntityManager`: `PlayerLocal`s, cars, logs, props, dust, bubbles, crowns...) from the simulation state. `Client::draw` draws into a 160x160 render texture; `main.rs` draws that to the window through the screen shader (`resources/shaders/pause.fs`: CRT jitter, curvature, vignette).
+- **Client (`windows`)**: `Client::tick` reads input (`PlayerInputController` binds each local device to a `PlayerId`), ticks the timeline, then updates local visual entities (`EntityManager`: `PlayerLocal`s, cars, logs, props, dust, bubbles, crowns...) from the simulation state. `Client::draw` draws into a 160x160 render texture; `main.rs` draws that to the window through the screen shader (`resources/shaders/pause.fs`: CRT jitter, curvature, vignette). Tunable values are in config, see Config System.
 - **Input** comes only from `windows/src/input.rs` (keyboard, raylib gamepads, Steam Input when enabled). Scripted input is injected there.
 
 ## Determinism
@@ -64,6 +64,37 @@ Everything in `core` simulation must be deterministic: the same seed and inputs 
 ## Rendering Principles
 
 **Drawing doesn't change state.** `Client::draw` and every `IsEntity::draw` take `&self` and change nothing: no timers, animation steps, particle spawns or camera writes, so a frame can be drawn more than once (e.g. a reflection prepass). Visual-only animation goes in `IsEntity::tick_visuals`, which `Client::tick` runs once per tick after the simulation and pruning (also on the title screen), and never while paused. Values derived purely from existing state (e.g. a car's animation frame from its position) can be computed in `draw`.
+
+## Config System
+
+Tunable client values live in structs hot-reloaded from `.ini` files in `windows/config/`, ported from Crunda: `config_manager.rs` (parsing, variants, the edit/flush API), `file_watcher.rs` (OS change notifications), `config.rs` (file list, registration, variants) and `config_types.rs` (the parts of Crunda's `primitives` it needs: `OpaqueColor`, colour parsing, `V3`, `Adsr`). Keep `config_manager.rs` and `file_watcher.rs` close to Crunda's; differences are marked `Road Toads:`. Dev builds read the files from disk and reload them when they change; publish builds embed them (`include_bytes!`). Config is client-only: don't put `core` simulation values in it, since live changes would break determinism.
+
+```rust
+#[derive(Debug, Default, FieldsInspect)]
+pub struct MySystemConfig {
+    pub some_value: f32,
+}
+
+pub static mut g_my_system_config: MaybeUninit<MySystemConfig> = MaybeUninit::uninit();
+
+pub fn my_system_config() -> &'static MySystemConfig {
+    unsafe { g_my_system_config.assume_init_ref() }
+}
+```
+
+To wire one up, put the struct next to the code that reads it, add a `[MySystemConfig]` section with one `key = value` per field to the themed ini file it belongs in, and register it with `register_config!` in `config::init_config_watcher`. New files go in `CONFIGS` in `config.rs` (which is also the load and apply order). Files are grouped by theme, not by struct:
+
+- `rendering.ini` — `ScreenShaderConfig`.
+- `style.ini` — colours: `RowColorsConfig` (the background checkerboard).
+- `effects.ini` — `VisualEffectsConfig` (whiteout, shake, noise, rumble), `CameraConfig`, `ParticlesConfig` (dust, bubbles, snow, crowns, spectators), `RopeConfig`.
+- `audio.ini` — `MusicConfig`.
+- `ui.ini` — `BigTextConfig` (the winner announcement).
+
+Field types the parser handles: `f32`, `i32`, `u8`, `u32` (decimal or `0x` hex), `u64`, `usize`, `bool`, `String`, `OpaqueColor`, raylib `Color`, `V2` as `(x, y)`, `V3` as `(x, y, z)`, `AARectangle` as `(x, y, w, h)`, `Adsr` as `attack | decay | sustain | release`, and `Vec<String>` (set by index: `names[0] = foo`). Anything else is skipped with an error. Every field needs a sane `Default`; raylib's `Color` has none, so use `OpaqueColor` (defaults to pink, so a missing or broken value shows on screen; `.lift()` gives a `Color`) unless you need alpha. Colours are palette names (`RED`), `lerp(A, B, t)` (nests) or 6 digit hex without `#`: `#` and `;` start a comment anywhere on a line. A line that fails to parse logs an error and leaves the field as it was.
+
+Override a key with a variant suffix: `some_value&crt:off = 0.0` applies only while variant `crt` is `off`. Set variants from the console with `set <key> [value]` (value defaults to `true`), remove with `clear <key>`, and list with `get`. Every overridden key needs a plain base line earlier in load order, since values are not reset between reloads. Cache `let cfg = my_system_config()` once at the top of hot functions.
+
+When moving a constant into config, keep the value exactly and check captures are pixel-identical before and after. Values combined with `FroggyRand`'s `f64` output (`gen_unit`) change in the last bits if they become `f32`, so leave those in code unless a visual change is fine.
 
 ## Key Principles
 

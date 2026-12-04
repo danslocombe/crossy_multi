@@ -41,6 +41,10 @@ macro_rules! config_entry {
 // Load order, which is also the order values are applied in.
 const CONFIGS: &[(&str, &[u8])] = &[
     config_entry!("rendering"),
+    config_entry!("style"),
+    config_entry!("effects"),
+    config_entry!("audio"),
+    config_entry!("ui"),
 ];
 
 static mut g_config_manager: MaybeUninit<ConfigManager> = MaybeUninit::uninit();
@@ -56,6 +60,13 @@ pub fn init_config_watcher() {
         let mut registrations = Vec::new();
 
         register_config!(registrations, ScreenShaderConfig, crate::g_screen_shader_config);
+        register_config!(registrations, RowColorsConfig, crate::client::g_row_colors_config);
+        register_config!(registrations, CameraConfig, crate::client::g_camera_config);
+        register_config!(registrations, VisualEffectsConfig, crate::client::g_visual_effects_config);
+        register_config!(registrations, MusicConfig, crate::client::g_music_config);
+        register_config!(registrations, ParticlesConfig, crate::entities::g_particles_config);
+        register_config!(registrations, BigTextConfig, crate::bigtext::g_big_text_config);
+        register_config!(registrations, RopeConfig, crate::rope::g_rope_config);
 
         let config_directory = config_directory();
         let mut manager = ConfigManager::init(registrations);

@@ -526,9 +526,10 @@ impl PlayerLocal {
 
             // Started moving, do effects.
             let rand = FroggyRand::from_hash((self.player_id.0, self.t));
-            for i in 0..2 {
+            let particles = crate::entities::particles_config();
+            for i in 0..particles.hop_dust_count {
                 let rand = rand.subrand(i);
-                create_dust(rand, dust, 0.5, 3.0, self.pos * 8.0 + V2::new(4.0, 4.0));
+                create_dust(rand, dust, particles.hop_dust_offset_min, particles.hop_dust_offset_max, self.pos * 8.0 + V2::new(4.0, 4.0));
             }
         }
 
@@ -545,8 +546,9 @@ impl PlayerLocal {
                 let crown = crowns.create(Pos::Absolute(self.pos));
                 crown.owner = self.player_id;
                 crown.offset_i =  i;
-                crown.t_visible = 10 * i as i32;
-                crown.t_max = 120 - 10 * i as i32;
+                let particles = crate::entities::particles_config();
+                crown.t_visible = particles.crown_stagger_frames * i as i32;
+                crown.t_max = particles.crown_lifetime - particles.crown_stagger_frames * i as i32;
             }
         }
 

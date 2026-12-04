@@ -3,6 +3,9 @@ use std::pin;
 use crossy_multi_core::{crossy_ruleset::{AliveState, CrossyRulesetFST, RulesState, INTRO_COUNTDOWN_TIME_US}, math::V2, timeline::{self, Timeline}, PlayerId};
 use raylib_sys::Ray;
 
+use fields_iter::FieldsInspect;
+use std::mem::MaybeUninit;
+
 use crate::{audio, client::{StateTransition, VisualEffects}, entities::EntityContainer, player_local::{PlayerLocal, PlayerSkin, Skin}, to_vector2};
 
 struct Face {
@@ -19,26 +22,42 @@ struct Face {
     close_triggered: bool,
 }
 
-const face_pos_top: V2 = V2::new(150.0, 65.0);
-const face_pos_bot: V2 = V2::new(150.0, 200.0 - 75.0);
+// The winner announcement: a face sliding in between letterbox bars, and the spinning pinwheel behind it.
+#[derive(Debug, Default, FieldsInspect)]
+pub struct BigTextConfig {
+    // Where the face sits, at the top of the screen or the bottom (when the winner is near the top).
+    pub face_pos_top: V2,
+    pub face_pos_bot: V2,
+    pub fade_in_frames: i32,
+    pub fade_out_frames: i32,
+    // Letterbox bar height and face scale when fully in.
+    pub letterbox: f32,
+    pub face_scale: f32,
+    // How far the face slides out sideways as it fades out.
+    pub face_x_off_max: f32,
 
-const fade_in_time: i32 = 16;
-const fade_out_time: i32 = 24;
-const target_letterbox: f32 = 30.0;
-const target_face_scale: f32 = 1.25;
-const face_x_off_max: f32 = 140.0;
-const sound_delay: i32 = 80;
+    // Pinwheel angular speed (radians per tick) slows from fast to base over pinwheel_slowdown_frames.
+    pub pinwheel_speed_fast: f32,
+    pub pinwheel_speed_base: f32,
+    pub pinwheel_slowdown_frames: f32,
+}
+
+pub static mut g_big_text_config: MaybeUninit<BigTextConfig> = MaybeUninit::uninit();
+
+pub fn big_text_config() -> &'static BigTextConfig {
+    unsafe { g_big_text_config.assume_init_ref() }
+}
 
 impl Face {
     pub fn tick(&mut self, screen_y: f32) {
         self.t += 1;
 
-        if (self.t < fade_in_time) {
-            self.scale_factor = crate::ease_in_quad(self.t as f32 / fade_in_time as f32);
-            self.face_scale = self.scale_factor * target_face_scale;
+        if (self.t < big_text_config().fade_in_frames) {
+            self.scale_factor = crate::ease_in_quad(self.t as f32 / big_text_config().fade_in_frames as f32);
+            self.face_scale = self.scale_factor * big_text_config().face_scale;
         }
         else if (self.t < self.t_end) {
-            if self.t < self.t_end - fade_out_time {
+            if self.t < self.t_end - big_text_config().fade_out_frames {
                 // Steady state
                 self.scale_factor = 1.0;
 
@@ -52,8 +71,8 @@ impl Face {
             }
             else {
                 // Easing out
-                self.scale_factor = crate::ease_in_quad((self.t_end - self.t) as f32 / fade_out_time as f32);
-                self.face_x_off = (1.0 - self.scale_factor) * face_x_off_max;
+                self.scale_factor = crate::ease_in_quad((self.t_end - self.t) as f32 / big_text_config().fade_out_frames as f32);
+                self.face_x_off = (1.0 - self.scale_factor) * big_text_config().face_x_off_max;
                 self.image_index = 1;
             }
         }
@@ -61,14 +80,14 @@ impl Face {
             // destroy.
         }
 
-        self.letterbox = self.scale_factor * target_letterbox;
+        self.letterbox = self.scale_factor * big_text_config().letterbox;
 
         let delta_y = self.creator_pos.y - screen_y;
         if delta_y < 50.0 {
-            self.face_pos = crate::dan_lerp_v2(self.face_pos, face_pos_bot, 8.0);
+            self.face_pos = crate::dan_lerp_v2(self.face_pos, big_text_config().face_pos_bot, 8.0);
         }
         else {
-            self.face_pos = crate::dan_lerp_v2(self.face_pos, face_pos_top, 8.0);
+            self.face_pos = crate::dan_lerp_v2(self.face_pos, big_text_config().face_pos_top, 8.0);
         }
     }
 
@@ -78,7 +97,7 @@ impl Face {
         }
 
         self.close_triggered = true;
-        self.t_end = self.t_end.min(self.t + fade_out_time);
+        self.t_end = self.t_end.min(self.t + big_text_config().fade_out_frames);
     }
 
     pub fn draw(&self) {
@@ -116,7 +135,7 @@ impl BigTextController {
     pub fn trigger_dialogue(&mut self, skin: &Skin, creator_pos: V2) {
         self.face = Some(Face {
             sprite: skin.dialogue_sprite,
-            face_pos: face_pos_top,
+            face_pos: big_text_config().face_pos_top,
             t: 0,
             letterbox: 0.0,
             face_scale: 0.0,
@@ -195,7 +214,7 @@ impl BigTextController {
                 pos: V2::default(),
                 t: 0,
                 theta: 0.0,
-                angle_vel: angle_vel_base,
+                angle_vel: big_text_config().pinwheel_speed_base,
                 color: crate::BEIGE,
                 visible: false,
             });
@@ -233,7 +252,7 @@ impl BigTextController {
 
                     self.face = Some(Face {
                         sprite: player.skin.dialogue_sprite,
-                        face_pos: face_pos_top,
+                        face_pos: big_text_config().face_pos_top,
                         t: 0,
                         letterbox: 0.0,
                         face_scale: 0.0,
@@ -328,8 +347,6 @@ struct BigText {
     offset: V2,
 }
 
-const angle_vel_fast: f32 = 0.0825;
-const angle_vel_base: f32 = 0.0125;
 pub struct Pinwheel {
     pos: V2,
     t: i32,
@@ -341,14 +358,14 @@ pub struct Pinwheel {
 
 impl Pinwheel {
     pub fn set_vel_norm(&mut self, x: f32) {
-        self.angle_vel = x * (angle_vel_fast - angle_vel_base) + angle_vel_base;
+        self.angle_vel = x * (big_text_config().pinwheel_speed_fast - big_text_config().pinwheel_speed_base) + big_text_config().pinwheel_speed_base;
     }
 
     pub fn tick(&mut self) {
         self.theta += self.angle_vel;
         self.t += 1;
 
-        self.set_vel_norm((1.0 - (self.t as f32 / 120.0)).max(0.0));
+        self.set_vel_norm((1.0 - (self.t as f32 / big_text_config().pinwheel_slowdown_frames)).max(0.0));
     }
 
     pub fn draw(&self) {

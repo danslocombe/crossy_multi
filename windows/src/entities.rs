@@ -5,6 +5,46 @@ use strum_macros::EnumIter;
 use crossy_multi_core::{crossy_ruleset::{CrossyRulesetFST, RulesState}, map::{Map, RowType}, math::V2, CoordPos, PlayerId, Pos};
 use froggy_rand::FroggyRand;
 
+use fields_iter::FieldsInspect;
+use std::mem::MaybeUninit;
+
+// Small visual-only entities: dust, bubbles, snow, crowns, spectators.
+#[derive(Debug, Default, FieldsInspect)]
+pub struct ParticlesConfig {
+    // Scale lost per tick.
+    pub dust_shrink: f32,
+    pub bubble_shrink: f32,
+    // Pixels per tick.
+    pub bubble_rise: f32,
+
+    pub snowflake_fall: f32,
+    pub snowflake_sway: f32,
+    pub snowflake_sway_freq: f32,
+    // Radius grows by snowflake_grow per tick up to snowflake_max_radius.
+    pub snowflake_grow: f32,
+    pub snowflake_max_radius: f32,
+    pub snowflake_lifetime: i32,
+
+    // A winner's crowns appear one at a time, crown_stagger_frames apart, and last crown_lifetime frames.
+    pub crown_stagger_frames: i32,
+    pub crown_lifetime: i32,
+
+    // Chance per tick a spectator starts a jump, and how long the jump lasts.
+    pub spectator_jump_chance: f32,
+    pub spectator_jump_frames: i32,
+
+    // Dust kicked up when a player starts a hop.
+    pub hop_dust_count: i32,
+    pub hop_dust_offset_min: f32,
+    pub hop_dust_offset_max: f32,
+}
+
+pub static mut g_particles_config: MaybeUninit<ParticlesConfig> = MaybeUninit::uninit();
+
+pub fn particles_config() -> &'static ParticlesConfig {
+    unsafe { g_particles_config.assume_init_ref() }
+}
+
 use crate::{client::StateTransition, hex_color, player_local::{PlayerLocal, PlayerSkin, Skin}, raft::RaftSail, rope::{Lattice, NodeType, RopeWorld}, sprites, to_vector2};
 
 pub struct PropController {
@@ -529,7 +569,7 @@ impl Spectator {
             t: 0,
 
             jump_t: 0,
-            jump_t_max: 16,
+            jump_t_max: particles_config().spectator_jump_frames,
         }
     }
 
@@ -684,8 +724,8 @@ impl Crown {
             pos,
             image_index: 0,
             t: 0,
-            t_visible: 10,
-            t_max: 120,
+            t_visible: particles_config().crown_stagger_frames,
+            t_max: particles_config().crown_lifetime,
             owner: PlayerId(0),
             offset_i: 0,
         }
@@ -804,7 +844,7 @@ impl IsEntity for Spectator {
         self.t += 1;
         let rand = FroggyRand::from_hash((self.t, self.pos.x as i32, self.pos.y as i32));
         //if (self.jump_t <= 0 && rand.gen_unit("jump") < 0.016) {
-        if (self.jump_t <= 0 && rand.gen_unit("jump") < 0.010) {
+        if (self.jump_t <= 0 && rand.gen_unit("jump") < particles_config().spectator_jump_chance as f64) {
             self.jump_t = self.jump_t_max;
         }
 
@@ -951,8 +991,9 @@ impl IsEntity for Bubble {
     }
 
     fn tick_visuals(&mut self) {
-        self.scale -= 0.025;
-        self.pos.y -= 0.2;
+        let cfg = particles_config();
+        self.scale -= cfg.bubble_shrink;
+        self.pos.y -= cfg.bubble_rise;
     }
 
     fn draw(&self) {
@@ -994,7 +1035,7 @@ impl IsEntity for Dust {
     }
 
     fn tick_visuals(&mut self) {
-        self.scale -= 0.025;
+        self.scale -= particles_config().dust_shrink;
     }
 
     fn draw(&self) {
@@ -1074,19 +1115,21 @@ impl IsEntity for Snowflake {
 
     fn tick_visuals(&mut self) {
         self.t += 1;
-        self.pos.y += 0.1;
-        self.pos.x += ((self.t as f32) * 0.01).sin() * 0.08;
+        let cfg = particles_config();
+        self.pos.y += cfg.snowflake_fall;
+        self.pos.x += ((self.t as f32) * cfg.snowflake_sway_freq).sin() * cfg.snowflake_sway;
     }
 
     fn draw(&self) {
         unsafe {
-            let scale = (0.01 * self.t as f32).min(0.5);
+            let cfg = particles_config();
+            let scale = (cfg.snowflake_grow * self.t as f32).min(cfg.snowflake_max_radius);
             raylib_sys::DrawCircleLinesV(crate::to_vector2(self.pos), scale, crate::WHITE);
         }
     }
 
     fn alive(&self, _camera_y_max: f32) -> bool {
-        self.t < 500
+        self.t < particles_config().snowflake_lifetime
     }
 }
 

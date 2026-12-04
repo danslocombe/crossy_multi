@@ -4,6 +4,23 @@
 use crossy_multi_core::math::V2;
 
 use crate::to_vector2;
+use fields_iter::FieldsInspect;
+use std::mem::MaybeUninit;
+
+// Cloth and rope simulation for the title curtains and the raft's flag and sail.
+#[derive(Debug, Default, FieldsInspect)]
+pub struct RopeConfig {
+    // Velocity kept per tick.
+    pub friction: f32,
+    // Constraint relaxation passes per tick; more is stiffer.
+    pub constraint_iterations: usize,
+}
+
+pub static mut g_rope_config: MaybeUninit<RopeConfig> = MaybeUninit::uninit();
+
+pub fn rope_config() -> &'static RopeConfig {
+    unsafe { g_rope_config.assume_init_ref() }
+}
 
 #[derive(Default)]
 pub struct RopeWorld {
@@ -97,8 +114,7 @@ impl RopeWorld {
             node.tick(&self.forces, dt_norm);
         }
 
-        const SIM_ITERS: usize = 8;
-        for _ in 0..SIM_ITERS {
+        for _ in 0..rope_config().constraint_iterations {
             for rid in 0..self.ropes.len() {
                 self.tick_rope(rid);
             }
@@ -136,8 +152,7 @@ impl RopeNode {
         //let mut vel = self.pos.sub(self.prev_pos).mult(dt_norm);
         let mut vel = self.pos - self.prev_pos;
 
-        const FRIC: f32 = 0.985;
-        vel = vel.mult(FRIC);
+        vel = vel.mult(rope_config().friction);
 
         for force in forces {
             vel += force.get_force(self.pos);

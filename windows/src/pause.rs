@@ -1,7 +1,7 @@
 use std::mem::MaybeUninit;
 
 use crossy_multi_core::math::V2;
-use crate::{audio::{self, g_music_volume}, c_str_leaky, c_str_temp, client::{river_col_1, VisualEffects}, gamepad_pressed, input::MenuInput, key_pressed, lerp_color_rgba, to_vector2, WHITE};
+use crate::{audio::{self, g_music_volume}, c_str_leaky, c_str_temp, client::VisualEffects, gamepad_pressed, input::MenuInput, key_pressed, lerp_color_rgba, to_vector2, WHITE};
 
 //static mut g_font_roboto: MaybeUninit<raylib_sys::Font> = MaybeUninit::uninit();
 static mut g_font_roboto: [(i32, MaybeUninit<raylib_sys::Font>); 7] = [
@@ -157,7 +157,7 @@ impl Pause {
     pub fn draw(&self) {
         unsafe {
             //let mut col = crate::SEA;
-            let mut col = river_col_1;
+            let mut col = crate::client::row_colors_config().river_1.lift();
             col.a = 240;
             //col.a = 80;
             raylib_sys::DrawRectangle(0, 0, 160, 160, col);

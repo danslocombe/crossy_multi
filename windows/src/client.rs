@@ -1,6 +1,9 @@
 use crossy_multi_core::{crossy_ruleset::{CrossyRulesetFST, GameConfig, RulesState}, map::RowType, math::V2, ring_buffer::RingBuffer, timeline::{Timeline, TICK_INTERVAL_US}, CoordPos, Input, PlayerId, PlayerInputs, Pos};
 use crate::{audio::{self, g_music_volume}, dan_lerp, entities::{self, create_dust, Entity, EntityContainer, EntityManager, OutfitSwitcher, PropController}, gamepad_pressed, hex_color, key_pressed, lerp_color_rgba, pause::{Pause, PauseResult}, player_local::{PlayerInputController, PlayerLocal, Skin}, rope::NodeType, sprites, title_screen::{self, ActorController, TitleScreen}, to_vector2, BLACK, WHITE};
 use froggy_rand::FroggyRand;
+use fields_iter::FieldsInspect;
+use std::mem::MaybeUninit;
+use crate::config_types::OpaqueColor;
 
 pub struct Client {
     t: i32,
@@ -40,14 +43,91 @@ pub struct Client {
     pub recording_gif_name: String,
 }
 
-pub const grass_col_0: raylib_sys::Color = hex_color("c4e6b5".as_bytes());
-pub const grass_col_1: raylib_sys::Color = hex_color("d1bfdb".as_bytes());
-pub const river_col_0: raylib_sys::Color = hex_color("6c6ce2".as_bytes());
-pub const river_col_1: raylib_sys::Color = hex_color("5b5be7".as_bytes());
-pub const road_col_0: raylib_sys::Color = hex_color("646469".as_bytes());
-pub const road_col_1: raylib_sys::Color = hex_color("59595d".as_bytes());
-pub const icy_col_0: raylib_sys::Color = hex_color("cbdbfc".as_bytes());
-pub const icy_col_1: raylib_sys::Color = hex_color("9badb7".as_bytes());
+// The background checkerboard: two alternating colours per row type.
+#[derive(Debug, Default, FieldsInspect)]
+pub struct RowColorsConfig {
+    pub grass_0: OpaqueColor,
+    pub grass_1: OpaqueColor,
+    pub river_0: OpaqueColor,
+    pub river_1: OpaqueColor,
+    pub road_0: OpaqueColor,
+    pub road_1: OpaqueColor,
+    pub icy_0: OpaqueColor,
+    pub icy_1: OpaqueColor,
+
+    // Lobby rows above the start fade to lobby_fade_color over this many rows.
+    pub lobby_fade_rows: f32,
+    pub lobby_fade_color: OpaqueColor,
+}
+
+pub static mut g_row_colors_config: MaybeUninit<RowColorsConfig> = MaybeUninit::uninit();
+
+pub fn row_colors_config() -> &'static RowColorsConfig {
+    unsafe { g_row_colors_config.assume_init_ref() }
+}
+
+#[derive(Debug, Default, FieldsInspect)]
+pub struct CameraConfig {
+    // Follow smoothing, dan_lerp k (higher is slower).
+    pub follow_k: f32,
+    // In the lobby k eases back to follow_k with this dan_lerp k (after the title screen sets it high).
+    pub lobby_k_ease: f32,
+    // While the title screen is up the camera waits above the lobby.
+    pub title_y: f32,
+    pub title_k: f32,
+
+    // During the round warmup countdown the camera pans down from warmup_pan_rows above the start,
+    // easing in over warmup_pan_duration_s, starting warmup_pan_start_s before the countdown ends.
+    pub warmup_pan_start_s: f32,
+    pub warmup_pan_duration_s: f32,
+    pub warmup_pan_rows: f32,
+
+    // Pixels of shake per unit of VisualEffects::screenshake.
+    pub screenshake_mult: f32,
+}
+
+pub static mut g_camera_config: MaybeUninit<CameraConfig> = MaybeUninit::uninit();
+
+pub fn camera_config() -> &'static CameraConfig {
+    unsafe { g_camera_config.assume_init_ref() }
+}
+
+#[derive(Debug, Default, FieldsInspect)]
+pub struct VisualEffectsConfig {
+    pub whiteout_frames: i32,
+    // Strengths set by screenshake() / noise(), and how fast they decay each tick.
+    pub screenshake: f32,
+    pub noise: f32,
+    pub screenshake_decay: f32,
+    pub noise_decay: f32,
+    // Gamepad rumble strength and decay per tick.
+    pub vibration: f32,
+    pub vibration_decay: f32,
+}
+
+pub static mut g_visual_effects_config: MaybeUninit<VisualEffectsConfig> = MaybeUninit::uninit();
+
+pub fn visual_effects_config() -> &'static VisualEffectsConfig {
+    unsafe { g_visual_effects_config.assume_init_ref() }
+}
+
+#[derive(Debug, Default, FieldsInspect)]
+pub struct MusicConfig {
+    // Low pass cutoff on the title screen, and the cutoff that counts as open.
+    pub title_lowpass_hz: f32,
+    pub open_lowpass_hz: f32,
+    // dan_lerp k towards the cutoff (higher is slower), normally and when leaving the title screen.
+    pub lowpass_k: f32,
+    pub title_fade_out_lowpass_k: f32,
+    // Crowd volume is 1 / (1 + falloff * pixels the camera is below the start).
+    pub crowd_volume_falloff: f32,
+}
+
+pub static mut g_music_config: MaybeUninit<MusicConfig> = MaybeUninit::uninit();
+
+pub fn music_config() -> &'static MusicConfig {
+    unsafe { g_music_config.assume_init_ref() }
+}
 
 impl Client {
     pub fn new(debug: bool, seed: &str) -> Self {
@@ -153,10 +233,11 @@ impl Client {
             }
             else {
                 // @Hacky
-                self.camera.k = 100.0;
-                self.camera.y = -200.0;
-                self.camera.y_mod = -200.0;
-                self.camera.target_y = -200.0;
+                let camera_cfg = camera_config();
+                self.camera.k = camera_cfg.title_k;
+                self.camera.y = camera_cfg.title_y;
+                self.camera.y_mod = camera_cfg.title_y;
+                self.camera.target_y = camera_cfg.title_y;
                 self.entities.tick_visuals();
                 return;
             }
@@ -283,7 +364,7 @@ impl Client {
             CrossyRulesetFST::RoundWarmup(_) | CrossyRulesetFST::Round(_) | CrossyRulesetFST::RoundCooldown(_)
             => {
                 let screen_offset = (self.camera.y.min(0.0)).abs();
-                audio::ensure_playing_with_volume("win", 1.0 / (1.0 + 0.1 * screen_offset));
+                audio::ensure_playing_with_volume("win", 1.0 / (1.0 + music_config().crowd_volume_falloff * screen_offset));
             },
             _ => {
                 audio::stop("win");
@@ -378,15 +459,16 @@ impl Client {
                 let row = row_with_y.row;
                 let y = row_with_y.y;
 
+                let colors = row_colors_config();
                 let (col_0, col_1) = match row.row_type {
                     RowType::River(_) | RowType::LobbyRiver => {
-                        (river_col_0, river_col_1)
+                        (colors.river_0.lift(), colors.river_1.lift())
                     },
                     RowType::Road(_) => {
-                        (road_col_0, road_col_1)
+                        (colors.road_0.lift(), colors.road_1.lift())
                     },
                     RowType::IcyRow{..} => {
-                        (icy_col_0, icy_col_1)
+                        (colors.icy_0.lift(), colors.icy_1.lift())
                     },
                     RowType::Lobby => {
                         let t = if y > 0 {
@@ -395,16 +477,17 @@ impl Client {
                         }
                         else {
                             let yy = -y as f32;
-                            let t = (yy as f32 / 6.0).clamp(0.0, 1.0);
+                            let t = (yy as f32 / colors.lobby_fade_rows).clamp(0.0, 1.0);
                             //println!("y = {} yy = {} t = {}", y, yy, t);
                             t
                         };
 
                         //let t = (-(y as f32).min(0.0) / 10.0).clamp(0.0, 1.0);
-                        (lerp_color_rgba(grass_col_0, BLACK, t), lerp_color_rgba(grass_col_1, BLACK, t))
+                        let fade = colors.lobby_fade_color.lift();
+                        (lerp_color_rgba(colors.grass_0.lift(), fade, t), lerp_color_rgba(colors.grass_1.lift(), fade, t))
                     }
                     _ => {
-                        (grass_col_0, grass_col_1)
+                        (colors.grass_0.lift(), colors.grass_1.lift())
                     },
                 };
 
@@ -583,19 +666,20 @@ impl Camera {
             y_mod: 0.0,
             target_y: 0.0,
             t: 0,
-            k: 3.0,
+            k: camera_config().follow_k,
         }
     }
 
     pub fn tick(&mut self, m_rules_state: Option<&RulesState>, visual_effects: &VisualEffects, transitions: &StateTransition) {
         self.t += 1;
+        let cfg = camera_config();
 
         if let Some(rules_state) = m_rules_state {
             self.target_y = match &rules_state.fst {
                 CrossyRulesetFST::RoundWarmup(state) => {
                     let remaining_s = state.remaining_us as f32 / 1_000_000.0;
-                    let t = ((remaining_s - 3.0) / 3.0).max(0.0);
-                    -16.0 * (t * t) * 2.5
+                    let t = ((remaining_s - cfg.warmup_pan_start_s) / cfg.warmup_pan_duration_s).max(0.0);
+                    -cfg.warmup_pan_rows * (t * t)
                 },
                 CrossyRulesetFST::Round(round_state) => {
                     round_state.screen_y as f32
@@ -608,10 +692,9 @@ impl Camera {
 
             self.k = match &rules_state.fst {
                 CrossyRulesetFST::Lobby{ .. } => {
-                    // Lerp towards 3
-                    dan_lerp(self.k, 3.0, 10.0)
+                    dan_lerp(self.k, cfg.follow_k, cfg.lobby_k_ease)
                 },
-                _ => 3.0
+                _ => cfg.follow_k
             };
         }
 
@@ -634,7 +717,7 @@ impl Camera {
             //self.x = 1.0 / (visual_effects.screenshake + 1.0) * dir;
 
             let dir = (FroggyRand::new(self.t as u64).gen_unit(0) * 3.141 * 2.0) as f32;
-            let mag = visual_effects.screenshake * 0.4;
+            let mag = visual_effects.screenshake * cfg.screenshake_mult;
             let offset = V2::norm_from_angle(dir) * mag;
             self.x_mod = self.x + offset.x;
             self.y_mod = self.y + offset.y;
@@ -686,32 +769,34 @@ impl Default for VisualEffects {
 
 impl VisualEffects {
     pub fn whiteout(&mut self) {
-        self.whiteout = self.whiteout.max(6);
+        self.whiteout = self.whiteout.max(visual_effects_config().whiteout_frames);
     }
 
     pub fn screenshake(&mut self) {
-        self.screenshake = self.screenshake.max(15.0);
-        self.noise = self.noise.max(15.0);
+        let cfg = visual_effects_config();
+        self.screenshake = self.screenshake.max(cfg.screenshake);
+        self.noise = self.noise.max(cfg.noise);
     }
 
     pub fn noise(&mut self) {
-        self.noise = self.noise.max(15.0);
+        self.noise = self.noise.max(visual_effects_config().noise);
     }
 
     pub fn set_gamepad_vibration(&mut self, m_controller_id: Option<i32>, m_steam_controller_id: Option<u64>)
     {
+        let vibration = visual_effects_config().vibration;
         if let Some(controller_id) = m_controller_id {
-            self.controller_vibrations[controller_id as usize] = 15.0;
+            self.controller_vibrations[controller_id as usize] = vibration;
         }
 
         #[cfg(feature = "steam")]
         if let Some(steam_controller_id) = m_steam_controller_id {
             if let Some(i) = self.steam_controller_vibrations.find(steam_controller_id) {
-                self.steam_controller_vibrations.inner[i].1 = Some(15.0);
+                self.steam_controller_vibrations.inner[i].1 = Some(vibration);
             }
             else {
                 if let Some(i) = self.steam_controller_vibrations.find_next_free() {
-                    self.steam_controller_vibrations.inner[i] = (steam_controller_id, Some(15.0));
+                    self.steam_controller_vibrations.inner[i] = (steam_controller_id, Some(vibration));
                 }
                 else {
                     // Will we ever hit this?
@@ -724,16 +809,17 @@ impl VisualEffects {
     pub fn tick(&mut self) {
         self.t += 1;
 
+        let cfg = visual_effects_config();
         self.whiteout = (self.whiteout - 1).max(0);
-        self.screenshake *= 0.85;
-        self.noise *= 0.85;
+        self.screenshake *= cfg.screenshake_decay;
+        self.noise *= cfg.noise_decay;
 
         let settings = crate::settings::get();
         if (settings.vibration) {
-            const MULT: f32 = 0.65;
+            let mult = cfg.vibration_decay;
 
             for (i, x) in self.controller_vibrations.iter_mut().enumerate() {
-                *x *= MULT;
+                *x *= mult;
 
                 let id = i as i32;
                 #[cfg(target_os="windows")]
@@ -756,7 +842,7 @@ impl VisualEffects {
             #[cfg(feature = "steam")]
             for ((steam_controller_id, m_vibration)) in self.steam_controller_vibrations.inner.iter_mut() {
                 if let Some(x) = m_vibration {
-                    *x *= MULT;
+                    *x *= mult;
                     let value = get_vibration_speed(*x);
                     crate::steam::set_vibration(*steam_controller_id, value);
                 }
@@ -922,17 +1008,17 @@ impl TitleBGMusic {
         match self.mode {
             BGMusicMode::Lowpassed => {
                 unsafe {
-                    LP_FREQ = dan_lerp(LP_FREQ, 300.0, 10.0);
+                    LP_FREQ = dan_lerp(LP_FREQ, music_config().title_lowpass_hz, music_config().lowpass_k);
                 }
             },
             BGMusicMode::FadingOutLowpass => {
                 unsafe {
-                    LP_FREQ = dan_lerp(LP_FREQ, 50_000.0, 500.0);
+                    LP_FREQ = dan_lerp(LP_FREQ, music_config().open_lowpass_hz, music_config().title_fade_out_lowpass_k);
                 }
             },
             BGMusicMode::Normal => {
                 unsafe {
-                    LP_FREQ = dan_lerp(LP_FREQ, 50_000.0, 10.0);
+                    LP_FREQ = dan_lerp(LP_FREQ, music_config().open_lowpass_hz, music_config().lowpass_k);
                 }
             },
             _ => {},
