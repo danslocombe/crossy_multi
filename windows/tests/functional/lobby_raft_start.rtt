@@ -1,0 +1,7 @@
+# Two players hop down onto the raft; with everyone aboard the raft sets off and round 1 starts.
+seed lobby1
+ticks 800
+controllers 2
+start lobby
+p1 9a8a8s8s8s8s8s8s
+p2 39s8s8s

@@ -1,0 +1,6 @@
+# p1 presses action on the title screen; the title fades out into the lobby.
+seed title1
+ticks 200
+controllers 1
+start title
+p1 29x

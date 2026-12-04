@@ -1,0 +1,8 @@
+# Three controllers join the lobby, each with its first press.
+seed lobby1
+ticks 120
+controllers 3
+start lobby
+p1 9d
+p2 39d
+p3 69d

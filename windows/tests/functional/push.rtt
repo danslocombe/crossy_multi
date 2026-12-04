@@ -1,0 +1,7 @@
+# Round 1: p1 hops right into p2, who stands next to them, and pushes them along.
+seed rt47
+ticks 120
+controllers 2
+start round
+p1 29d
+p2

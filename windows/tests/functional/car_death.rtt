@@ -1,0 +1,7 @@
+# Round 1: p1 hops straight up into the traffic and is run over; p2 stands still and wins the round.
+seed rt15
+ticks 600
+controllers 2
+start round
+p1 9w8w8w8w8w8w8w8w8w8w8w8w8w8w8w8w8w8w8w8w8w8w8w8w8w8
+p2

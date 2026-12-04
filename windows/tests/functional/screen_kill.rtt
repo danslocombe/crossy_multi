@@ -1,0 +1,7 @@
+# Round 1: p1 climbs straight up an open path; p2 stands still and falls off the bottom of the screen.
+seed rt47
+ticks 300
+controllers 2
+start round
+p1 9w8w8w8w8w8w8w8w8w8w8w8w8w8w8w8w8w8w8w8w8w8
+p2

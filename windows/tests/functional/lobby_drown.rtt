@@ -1,0 +1,6 @@
+# p1 joins and hops down into the lobby river away from the raft, which removes them.
+seed lobby1
+ticks 120
+controllers 1
+start lobby
+p1 9d8s8s8s8s8s8s

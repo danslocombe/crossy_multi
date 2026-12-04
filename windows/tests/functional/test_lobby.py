@@ -1,0 +1,78 @@
+"""Title screen and lobby: joining, drowning, and starting a game from the raft."""
+
+import unittest
+
+import rt
+
+
+class TitleToLobby(unittest.TestCase):
+    def test_action_leaves_the_title(self):
+        run = rt.run("title_to_lobby.rtt")
+        # p1 presses action on tick 30; the title fades out over 60 ticks.
+        self.assertTrue(run.state_at(29)["title"])
+        self.assertTrue(run.state_at(30)["title"])
+        self.assertEqual(run.first("title_left")["tick"], 90)
+        self.assertFalse(run.state_at(200)["title"])
+        self.assertEqual(run.state_at(200)["state"], "Lobby")
+        # Leaving the title doesn't join anyone.
+        self.assertEqual(run.events("join"), [])
+
+
+class LobbyJoin(unittest.TestCase):
+    def test_each_controller_joins_with_its_first_press(self):
+        run = rt.run("lobby_join.rtt")
+        joins = run.events("join")
+        self.assertEqual([(e["controller"], e["tick"], e["player_id"]) for e in joins],
+                         [(1, 10, 1), (2, 40, 2), (3, 70, 3)])
+
+        # The joining press also moves the player (right).
+        for controller, tick in ((1, 10), (2, 40), (3, 70)):
+            hop = run.first("hop", controller=controller)
+            self.assertEqual(hop["tick"], tick)
+            self.assertEqual(hop["to"][0], hop["from"][0] + 1)
+            self.assertEqual(hop["to"][1], hop["from"][1])
+
+        self.assertEqual(len(run.state_at(120)["players"]), 3)
+        self.assertEqual(run.events("leave"), [])
+
+
+class LobbyDrown(unittest.TestCase):
+    def test_hopping_into_the_river_removes_the_player(self):
+        run = rt.run("lobby_drown.rtt")
+        self.assertEqual(run.rows(0)[14], "LobbyRiver")
+
+        last_hop = run.last("hop", controller=1)
+        self.assertEqual(last_hop["to"], [12, 14])
+
+        leave = run.first("leave", controller=1)
+        self.assertIsNotNone(leave)
+        # Removed as the hop into the river lands (hops take 8 ticks).
+        self.assertGreater(leave["tick"], last_hop["tick"])
+        self.assertLessEqual(leave["tick"], last_hop["tick"] + 10)
+        self.assertEqual(run.state_at(120)["players"], [])
+        # Lobby drownings are removals, not deaths.
+        self.assertEqual(run.events("death"), [])
+
+
+class LobbyRaftStart(unittest.TestCase):
+    def test_everyone_on_the_raft_starts_the_game(self):
+        run = rt.run("lobby_raft_start.rtt")
+
+        # Both players end up on the raft (a log in the lobby river).
+        for controller in (1, 2):
+            self.assertIsNone(run.last("hop", controller=controller)["to"])
+
+        boarded = max(run.last("hop", controller=1)["tick"], run.last("hop", controller=2)["tick"])
+        warmup = run.first("state", state="RoundWarmup")
+        self.assertIsNotNone(warmup)
+        self.assertEqual(warmup["round"], 1)
+        # The raft waits for everyone, then sails off before the countdown starts.
+        self.assertGreater(warmup["tick"], boarded + 40)
+        self.assertLess(warmup["tick"], boarded + 600)
+
+        self.assertEqual(run.first("state", state="Round")["round"], 1)
+        self.assertEqual(run.events("leave"), [])
+
+
+if __name__ == "__main__":
+    unittest.main()
