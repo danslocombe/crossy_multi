@@ -1,0 +1,7 @@
+# Recorded with --record: a full lobby-to-lobby game, p1 wins 3-0 (p2 hit by a car, drowned, hit by a car).
+seed rec1
+ticks 3473
+controllers 2
+start lobby
+p1 90 a79 s14 d32 s15 s12 s14 s11 s14 s39 s368 a13 w20 d12 s15 d23 s19 s28 w12 w10 w13 w2 d20 w6 a16 a24 d15 d14 w12 a18 a22 s12 s12 s11 w10 w10 w10 w10 w11 w13 w13 w15 w13 w11 d19 d26 a14 s5 a23 w10 w11 w11 w10 w11 w25 s19 a16 a14 w15 d4 s13 s15 d13 w3 a13 d2 s14 a8 d12 a12 s8 d10 s12 d2 s10 a102 s14 d10 w12 w3 d28 d13 d14 w2 a31 s4 a12 w12 w11 w11 w18 a48 d12 d24 d12 d25 d12 w83 w23 w25 a16 a24 d14 w22 a21 w36 d14 w22 w6 d11 w11 d3 w10 w14 w6 d10 w9 d37 s11 s12 s10 d14 a7 d13 a13 w0 d18 s13 a22 w16 d0 w14 w6 d31 s37 a23 s25 d36 w12 w13 w10 w12 w12 w11 w10 w11 w11 w12 w17 w12 w13 w12 w18 a7 w38 d8 w155 d
+p2 130 s67 s22 s8 s16 s11 s433 d8 w6 a3 d7 w24 a4 w6 d4 a19 w18 w15 w21 w17 w16 d6 w8 d6 w6 a21 a17 w9 d7 w7 d5 w15 w25 w11 w36 w39 w10 w27 s20 s11 s11 a16 a17 w9 d5 w429 a7 d7 w8 d46 w194 s50 d11 d9 d10 d61 a1 w24 w518 w13 w17 w83 a76 w17 w10 w10 w10 w12 w11 w10 w12 w10 w11 w12 w
