@@ -49,6 +49,7 @@ mod raft;
 mod settings;
 mod pause;
 mod input;
+mod resource_dir;
 
 #[cfg(feature = "steam")]
 mod steam;
@@ -62,11 +63,8 @@ use crossy_multi_core::math::V2;
 static mut c_string_temp_allocator: MaybeUninit<CStringAllocator> = MaybeUninit::uninit();
 static mut c_string_leaky_allocator: MaybeUninit<CStringAllocator> = MaybeUninit::uninit();
 
-static mut g_resource_dir: MaybeUninit<String> = MaybeUninit::uninit();
 pub fn resource_dir() -> &'static str {
-    unsafe {
-        &g_resource_dir.assume_init_ref()
-    }
+    resource_dir::get()
 }
 
 pub fn c_str_temp(s: &str) -> *const i8 {
@@ -92,9 +90,9 @@ fn main() {
         println!("Running in debug mode");
     }
 
-    unsafe {
-        g_resource_dir = MaybeUninit::new("./resources/".to_owned());
-    }
+    // Console first so startup can log.
+    console::init_console();
+    resource_dir::init();
 
     settings::init();
 
@@ -107,10 +105,14 @@ fn main() {
         });
 
         raylib_sys::SetTraceLogLevel(raylib_sys::TraceLogLevel::LOG_WARNING as i32);
-        raylib_sys::SetConfigFlags(raylib_sys::ConfigFlags::FLAG_WINDOW_RESIZABLE as u32);
+        raylib_sys::SetConfigFlags(
+            raylib_sys::ConfigFlags::FLAG_WINDOW_RESIZABLE as u32
+            | raylib_sys::ConfigFlags::FLAG_VSYNC_HINT as u32);
 
         raylib_sys::InitWindow(1000, 800, c_str_leaky("Road Toads"));
-        raylib_sys::SetTargetFPS(60);
+
+        let mut frame_pacing_vsync: Option<bool> = None;
+        update_frame_pacing(&mut frame_pacing_vsync);
 
         if (settings::get().fullscreen) {
             raylib_sys::ToggleBorderlessWindowed();
@@ -121,13 +123,10 @@ fn main() {
 
         raylib_sys::SetExitKey(raylib_sys::KeyboardKey::KEY_NULL as i32);
 
-        console::init_console();
         crossy_multi_core::set_debug_logger(Box::new(console::QuakeConsoleLogger{}));
 
         sprites::init_sprites();
         audio::init_audio();
-
-        raylib_sys::GuiLoadStyle(c_str_leaky("style_dark.rgs"));
 
         pause::init_pause_fonts();
 
@@ -139,7 +138,14 @@ fn main() {
         let seed = shitty_rand_seed();
         let mut client = Client::new(debug_param, &seed);
 
+        let mut frame: i64 = 0;
         while !raylib_sys::WindowShouldClose() && !client.exit {
+            frame += 1;
+
+            // The window can move to a monitor with a different refresh rate, re-check occasionally.
+            if frame % 60 == 0 {
+                update_frame_pacing(&mut frame_pacing_vsync);
+            }
 
             #[cfg(feature = "steam")]
             {
@@ -262,6 +268,39 @@ fn main() {
     }
 }
 
+// The game ticks once per frame, so it must run at 60fps.
+// On a 60hz monitor pace with vsync (no tearing), otherwise turn vsync off and cap in software.
+// Ported from Crunda.
+fn update_frame_pacing(pacing_with_vsync: &mut Option<bool>) {
+    unsafe {
+        let refresh_rate = raylib_sys::GetMonitorRefreshRate(raylib_sys::GetCurrentMonitor());
+        let want_vsync = refresh_rate == 60 || refresh_rate == 59;
+
+        if *pacing_with_vsync == Some(want_vsync) {
+            return;
+        }
+
+        info!(
+            "Monitor refresh rate: {}hz -> {}",
+            refresh_rate,
+            if want_vsync { "vsync pacing" } else { "software 60fps cap (vsync off)" }
+        );
+
+        let vsync_flag = raylib_sys::ConfigFlags::FLAG_VSYNC_HINT as u32;
+        if want_vsync {
+            raylib_sys::SetWindowState(vsync_flag);
+            // No software cap; the swap interval paces us.
+            raylib_sys::SetTargetFPS(0);
+        }
+        else {
+            raylib_sys::ClearWindowState(vsync_flag);
+            raylib_sys::SetTargetFPS(60);
+        }
+
+        *pacing_with_vsync = Some(want_vsync);
+    }
+}
+
 struct CStringAllocator {
     buffers: Vec<(usize, Box<[i8]>)>,
 }
@@ -364,7 +403,11 @@ struct ScreenShader {
 impl ScreenShader {
     pub fn new() -> Self {
         unsafe {
-            let shader = raylib_sys::LoadShader(std::ptr::null(), c_str_leaky("shaders/pause.fs"));
+            let path = format!("{}/shaders/pause.fs", resource_dir());
+            let shader = raylib_sys::LoadShader(std::ptr::null(), c_str_leaky(&path));
+            if shader.id == raylib_sys::rlGetShaderIdDefault() || shader.locs.is_null() {
+                err!("Could not load screen shader {}", path);
+            }
             let shader_iTime_loc = raylib_sys::GetShaderLocation(shader, c_str_leaky("iTime"));
             let shader_crt_loc = raylib_sys::GetShaderLocation(shader, c_str_leaky("crt"));
             let shader_vignette_loc = raylib_sys::GetShaderLocation(shader, c_str_leaky("vignette"));
