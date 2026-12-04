@@ -439,8 +439,9 @@ impl Client {
         self.entities.tick_visuals();
     }
 
-    // The world again, into the reflection target with the camera moved by the margin: background rows
-    // (with extra rows above to fill the margin), actors and entities, no overlays or water reflections.
+    // What the water reflects, into the reflection target with the camera moved by the margin: sprites only
+    // (row furniture with extra rows above to fill the margin, actors, entities and particles) on a transparent
+    // background, so the band shows reflected things over clean water. No ground, overlays or water reflections.
     // None if reflections are off or there's no water on screen.
     pub unsafe fn draw_reflection_prepass(&self) -> Option<ReflectionScene> { unsafe {
         if !crate::reflection::reflection_config().enabled {
@@ -458,14 +459,15 @@ impl Client {
         }
 
         raylib_sys::BeginTextureMode(target);
-        raylib_sys::ClearBackground(BLACK);
+        raylib_sys::ClearBackground(raylib_sys::Color { r: 0, g: 0, b: 0, a: 0 });
 
         let mut camera = self.camera.to_raylib();
         camera.offset = raylib_sys::Vector2 { x: margin as f32, y: margin as f32 };
         raylib_sys::BeginMode2D(camera);
 
         let extra_rows = (margin + 7) / 8;
-        self.draw_background(screen_y - extra_rows);
+        let ground = false;
+        self.draw_background(screen_y - extra_rows, ground);
         self.draw_on_water(screen_y - extra_rows);
         self.actor_controller.draw();
         self.draw_entities();
@@ -476,8 +478,9 @@ impl Client {
         Some(ReflectionScene { texture: target.texture, margin: margin as f32 })
     }}
 
-    // Background rows from screen_y down: the checkerboard and row furniture (trees, blocks, logs).
-    unsafe fn draw_background(&self, screen_y: i32) { unsafe {
+    // Background rows from screen_y down: the checkerboard ground (if ground) and row furniture (trees,
+    // blocks, the barrier).
+    unsafe fn draw_background(&self, screen_y: i32, ground: bool) { unsafe {
         let top = self.timeline.top_state();
         let round_id = top.get_round_id();
         let rows = self.timeline.map.get_row_view(round_id, screen_y);
@@ -518,15 +521,17 @@ impl Client {
                 },
             };
 
-            for x in (0..160 / 8) {
-                let col = if (x + y) % 2 == 0 {
-                    col_0
-                }
-                else {
-                    col_1
-                };
+            if ground {
+                for x in (0..160 / 8) {
+                    let col = if (x + y) % 2 == 0 {
+                        col_0
+                    }
+                    else {
+                        col_1
+                    };
 
-                raylib_sys::DrawRectangle(x * 8, y * 8, 8, 8, col);
+                    raylib_sys::DrawRectangle(x * 8, y * 8, 8, 8, col);
+                }
             }
 
             if let RowType::Bushes(bush_descr) = &row.row_type {
@@ -638,7 +643,8 @@ impl Client {
         raylib_sys::ClearBackground(BLACK);
 
         let screen_y = self.camera.y as i32 / 8;
-        self.draw_background(screen_y);
+        let ground = true;
+        self.draw_background(screen_y, ground);
 
         if let Some(scene) = reflection {
             let blocks = crate::reflection::water_blocks(&self.timeline.map, top.get_round_id(), screen_y);

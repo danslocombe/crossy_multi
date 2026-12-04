@@ -1,7 +1,7 @@
 #version 330
 
-// Ported from Crunda's client/resources/shaders/mirror.fs unchanged; keep it that way so changes port across.
-// Road Toads draws it as a band under the top edge of each river (src/reflection.rs).
+// Ported from Crunda's client/resources/shaders/mirror.fs; keep it close so changes port across. Differences
+// are marked "Road Toads:". Road Toads draws it as a band under the top edge of each river (src/reflection.rs).
 
 // Mirror world surfaces: a point d pixels below the surface shows what is d pixels above it along the normal.
 
@@ -43,6 +43,8 @@ float bayer_threshold()
 }
 
 // a fades out at the edges of the target.
+// Road Toads: and is the scene's alpha, since Road Toads' prepass draws only sprites onto a transparent
+// target (Crunda's prepass is opaque, so this changes nothing there).
 vec4 sample_reflection(vec2 s)
 {
     if (reflection_valid == 0) return vec4(0.0);
@@ -52,7 +54,8 @@ vec4 sample_reflection(vec2 s)
     float fade = clamp(min(edge.x, edge.y) / 12.0, 0.0, 1.0);
     // Render textures are stored bottom-up.
     vec2 uv = vec2(p.x / size.x, 1.0 - p.y / size.y);
-    return vec4(texture(reflection_scene, uv).rgb, fade);
+    vec4 scene = texture(reflection_scene, uv);
+    return vec4(scene.rgb, scene.a * fade);
 }
 
 void main()
