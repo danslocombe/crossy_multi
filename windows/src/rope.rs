@@ -4,6 +4,7 @@
 use crossy_multi_core::math::V2;
 
 use crate::to_vector2;
+use froggy_rand::FroggyRand;
 use fields_iter::FieldsInspect;
 use std::mem::MaybeUninit;
 
@@ -14,12 +15,45 @@ pub struct RopeConfig {
     pub friction: f32,
     // Constraint relaxation passes per tick; more is stiffer.
     pub constraint_iterations: usize,
+
+    // Gusty wind (tick_wind): the fraction kept per tick, and the chance per tick of a gust either way.
+    pub wind_decay: f32,
+    pub wind_gust_chance: f32,
+    pub wind_gust: f32,
+    // Sideways force per unit of wind, and the constant downward pull.
+    pub wind_force: f32,
+    pub gravity: f32,
+    // Wind against the raft's motion, per pixel moved.
+    pub raft_motion_wind: f32,
 }
 
 pub static mut g_rope_config: MaybeUninit<RopeConfig> = MaybeUninit::uninit();
 
 pub fn rope_config() -> &'static RopeConfig {
     unsafe { g_rope_config.assume_init_ref() }
+}
+
+// One tick of the gusty wind blowing the title curtains and the raft's cloth.
+pub fn tick_wind(wind_norm: f32, rand: FroggyRand) -> f32 {
+    let cfg = rope_config();
+    let mut wind = wind_norm * cfg.wind_decay;
+    if rand.gen_unit(0) < cfg.wind_gust_chance {
+        if rand.gen_unit(1) < 0.5 {
+            wind += cfg.wind_gust;
+        }
+        else {
+            wind -= cfg.wind_gust;
+        }
+    }
+
+    wind
+}
+
+pub fn wind_force(wind_norm: f32) -> ConstantForce {
+    let cfg = rope_config();
+    ConstantForce {
+        force: V2::new(wind_norm * cfg.wind_force, cfg.gravity),
+    }
 }
 
 #[derive(Default)]

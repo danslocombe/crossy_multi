@@ -3,7 +3,7 @@ use crate::{audio::{self, g_music_volume}, dan_lerp, entities::{self, create_dus
 use froggy_rand::FroggyRand;
 use fields_iter::FieldsInspect;
 use std::mem::MaybeUninit;
-use crate::config_types::OpaqueColor;
+use crate::config_types::ConfigColor;
 
 pub struct Client {
     t: i32,
@@ -46,18 +46,18 @@ pub struct Client {
 // The background checkerboard: two alternating colours per row type.
 #[derive(Debug, Default, FieldsInspect)]
 pub struct RowColorsConfig {
-    pub grass_0: OpaqueColor,
-    pub grass_1: OpaqueColor,
-    pub river_0: OpaqueColor,
-    pub river_1: OpaqueColor,
-    pub road_0: OpaqueColor,
-    pub road_1: OpaqueColor,
-    pub icy_0: OpaqueColor,
-    pub icy_1: OpaqueColor,
+    pub grass_0: ConfigColor,
+    pub grass_1: ConfigColor,
+    pub river_0: ConfigColor,
+    pub river_1: ConfigColor,
+    pub road_0: ConfigColor,
+    pub road_1: ConfigColor,
+    pub icy_0: ConfigColor,
+    pub icy_1: ConfigColor,
 
     // Lobby rows above the start fade to lobby_fade_color over this many rows.
     pub lobby_fade_rows: f32,
-    pub lobby_fade_color: OpaqueColor,
+    pub lobby_fade_color: ConfigColor,
 }
 
 pub static mut g_row_colors_config: MaybeUninit<RowColorsConfig> = MaybeUninit::uninit();
@@ -352,8 +352,9 @@ impl Client {
 
             for switcher in self.entities.outfit_switchers.inner.iter() {
                 let rand = rand.subrand(switcher.pos);
-                if (rand.gen_unit(1) < 0.4) {
-                    let dust = create_dust(rand, &mut self.entities.dust, 4.0, 6.0, V2::new(switcher.pos.x as f32 * 8.0 + 4.0, switcher.pos.y as f32 * 8.0 + 4.0));
+                let particles = crate::entities::particles_config();
+                if (rand.gen_unit(1) < particles.outfit_switcher_dust_chance) {
+                    let dust = create_dust(rand, &mut self.entities.dust, particles.outfit_switcher_dust_offset, V2::new(switcher.pos.x as f32 * 8.0 + 4.0, switcher.pos.y as f32 * 8.0 + 4.0));
                     dust.tint = (Skin::from_enum(switcher.skin).color);
                 }
             }
@@ -462,13 +463,13 @@ impl Client {
                 let colors = row_colors_config();
                 let (col_0, col_1) = match row.row_type {
                     RowType::River(_) | RowType::LobbyRiver => {
-                        (colors.river_0.lift(), colors.river_1.lift())
+                        (*colors.river_0, *colors.river_1)
                     },
                     RowType::Road(_) => {
-                        (colors.road_0.lift(), colors.road_1.lift())
+                        (*colors.road_0, *colors.road_1)
                     },
                     RowType::IcyRow{..} => {
-                        (colors.icy_0.lift(), colors.icy_1.lift())
+                        (*colors.icy_0, *colors.icy_1)
                     },
                     RowType::Lobby => {
                         let t = if y > 0 {
@@ -483,11 +484,11 @@ impl Client {
                         };
 
                         //let t = (-(y as f32).min(0.0) / 10.0).clamp(0.0, 1.0);
-                        let fade = colors.lobby_fade_color.lift();
-                        (lerp_color_rgba(colors.grass_0.lift(), fade, t), lerp_color_rgba(colors.grass_1.lift(), fade, t))
+                        let fade = *colors.lobby_fade_color;
+                        (lerp_color_rgba(*colors.grass_0, fade, t), lerp_color_rgba(*colors.grass_1, fade, t))
                     }
                     _ => {
-                        (colors.grass_0.lift(), colors.grass_1.lift())
+                        (*colors.grass_0, *colors.grass_1)
                     },
                 };
 
@@ -716,7 +717,7 @@ impl Camera {
             //let dir = *FroggyRand::new(self.t as u64).choose((), &[-1.0, 1.0]) as f32;
             //self.x = 1.0 / (visual_effects.screenshake + 1.0) * dir;
 
-            let dir = (FroggyRand::new(self.t as u64).gen_unit(0) * 3.141 * 2.0) as f32;
+            let dir = FroggyRand::new(self.t as u64).gen_unit(0) * std::f32::consts::TAU;
             let mag = visual_effects.screenshake * cfg.screenshake_mult;
             let offset = V2::norm_from_angle(dir) * mag;
             self.x_mod = self.x + offset.x;
@@ -911,7 +912,7 @@ fn create_outfit_switchers(rand: FroggyRand, timeline: &Timeline, players: &Enti
         return;
     }
 
-    if (rand.gen_unit(()) < 0.998) {
+    if (rand.gen_unit(()) >= crate::entities::props_config().outfit_switcher_spawn_chance) {
         return;
     }
 

@@ -55,31 +55,17 @@ impl RaftSail {
     pub fn tick(&mut self, pos: V2) {
         self.t += 1;
 
-        self.wind_norm *= 0.9;
-        let rand = FroggyRand::new(self.t as u64);
-        if rand.gen_unit(0) < 0.01 {
-            if rand.gen_unit(1) < 0.5 {
-                self.wind_norm += 1.0;
-            }
-            else {
-                self.wind_norm += -1.0;
-            }
-        }
+        self.wind_norm = crate::rope::tick_wind(self.wind_norm, FroggyRand::new(self.t as u64));
 
+        // The raft moving makes wind against it.
         let delta = (pos - self.pos).x;
-        // Add delta to the wind norm
-
-        self.wind_norm -= delta * 1.5;
+        self.wind_norm -= delta * crate::rope::rope_config().raft_motion_wind;
 
         self.flag_rope_world.forces.clear();
-        self.flag_rope_world.forces.push(Box::new(crate::rope::ConstantForce {
-            force: V2::new(self.wind_norm * 0.03, 0.03),
-        }));
+        self.flag_rope_world.forces.push(Box::new(crate::rope::wind_force(self.wind_norm)));
 
         self.sail_rope_world.forces.clear();
-        self.sail_rope_world.forces.push(Box::new(crate::rope::ConstantForce {
-            force: V2::new(self.wind_norm * 0.03, 0.03),
-        }));
+        self.sail_rope_world.forces.push(Box::new(crate::rope::wind_force(self.wind_norm)));
 
 
         self.pos = pos;

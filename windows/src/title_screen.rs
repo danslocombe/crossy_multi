@@ -167,21 +167,10 @@ impl Curtain {
             }
         }
 
-        self.wind_norm *= 0.9;
-        let rand = FroggyRand::new(self.t as u64);
-        if rand.gen_unit(0) < 0.01 {
-            if rand.gen_unit(1) < 0.5 {
-                self.wind_norm += 1.0;
-            }
-            else {
-                self.wind_norm += -1.0;
-            }
-        }
+        self.wind_norm = crate::rope::tick_wind(self.wind_norm, FroggyRand::new(self.t as u64));
 
         self.rope_world.forces.clear();
-        self.rope_world.forces.push(Box::new(ConstantForce {
-            force: V2::new(self.wind_norm * 0.03, 0.03),
-        }));
+        self.rope_world.forces.push(Box::new(crate::rope::wind_force(self.wind_norm)));
 
         self.rope_world.tick(1.0);
     }

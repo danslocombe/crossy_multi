@@ -3,7 +3,7 @@ use strum::IntoEnumIterator;
 use strum_macros::EnumIter;
 
 use crossy_multi_core::{crossy_ruleset::{CrossyRulesetFST, RulesState}, map::{Map, RowType}, math::V2, CoordPos, PlayerId, Pos};
-use froggy_rand::FroggyRand;
+use froggy_rand::{FroggyGenArgs, FroggyRand};
 
 use fields_iter::FieldsInspect;
 use std::mem::MaybeUninit;
@@ -11,12 +11,28 @@ use std::mem::MaybeUninit;
 // Small visual-only entities: dust, bubbles, snow, crowns, spectators.
 #[derive(Debug, Default, FieldsInspect)]
 pub struct ParticlesConfig {
-    // Scale lost per tick.
+    // Dust puffs start at a random scale and lose dust_shrink scale per tick.
+    pub dust_scale: FroggyGenArgs,
     pub dust_shrink: f32,
+
+    // Dust kicked up when a player starts a hop, hop_dust_offset pixels from them.
+    pub hop_dust_count: i32,
+    pub hop_dust_offset: FroggyGenArgs,
+
+    // Chance per tick an outfit switcher puffs dust, and how far from it.
+    pub outfit_switcher_dust_chance: f32,
+    pub outfit_switcher_dust_offset: FroggyGenArgs,
+
+    // Bubbles left by a drowning player.
+    pub drown_bubble_count: i32,
+    pub drown_bubble_offset: FroggyGenArgs,
+    pub drown_bubble_scale: FroggyGenArgs,
+    // Scale lost and pixels risen per tick.
     pub bubble_shrink: f32,
-    // Pixels per tick.
     pub bubble_rise: f32,
 
+    // Chance per tick per visible icy row of a new snowflake.
+    pub snowflake_spawn_chance: f32,
     pub snowflake_fall: f32,
     pub snowflake_sway: f32,
     pub snowflake_sway_freq: f32,
@@ -28,21 +44,36 @@ pub struct ParticlesConfig {
     // A winner's crowns appear one at a time, crown_stagger_frames apart, and last crown_lifetime frames.
     pub crown_stagger_frames: i32,
     pub crown_lifetime: i32,
-
-    // Chance per tick a spectator starts a jump, and how long the jump lasts.
-    pub spectator_jump_chance: f32,
-    pub spectator_jump_frames: i32,
-
-    // Dust kicked up when a player starts a hop.
-    pub hop_dust_count: i32,
-    pub hop_dust_offset_min: f32,
-    pub hop_dust_offset_max: f32,
 }
 
 pub static mut g_particles_config: MaybeUninit<ParticlesConfig> = MaybeUninit::uninit();
 
 pub fn particles_config() -> &'static ParticlesConfig {
     unsafe { g_particles_config.assume_init_ref() }
+}
+
+// Scenery: foliage on path rows, spectators around the start, outfit switchers in the lobby.
+#[derive(Debug, Default, FieldsInspect)]
+pub struct PropsConfig {
+    // Chance per tile of a foliage prop on path and lobby rows.
+    pub foliage_chance: f32,
+
+    // Chance of a spectator in each spot: on the stands, in front of them, below them.
+    pub spectator_stands_chance: f32,
+    pub spectator_front_chance: f32,
+    pub spectator_below_chance: f32,
+    // Chance per tick a spectator starts a jump, and how long the jump lasts.
+    pub spectator_jump_chance: f32,
+    pub spectator_jump_frames: i32,
+
+    // Chance per tick in the lobby of a new outfit switcher (up to 4, once anyone has joined).
+    pub outfit_switcher_spawn_chance: f32,
+}
+
+pub static mut g_props_config: MaybeUninit<PropsConfig> = MaybeUninit::uninit();
+
+pub fn props_config() -> &'static PropsConfig {
+    unsafe { g_props_config.assume_init_ref() }
 }
 
 use crate::{client::StateTransition, hex_color, player_local::{PlayerLocal, PlayerSkin, Skin}, raft::RaftSail, rope::{Lattice, NodeType, RopeWorld}, sprites, to_vector2};
@@ -129,7 +160,8 @@ impl PropController {
 
             let (stand_left_pos, stand_right_pos) = Self::create_stands(entities);
 
-            let prob_stands = 0.7;
+            let props = props_config();
+            let prob_stands = props.spectator_stands_chance;
             let ymin = stand_left_pos.y as f32 * 8.0 + 8.0;
             for ix in 0..4 {
                 for iy in 0..4 {
@@ -147,7 +179,7 @@ impl PropController {
                 }
             }
 
-            let prob_front = 0.35;
+            let prob_front = props.spectator_front_chance;
             for iy in 0..7 {
                 // In front of left stand
                 let yy = 13.0 * 8.0 + iy as f32 * 8.0;
@@ -159,7 +191,7 @@ impl PropController {
                 Spectator::rand(rand, V2::new(xx, yy), true, prob_front, entities);
             }
 
-            let prob_below = 0.2;
+            let prob_below = props.spectator_below_chance;
             for ix in 0..5 {
                 for iy in 0..2 {
                     let yy = 18.0 * 8.0 + iy as f32 * 8.0;
@@ -183,7 +215,7 @@ impl PropController {
                 RowType::Path{wall_width} => {
                     for xu in *wall_width..(19-*wall_width) {
                         let x = xu as i32;
-                        if rand.gen_unit((x, self.gen_to, "prop")) < 0.15 {
+                        if rand.gen_unit((x, self.gen_to, "prop")) < props_config().foliage_chance {
                             let pos = Pos::new_coord(x as i32, self.gen_to);
                             //println!("Pos wallwidth {} {} {:?}", *wall_width, xu, pos);
                             let prop_id = entities.create_entity(Entity {
@@ -194,7 +226,7 @@ impl PropController {
                             let foliage = entities.props.get_mut(prop_id).unwrap();
                             foliage.sprite = "foliage";
                             let image_count = sprites::get_sprite("foliage").len();
-                            foliage.image_index = (rand.gen_unit((x, self.gen_to, "ii")) * image_count as f64).floor() as i32;
+                            foliage.image_index = (rand.gen_unit((x, self.gen_to, "ii")) * image_count as f32).floor() as i32;
                             foliage.dynamic_depth = Some(-100.0);
                         }
                     }
@@ -206,7 +238,7 @@ impl PropController {
                         // Copypaste
                         for xu in 1..18 {
                             let x = xu as i32;
-                            if rand.gen_unit((x, self.gen_to, "prop")) < 0.15 {
+                            if rand.gen_unit((x, self.gen_to, "prop")) < props_config().foliage_chance {
                                 let pos = Pos::new_coord(x as i32, self.gen_to);
                                 //println!("Pos wallwidth {} {} {:?}", *wall_width, xu, pos);
                                 let prop_id = entities.create_entity(Entity {
@@ -217,7 +249,7 @@ impl PropController {
                                 let foliage = entities.props.get_mut(prop_id).unwrap();
                                 foliage.sprite = "foliage";
                                 let image_count = sprites::get_sprite("foliage").len();
-                                foliage.image_index = (rand.gen_unit((x, self.gen_to, "ii")) * image_count as f64).floor() as i32;
+                                foliage.image_index = (rand.gen_unit((x, self.gen_to, "ii")) * image_count as f32).floor() as i32;
                                 foliage.dynamic_depth = Some(-100.0);
                             }
                         }
@@ -232,8 +264,8 @@ impl PropController {
         let rows = map.get_row_view(rules_state.fst.get_round_id(), screen_y);
         for row in &rows {
             if let RowType::IcyRow(_icy_state) = &row.row.row_type {
-                if rand.gen_unit((self.t, row.y, "snow")) < 0.01 {
-                    let x = rand.gen_unit((self.t, row.y, "x")) as f32 * 160.0;
+                if rand.gen_unit((self.t, row.y, "snow")) < particles_config().snowflake_spawn_chance {
+                    let x = rand.gen_unit((self.t, row.y, "x")) * 160.0;
                     entities.snowflakes.create(Pos::Absolute(V2::new(x, row.y as f32 * 8.0 - 32.0)));
                 }
             }
@@ -569,12 +601,12 @@ impl Spectator {
             t: 0,
 
             jump_t: 0,
-            jump_t_max: particles_config().spectator_jump_frames,
+            jump_t_max: props_config().spectator_jump_frames,
         }
     }
 
     pub fn rand(rand: FroggyRand, pos: V2, flipped: bool, prob: f32, entities: &mut EntityManager) {
-        if ((rand.gen_unit((pos.x as i32, pos.y as i32, "create_spectotor")) as f32) < prob) {
+        if (rand.gen_unit((pos.x as i32, pos.y as i32, "create_spectotor")) < prob) {
             let id = entities.create_entity(Entity {
                 id: 0,
                 entity_type: EntityType::Spectator,
@@ -695,14 +727,14 @@ impl Dust {
     }
 }
 
-pub fn create_dust(rand: FroggyRand, dust: &mut EntityContainer<Dust>, offset_min: f32, offset_max: f32, pos: V2) -> &mut Dust {
-    let dust_off = rand.gen_unit("off") as f32 * (offset_max - offset_min) + offset_min;
-    let dust_dir = rand.gen_unit("dir") * 3.141 * 2.0;
-    let pos = pos + V2::norm_from_angle(dust_dir as f32) * dust_off as f32;
-    //let pos = self.pos * 8.0 + V2::norm_from_angle(dust_dir as f32) * dust_off as f32;
+// A dust puff `offset` pixels from pos in a random direction.
+pub fn create_dust(rand: FroggyRand, dust: &mut EntityContainer<Dust>, offset: FroggyGenArgs, pos: V2) -> &mut Dust {
+    let dust_off = rand.gen_args("off", offset);
+    let dust_dir = rand.gen_unit("dir") * std::f32::consts::TAU;
+    let pos = pos + V2::norm_from_angle(dust_dir) * dust_off;
     let dust_part = dust.create(Pos::Absolute(pos));
     dust_part.image_index = rand.gen_usize_range("frame", 0, 3) as i32;
-    dust_part.scale = (0.5 + rand.gen_unit("scale") * 0.6) as f32;
+    dust_part.scale = rand.gen_args("scale", particles_config().dust_scale);
     dust_part
 }
 
@@ -844,7 +876,7 @@ impl IsEntity for Spectator {
         self.t += 1;
         let rand = FroggyRand::from_hash((self.t, self.pos.x as i32, self.pos.y as i32));
         //if (self.jump_t <= 0 && rand.gen_unit("jump") < 0.016) {
-        if (self.jump_t <= 0 && rand.gen_unit("jump") < particles_config().spectator_jump_chance as f64) {
+        if (self.jump_t <= 0 && rand.gen_unit("jump") < props_config().spectator_jump_chance) {
             self.jump_t = self.jump_t_max;
         }
 

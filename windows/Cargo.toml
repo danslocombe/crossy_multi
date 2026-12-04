@@ -18,7 +18,9 @@ raylib-sys = { git = "https://github.com/danslocombe/raylib-rs", branch = "unsta
 crossy_multi_core = { path = "../core" }
 serde_json = "1.0.133"
 serde = "1.0.215"
-froggy-rand = "0.2.1"
+# Same as Crunda (FroggyGenArgs, f32 gen_unit). Core keeps the crates.io 0.2.1: map generation and the
+# simulation depend on its exact output, and no FroggyRand crosses between the crates.
+froggy-rand = { git = "https://github.com/danslocombe/froggy-rand" }
 strum = "0.26.3"
 strum_macros = "0.26.4"
 steamworks = { version = "0.11.0", features = ["raw-bindings"], optional = true }

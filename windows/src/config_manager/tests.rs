@@ -13,10 +13,10 @@ struct TestConfig {
     label: String,
     names: Vec<String>,
     pos: V2,
-    tint: OpaqueColor,
+    tint: ConfigColor,
     rect: AARectangle,
     arpeggio: crate::config_types::Adsr,
-    // Road Toads: no FroggyGenArgs.
+    spread: froggy_rand::FroggyGenArgs,
 }
 
 const ALL_FIELDS: &str = "\
@@ -36,6 +36,7 @@ pos = (1.0, -2.5)
 rect = (1, 2, 30, 40)
 tint = lerp(WHITE, BLUE, 0.5)
 arpeggio = 500 | 0 | 10000 | 50000
+spread = (-1.0, 1.0) 23
 ";
 
 fn new_manager() -> ConfigManager {
@@ -80,13 +81,15 @@ fn parses_every_supported_field_type() {
     assert_eq!(field::<String>(&manager, "label"), "hello world");
     assert_eq!(field::<Vec<String>>(&manager, "names"), &vec!["demo".to_owned(), String::new(), "demo_aa".to_owned()]);
     assert_eq!(*field::<V2>(&manager, "pos"), V2::new(1.0, -2.5));
-    assert_ne!(*field::<OpaqueColor>(&manager, "tint"), OpaqueColor::default());
+    assert_ne!(*field::<ConfigColor>(&manager, "tint"), ConfigColor::default());
     let rect = field::<AARectangle>(&manager, "rect");
     assert_eq!((rect.x, rect.y, rect.w, rect.h), (1.0, 2.0, 30.0, 40.0));
 
     let arpeggio = field::<crate::config_types::Adsr>(&manager, "arpeggio");
     assert_eq!((arpeggio.attack, arpeggio.decay, arpeggio.sustain, arpeggio.release), (500.0, 0.0, 10000.0, 50000.0));
 
+    let spread = field::<froggy_rand::FroggyGenArgs>(&manager, "spread");
+    assert_eq!((spread.min, spread.max, spread.n), (-1.0, 1.0, 23));
 }
 
 // All checked-in config files use CRLF, so a stray '\r' must not hide the ']' of a section
@@ -216,8 +219,7 @@ fn parsed_spans_point_at_the_original_text() {
 
     let section = &config.sections[0];
     assert_eq!(parsed_str(&manager, 0, section.name), "TestConfig");
-    // Road Toads: 14, no spread line.
-    assert_eq!(section.values.len(), 14);
+    assert_eq!(section.values.len(), 15);
 
     // Key spans keep the raw text (they are what the editor shows); the value span is the
     // exact text a write-back replaces.
@@ -339,7 +341,8 @@ fn field_kinds_follow_the_struct_field_types() {
     assert_eq!(manager.field_kind(0, "SPEED"), ConfigFieldKind::F32);
     assert_eq!(manager.field_kind(0, "count"), ConfigFieldKind::I32);
     assert_eq!(manager.field_kind(0, "enabled"), ConfigFieldKind::Bool);
-    assert_eq!(manager.field_kind(0, "tint"), ConfigFieldKind::OpaqueColor);
+    // Road Toads: ConfigColor is the Color kind.
+    assert_eq!(manager.field_kind(0, "tint"), ConfigFieldKind::Color);
     assert_eq!(manager.field_kind(0, "names[2]"), ConfigFieldKind::StringListItem);
     assert_eq!(manager.field_kind(0, "speed[2]"), ConfigFieldKind::Unknown);
     assert_eq!(manager.field_kind(0, "not_a_field"), ConfigFieldKind::Unknown);
@@ -388,7 +391,7 @@ fn edits_apply_on_top_of_the_base_text() {
     manager.set_value(0, 1, "  12.25 ").unwrap();
     manager.set_value(0, 2, "BLACK").unwrap();
     assert_eq!(*field::<f32>(&manager, "speed"), 12.25);
-    assert_eq!(*field::<OpaqueColor>(&manager, "tint"), OpaqueColor { r: crate::BLACK.r, g: crate::BLACK.g, b: crate::BLACK.b });
+    assert_eq!(*field::<ConfigColor>(&manager, "tint"), ConfigColor(crate::BLACK));
     assert_ne!(manager.generation, generation);
 
     assert_eq!(data_text(&manager, 0), "[TestConfig]\nspeed = 12.25   # trailing comment\ntint = BLACK\ncount = 3\n");
@@ -455,7 +458,7 @@ fn values_the_field_cannot_parse_are_refused() {
     // No previous edit: refused back to the disk value.
     assert_eq!(manager.set_value(0, 2, "notacolor"), Err(ConfigEditError::BadValue));
     assert_eq!(manager.edits.len(), 1);
-    assert_ne!(*field::<OpaqueColor>(&manager, "tint"), OpaqueColor::default());
+    assert_ne!(*field::<ConfigColor>(&manager, "tint"), ConfigColor::default());
 }
 
 // Inactive variant lines aren't applied, so they can't be checked; they're taken as is.

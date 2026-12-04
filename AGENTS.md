@@ -59,6 +59,7 @@ Everything in `core` simulation must be deterministic: the same seed and inputs 
 
 - Use `FroggyRand` (input hashing), seeded from simulation state; never `rand`, `std::time` or system entropy inside the simulation.
 - Client-side visual randomness should also come from `FroggyRand` keyed off ticks/positions, so screenshot runs with a fixed `--seed` and `--input-file` are repeatable frame for frame.
+- `core` uses froggy-rand 0.2.1 from crates.io (`gen_unit` returns `f64`); the client uses the git version Crunda uses (`f32` `gen_unit`, `FroggyGenArgs`, a different hasher). They are separate crates to Cargo and no `FroggyRand` crosses between them. Don't move `core` to the git version: its output differs, which would change every seed's map and break replays.
 - Check that a run with a fixed `--seed`, `--input-file` and `--screenshot-framebuffer` still gives identical framebuffer captures before and after a change that shouldn't affect gameplay.
 
 ## Rendering Principles
@@ -67,7 +68,7 @@ Everything in `core` simulation must be deterministic: the same seed and inputs 
 
 ## Config System
 
-Tunable client values live in structs hot-reloaded from `.ini` files in `windows/config/`, ported from Crunda: `config_manager.rs` (parsing, variants, the edit/flush API), `file_watcher.rs` (OS change notifications), `config.rs` (file list, registration, variants) and `config_types.rs` (the parts of Crunda's `primitives` it needs: `OpaqueColor`, colour parsing, `V3`, `Adsr`). Keep `config_manager.rs` and `file_watcher.rs` close to Crunda's; differences are marked `Road Toads:`. Dev builds read the files from disk and reload them when they change; publish builds embed them (`include_bytes!`). Config is client-only: don't put `core` simulation values in it, since live changes would break determinism.
+Tunable client values live in structs hot-reloaded from `.ini` files in `windows/config/`, ported from Crunda: `config_manager.rs` (parsing, variants, the edit/flush API), `file_watcher.rs` (OS change notifications), `config.rs` (file list, registration, variants) and `config_types.rs` (the parts of Crunda's `primitives` it needs: colour parsing, `V3`, `Adsr`; plus `ConfigColor`). Keep `config_manager.rs` and `file_watcher.rs` close to Crunda's; differences are marked `Road Toads:`. Dev builds read the files from disk and reload them when they change; publish builds embed them (`include_bytes!`). Config is client-only: don't put `core` simulation values in it, since live changes would break determinism.
 
 ```rust
 #[derive(Debug, Default, FieldsInspect)]
@@ -86,15 +87,16 @@ To wire one up, put the struct next to the code that reads it, add a `[MySystemC
 
 - `rendering.ini` — `ScreenShaderConfig`.
 - `style.ini` — colours: `RowColorsConfig` (the background checkerboard).
-- `effects.ini` — `VisualEffectsConfig` (whiteout, shake, noise, rumble), `CameraConfig`, `ParticlesConfig` (dust, bubbles, snow, crowns, spectators), `RopeConfig`.
+- `effects.ini` — `VisualEffectsConfig` (whiteout, shake, noise, rumble), `CameraConfig`, `ParticlesConfig` (dust, bubbles, snow, crowns), `RopeConfig` (cloth and wind).
+- `entities.ini` — `PropsConfig` (foliage, spectators, outfit switcher spawning).
 - `audio.ini` — `MusicConfig`.
 - `ui.ini` — `BigTextConfig` (the winner announcement).
 
-Field types the parser handles: `f32`, `i32`, `u8`, `u32` (decimal or `0x` hex), `u64`, `usize`, `bool`, `String`, `OpaqueColor`, raylib `Color`, `V2` as `(x, y)`, `V3` as `(x, y, z)`, `AARectangle` as `(x, y, w, h)`, `Adsr` as `attack | decay | sustain | release`, and `Vec<String>` (set by index: `names[0] = foo`). Anything else is skipped with an error. Every field needs a sane `Default`; raylib's `Color` has none, so use `OpaqueColor` (defaults to pink, so a missing or broken value shows on screen; `.lift()` gives a `Color`) unless you need alpha. Colours are palette names (`RED`), `lerp(A, B, t)` (nests) or 6 digit hex without `#`: `#` and `;` start a comment anywhere on a line. A line that fails to parse logs an error and leaves the field as it was.
+Field types the parser handles: `f32`, `i32`, `u8`, `u32` (decimal or `0x` hex), `u64`, `usize`, `bool`, `String`, `ConfigColor`, `V2` as `(x, y)`, `V3` as `(x, y, z)`, `AARectangle` as `(x, y, w, h)`, `Adsr` as `attack | decay | sustain | release`, `froggy_rand::FroggyGenArgs` as `(min, max) n` (the sum of `n` uniform samples, so `n = 1` is uniform and larger `n` bunches towards the middle; sample with `rand.gen_args(key, args)`), and `Vec<String>` (set by index: `names[0] = foo`). Anything else is skipped with an error. Every field needs a sane `Default`. Colour fields are `ConfigColor`, which wraps a raylib `Color` (alpha allowed) because raylib's `Color` has no `Default`: it defaults to pink and turns pink when its value fails to parse, so a missing or broken colour shows on screen, and derefs to the raylib colour (`*cfg.grass_0`). Prefer a `FroggyGenArgs` range over a hard-coded `min + gen_unit * span` when adding randomness. Colours are palette names (`RED`), `lerp(A, B, t)` (nests) or 6 digit hex without `#`: `#` and `;` start a comment anywhere on a line. A line that fails to parse logs an error and leaves the field as it was.
 
 Override a key with a variant suffix: `some_value&crt:off = 0.0` applies only while variant `crt` is `off`. Set variants from the console with `set <key> [value]` (value defaults to `true`), remove with `clear <key>`, and list with `get`. Every overridden key needs a plain base line earlier in load order, since values are not reset between reloads. Cache `let cfg = my_system_config()` once at the top of hot functions.
 
-When moving a constant into config, keep the value exactly and check captures are pixel-identical before and after. Values combined with `FroggyRand`'s `f64` output (`gen_unit`) change in the last bits if they become `f32`, so leave those in code unless a visual change is fine.
+When moving a constant into config, keep the value exactly and check captures are pixel-identical before and after.
 
 ## Key Principles
 

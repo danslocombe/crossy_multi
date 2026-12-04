@@ -1,28 +1,34 @@
-// The pieces of Crunda's `primitives` crate the config system needs: OpaqueColor, palette names,
-// colour parsing (names, hex, nested lerp), argument splitting, V3 and Adsr.
+// The pieces of Crunda's `primitives` crate the config system needs: palette names, colour parsing
+// (names, hex, nested lerp), argument splitting, V3 and Adsr; plus ConfigColor.
 // Road Toads colours are raylib_sys::Color, and the palette is the one in main.rs.
 
 use raylib_sys::Color;
 
-/// A config colour that cannot be transparent.
-/// Defaults to pink to make it obvious when config is broken.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct OpaqueColor {
-    pub r: u8,
-    pub g: u8,
-    pub b: u8,
-}
+/// A config colour (alpha allowed). Defaults to pink, and a value that fails to parse turns it pink,
+/// so a missing or broken colour shows on screen. Derefs to the raylib colour: `*cfg.grass_0`.
+///
+/// A wrapper because config structs derive Default and raylib's Color has no Default
+/// (and the orphan rule stops us adding one).
+#[derive(Debug, Clone, Copy)]
+pub struct ConfigColor(pub Color);
 
-impl Default for OpaqueColor {
+impl Default for ConfigColor {
     fn default() -> Self {
-        OpaqueColor { r: crate::PINK.r, g: crate::PINK.g, b: crate::PINK.b }
+        ConfigColor(crate::PINK)
     }
 }
 
-impl OpaqueColor {
-    #[inline]
-    pub fn lift(self) -> Color {
-        Color { r: self.r, g: self.g, b: self.b, a: 255 }
+impl PartialEq for ConfigColor {
+    fn eq(&self, other: &Self) -> bool {
+        self.0.r == other.0.r && self.0.g == other.0.g && self.0.b == other.0.b && self.0.a == other.0.a
+    }
+}
+
+impl std::ops::Deref for ConfigColor {
+    type Target = Color;
+
+    fn deref(&self) -> &Color {
+        &self.0
     }
 }
 

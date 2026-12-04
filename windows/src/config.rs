@@ -43,6 +43,7 @@ const CONFIGS: &[(&str, &[u8])] = &[
     config_entry!("rendering"),
     config_entry!("style"),
     config_entry!("effects"),
+    config_entry!("entities"),
     config_entry!("audio"),
     config_entry!("ui"),
 ];
@@ -65,6 +66,7 @@ pub fn init_config_watcher() {
         register_config!(registrations, VisualEffectsConfig, crate::client::g_visual_effects_config);
         register_config!(registrations, MusicConfig, crate::client::g_music_config);
         register_config!(registrations, ParticlesConfig, crate::entities::g_particles_config);
+        register_config!(registrations, PropsConfig, crate::entities::g_props_config);
         register_config!(registrations, BigTextConfig, crate::bigtext::g_big_text_config);
         register_config!(registrations, RopeConfig, crate::rope::g_rope_config);
 

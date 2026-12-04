@@ -5,10 +5,9 @@ use std::any::Any;
 use std::collections::BTreeMap;
 
 use fields_iter::FieldsInspect;
-// Road Toads: colours are raylib's, the rest of primitives lives in config_types; err! is a crate macro.
-use raylib_sys::Color;
+// Road Toads: the rest of Crunda's primitives lives in config_types; err! is a crate macro.
 use crossy_multi_core::math::{AARectangle, V2};
-use crate::config_types::{OpaqueColor, V3};
+use crate::config_types::{ConfigColor, V3};
 
 pub struct ConfigRegistration {
     pub name: String,
@@ -92,13 +91,13 @@ pub enum ConfigFieldKind {
     Bool,
     String,
     StringListItem,
+    // Road Toads: ConfigColor; there is no separate OpaqueColor.
     Color,
-    OpaqueColor,
     V2,
     V3,
     AARectangle,
     Adsr,
-    // Road Toads: no FroggyGenArgs, it needs the git froggy-rand and core's simulation RNG stays on the crates.io one.
+    FroggyGenArgs,
 }
 
 /// `texture[1]` -> (`texture`, Some(1)); anything else is returned as is.
@@ -345,12 +344,12 @@ impl ConfigManager {
             if field.is::<usize>() { return ConfigFieldKind::Usize; }
             if field.is::<bool>() { return ConfigFieldKind::Bool; }
             if field.is::<String>() { return ConfigFieldKind::String; }
-            if field.is::<Color>() { return ConfigFieldKind::Color; }
-            if field.is::<OpaqueColor>() { return ConfigFieldKind::OpaqueColor; }
+            if field.is::<ConfigColor>() { return ConfigFieldKind::Color; }
             if field.is::<V2>() { return ConfigFieldKind::V2; }
             if field.is::<V3>() { return ConfigFieldKind::V3; }
             if field.is::<AARectangle>() { return ConfigFieldKind::AARectangle; }
             if field.is::<crate::config_types::Adsr>() { return ConfigFieldKind::Adsr; }
+            if field.is::<froggy_rand::FroggyGenArgs>() { return ConfigFieldKind::FroggyGenArgs; }
             return ConfigFieldKind::Unknown;
         }
 
@@ -695,30 +694,40 @@ pub fn set_field_from_text(field: &mut dyn Any, key_index: Option<usize>, value:
         *string_field = value.to_owned();
         success = true;
     }
-    // Road Toads: no FroggyGenArgs branch.
-    else if let Some(col_field) = field.downcast_mut::<Color>() {
+    else if let Some(froggy_gen_field) = field.downcast_mut::<froggy_rand::FroggyGenArgs>() {
+        // Expect form
+        // (-1.0, 1.0) 23
+        if value.starts_with('(') && let Some(close_paren_index) = value.find(')') {
+            let range = &value[1..close_paren_index];
+            let rest = (&value[close_paren_index + 1..]).trim();
+            if let Some((min, max)) = range.split_once(',') &&
+                let Ok(min) = min.trim().parse::<f32>() &&
+                let Ok(max) = max.trim().parse::<f32>() &&
+                let Ok(count) = rest.parse::<u32>()
+            {
+                *froggy_gen_field = froggy_rand::FroggyGenArgs {
+                    min,
+                    max,
+                    n: count,
+                };
+
+                success = true;
+            }
+        }
+    }
+    // Road Toads: one colour type, ConfigColor (alpha allowed, pink by default and after a bad value),
+    // instead of Color and OpaqueColor.
+    else if let Some(col_field) = field.downcast_mut::<ConfigColor>() {
+        // A bad value shows as the pink default rather than keeping a stale colour.
+        *col_field = ConfigColor::default();
         match crate::config_types::try_parse_color(value)
         {
             Ok(col) => {
-                *col_field = col;
+                *col_field = ConfigColor(col);
                 success = true;
             },
             Err(e) => {
                 err!("[Config] Parsing Color {}", e.get_error_string());
-            }
-        }
-    }
-    else if let Some(col_field) = field.downcast_mut::<OpaqueColor>() {
-        // A bad value shows as the pink default rather than keeping a stale colour.
-        *col_field = OpaqueColor::default();
-        match crate::config_types::try_parse_color(value)
-        {
-            Ok(col) => {
-                *col_field = OpaqueColor { r: col.r, g: col.g, b: col.b };
-                success = true;
-            },
-            Err(e) => {
-                err!("[Config] Parsing OpaqueColor {}", e.get_error_string());
             }
         }
     }

@@ -143,7 +143,7 @@ name = "crossy_multi_core"
 version = "0.1.0"
 dependencies = [
  "backtrace",
- "froggy-rand",
+ "froggy-rand 0.2.1",
  "num-derive",
  "num-traits",
  "serde",
@@ -209,6 +209,11 @@ dependencies = [
  "deterministic-hash",
  "hashers",
 ]
+
+[[package]]
+name = "froggy-rand"
+version = "1.0.0"
+source = "git+https://github.com/danslocombe/froggy-rand#88702b495093a61083fcedef3feb64b6d1638586"
 
 [[package]]
 name = "fxhash"
@@ -457,7 +462,7 @@ dependencies = [
  "crossy_multi_core",
  "fields-iter",
  "fields-iter-macros",
- "froggy-rand",
+ "froggy-rand 1.0.0",
  "inotify",
  "png",
  "raylib-sys",

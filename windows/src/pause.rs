@@ -157,7 +157,7 @@ impl Pause {
     pub fn draw(&self) {
         unsafe {
             //let mut col = crate::SEA;
-            let mut col = crate::client::row_colors_config().river_1.lift();
+            let mut col = *crate::client::row_colors_config().river_1;
             col.a = 240;
             //col.a = 80;
             raylib_sys::DrawRectangle(0, 0, 160, 160, col);

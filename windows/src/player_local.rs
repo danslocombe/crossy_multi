@@ -529,7 +529,7 @@ impl PlayerLocal {
             let particles = crate::entities::particles_config();
             for i in 0..particles.hop_dust_count {
                 let rand = rand.subrand(i);
-                create_dust(rand, dust, particles.hop_dust_offset_min, particles.hop_dust_offset_max, self.pos * 8.0 + V2::new(4.0, 4.0));
+                create_dust(rand, dust, particles.hop_dust_offset, self.pos * 8.0 + V2::new(4.0, 4.0));
             }
         }
 
@@ -594,15 +594,15 @@ impl PlayerLocal {
             RowType::River(_) | RowType::LobbyRiver => {
                 // Drowning.
                 let rand = FroggyRand::from_hash((self.player_id.0, self.t));
-                for i in 0..2 {
+                let particles = crate::entities::particles_config();
+                for i in 0..particles.drown_bubble_count {
                     let rand = rand.subrand(i);
-                    let dust_off = rand.gen_unit("off") * 3.0;
-                    let dust_dir = rand.gen_unit("dir") * 3.141 * 2.0;
-                    let pos = corpse_pos + V2::new(4.0, 4.0) + V2::norm_from_angle(dust_dir as f32) * dust_off as f32;
-                    //let pos = self.pos * 8.0 + V2::norm_from_angle(dust_dir as f32) * dust_off as f32;
+                    let bubble_off = rand.gen_args("off", particles.drown_bubble_offset);
+                    let bubble_dir = rand.gen_unit("dir") * std::f32::consts::TAU;
+                    let pos = corpse_pos + V2::new(4.0, 4.0) + V2::norm_from_angle(bubble_dir) * bubble_off;
                     let bubble_part = bubbles.create(Pos::Absolute(pos));
                     bubble_part.image_index = rand.gen_usize_range("frame", 0, 3) as i32;
-                    bubble_part.scale = (0.9 + rand.gen_unit("scale") * 0.6) as f32;
+                    bubble_part.scale = rand.gen_args("scale", particles.drown_bubble_scale);
                 }
 
                 audio::play("drown");
