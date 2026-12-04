@@ -15,6 +15,18 @@ pub const PUBLISH: bool = true;
 #[cfg(not(feature = "publish"))]
 pub const PUBLISH: bool = false;
 
+// Set for capture runs: clocks that would otherwise run in real time (the music) count frames instead,
+// so the same seed, inputs and frame numbers give identical captures.
+static mut g_deterministic_clock: bool = false;
+
+pub fn deterministic_clock() -> bool {
+    unsafe { g_deterministic_clock }
+}
+
+pub fn set_deterministic_clock(value: bool) {
+    unsafe { g_deterministic_clock = value; }
+}
+
 #[derive(Default, Debug)]
 pub struct LaunchArgs {
     pub debug: bool,

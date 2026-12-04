@@ -867,6 +867,9 @@ struct TitleBGMusic {
     // Note this should not be relied on, its just to avoid perf issues.
     // repeatedly trying to fetch state.
     pub playing_unsynced: bool,
+
+    // Frames the music has been playing for, the music clock in capture runs.
+    frames_played: i64,
 }
 
 impl TitleBGMusic {
@@ -887,11 +890,19 @@ impl TitleBGMusic {
             music,
             mode: BGMusicMode::Paused,
             playing_unsynced: false,
+            frames_played: 0,
         }
     }
 
     pub fn current_time_in_secs(&self) -> f32 {
         unsafe {
+            if crate::launch_args::deterministic_clock() {
+                // The audio stream's clock runs in real time, so title and lobby actors
+                // (which hop to the beat) would differ between capture runs.
+                let length = raylib_sys::GetMusicTimeLength(self.music).max(1.0);
+                return (self.frames_played as f32 / 60.0) % length;
+            }
+
             raylib_sys::GetMusicTimePlayed(self.music)
         }
     }
@@ -939,6 +950,10 @@ impl TitleBGMusic {
                     }
                 }
             },
+        }
+
+        if self.playing_unsynced {
+            self.frames_played += 1;
         }
 
         unsafe {

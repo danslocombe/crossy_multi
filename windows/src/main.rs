@@ -111,6 +111,7 @@ fn main() {
     }
 
     if launch_args.screenshot_frames.is_some() {
+        launch_args::set_deterministic_clock(true);
         if let Err(e) = std::fs::create_dir_all(&launch_args.screenshot_dir) {
             err!("Could not create screenshot dir '{}': {}", launch_args.screenshot_dir, e);
             std::process::exit(1);
