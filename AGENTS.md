@@ -41,7 +41,7 @@ Arguments (parsed in `windows/src/launch_args.rs`; everything but `--debug` is i
 - `--input-file <path>` — scripted presses (`windows/src/scripted_input.rs`): `press <device> <dir> <frame>`, `repeat <device> <dir> <first_frame> <every> <count>`; devices `arrows`, `wasd`, `pad0`..`pad3`.
 - `-c <command> <command> ...` — console commands run before the first frame, one per argument. Must be last.
 
-The in-game console opens with backtick. Commands are registered in `init_console` in `windows/src/console.rs` as `fn do_x(args: &[&str], client: &mut Client)`. Useful ones:
+The in-game console opens with backtick. It's ported from Crunda's `client_lib/console_lib.rs` into `windows/src/console_lib.rs`; keep that file close to Crunda's so later changes port across. It has cursor editing, history (Up/Down, saved to `console.history`), Tab argument autocomplete (`AutocompleteHandler`), and appends everything it prints to `log.txt`; both live in the settings storage folder (`%APPDATA%/crossy`, `~/.crossy` on Linux). Commands are registered in `init_console` in `windows/src/console.rs` as `fn do_x(args: &[&str], client: &mut Client)`; `help` lists them. Useful ones:
 
 - `start_round [players]` — leave the title screen, join players bound to arrows, wasd, pad0.. and run the simulation (lobby bypassed, no inputs) until the round starts. Lowers `min_players` if fewer players are requested.
 - `skip_title`, `lobby [seed]`, `restart`, `new [seed]`, `win [player]`, `min_players <n>`, `add_player`, `skin [player] <skin>`, `debug`, `trailer_mode`.

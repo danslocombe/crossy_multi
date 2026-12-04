@@ -2,7 +2,7 @@ use std::{io::BufWriter, mem::MaybeUninit, str::FromStr};
 
 use crossy_multi_core::{crossy_ruleset::{CrossyRulesetFST, EndWinnerState, WINNER_TIME_US}, ring_buffer::RingBuffer, timeline::{Timeline, TICK_INTERVAL_US}, DebugLogger, Input, PlayerId, PlayerInputs, Pos};
 
-use crate::{player_local::{PlayerInputController, Skin}, Client};
+use crate::{console_lib::{AutocompleteHandler, Command, CommandSet, Console, LineType}, player_local::{PlayerInputController, Skin}, Client};
 
 pub struct QuakeConsoleLogger {
 }
@@ -33,76 +33,52 @@ pub fn err(s: &str) {
     }
 }
 
+static mut g_console: MaybeUninit<Console<Client>> = MaybeUninit::uninit();
+
 pub fn init_console() {
+    let commands = vec![
+        Command::new("help", Box::new(do_help)),
+        Command::new("new", Box::new(do_new)),
+        Command::new("exit", Box::new(do_exit)),
+        Command::new("debug", Box::new(do_toggle_debug)),
+        Command::new("skin", Box::new(do_set_skin)),
+        Command::new("win", Box::new(do_win)),
+        Command::new("min_players", Box::new(do_set_min_players)),
+        Command::new("restart", Box::new(do_restart)),
+        Command::new("lobby", Box::new(do_lobby)),
+        Command::new("start_recording", Box::new(do_start_recording)),
+        Command::new("stop_recording", Box::new(do_stop_recording)),
+        Command::new("sr", Box::new(do_stop_recording)),
+        Command::new("add_player", Box::new(do_add_player)),
+        Command::new("trailer_mode", Box::new(do_toggle_trailer_mode)),
+        Command::new("game_config", Box::new(do_game_config)),
+        Command::new("seed", Box::new(do_seed)),
+        Command::new("dump_controllers", Box::new(do_dump_controllers)),
+        Command::new("skip_title", Box::new(do_skip_title)),
+        Command::new("start_round", Box::new(do_start_round)),
+    ];
+
+    let command_set = CommandSet {
+        commands,
+        autocomplete_handlers: vec![
+            AutocompleteHandler {
+                name: "skin".to_owned(),
+                lambda: autocomplete_skin,
+            },
+        ],
+    };
+
+    let storage_root = crate::settings::storage_root();
+    _ = std::fs::create_dir_all(&storage_root);
+
+    let mut console = Console::new_with_file(command_set, format!("{}/console.history", storage_root));
+    console.output_log_file = Some(format!("{}/log.txt", storage_root));
+    console.write_with_type("===================================".to_owned(), LineType::Info);
+    console.write_with_type("Road Toads - startup".to_owned(), LineType::Info);
+    console.write_with_type("===================================".to_owned(), LineType::Info);
+
     unsafe {
-        let mut command_set = CommandSet::create();
-        command_set.commands.push(Command {
-            name: "new".to_owned(),
-            lambda: Box::new(do_new),
-        });
-        command_set.commands.push(Command {
-            name: "exit".to_owned(),
-            lambda: Box::new(do_exit),
-        });
-        command_set.commands.push(Command {
-            name: "debug".to_owned(),
-            lambda: Box::new(do_toggle_debug),
-        });
-        command_set.commands.push(Command {
-            name: "skin".to_owned(),
-            lambda: Box::new(do_set_skin),
-        });
-        command_set.commands.push(Command {
-            name: "win".to_owned(),
-            lambda: Box::new(do_win),
-        });
-        command_set.commands.push(Command {
-            name: "min_players".to_owned(),
-            lambda: Box::new(do_set_min_players),
-        });
-        command_set.commands.push(Command {
-            name: "restart".to_owned(),
-            lambda: Box::new(do_restart),
-        });
-        command_set.commands.push(Command {
-            name: "lobby".to_owned(),
-            lambda: Box::new(do_lobby),
-        });
-        command_set.commands.push(Command {
-            name: "start_recording".to_owned(),
-            lambda: Box::new(do_start_recording),
-        });
-        command_set.commands.push(Command {
-            name: "stop_recording".to_owned(),
-            lambda: Box::new(do_stop_recording),
-        });
-        command_set.commands.push(Command {
-            name: "sr".to_owned(),
-            lambda: Box::new(do_stop_recording),
-        });
-        command_set.commands.push(Command {
-            name: "add_player".to_owned(),
-            lambda: Box::new(do_add_player),
-        });
-        command_set.commands.push(Command {
-            name: "trailer_mode".to_owned(),
-            lambda: Box::new(do_toggle_trailer_mode),
-        });
-        command_set.commands.push(Command {
-            name: "game_config".to_owned(),
-            lambda: Box::new(do_game_config),
-        });
-        command_set.commands.push(Command {
-            name: "seed".to_owned(),
-            lambda: Box::new(do_seed),
-        });
-        command_set.commands.push(Command::new(
-            "dump_controllers",
-            Box::new(do_dump_controllers),
-        ));
-        command_set.commands.push(Command::new("skip_title", Box::new(do_skip_title)));
-        command_set.commands.push(Command::new("start_round", Box::new(do_start_round)));
-        g_console = MaybeUninit::new(Console::new(command_set));
+        g_console = MaybeUninit::new(console);
     }
 }
 
@@ -110,7 +86,9 @@ pub fn init_console() {
 pub fn run_command(command: &str, client: &mut Client) {
     info!("Running command '{}'", command);
     unsafe {
-        g_console.assume_init_ref().command_set.run(command.to_owned(), client);
+        if let Err(e) = g_console.assume_init_ref().command_set.run(command.to_owned(), client) {
+            err(&e);
+        }
     }
 }
 
@@ -122,372 +100,60 @@ pub fn toggle_open() {
 
 pub fn eating_input() -> bool {
     unsafe {
-        g_console.assume_init_mut().eating_input()
+        g_console.assume_init_ref().eating_input()
     }
 }
 
 pub fn tick(client: &mut Client) {
+    let keys = crate::console_lib::collect_keys_for_text_input();
     unsafe {
-        g_console.assume_init_mut().tick(client);
+        g_console.assume_init_mut().tick(client, &keys);
     }
 }
 
 pub fn draw(client: &Client) {
     unsafe {
-        g_console.assume_init_mut().draw(client);
+        g_console.assume_init_mut().draw(client.debug);
     }
 }
 
-static mut g_console: MaybeUninit<Console> = MaybeUninit::uninit();
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum LineType {
-    Empty,
-    Big,
-    Info,
-    Error,
-    UserEntered,
-}
-
-#[derive(Clone)]
-struct ConsoleLine {
-    t: i32,
-    line_type: LineType,
-    line: String,
-}
-
-#[derive(Debug, Clone, Copy)]
-enum ConsoleMode {
-    Quiet,
-    Open((f32, bool)),
-}
-
-struct Console {
-    t: i32,
-    lines: RingBuffer<ConsoleLine>,
-    prompt: TextInput,
-    state: ConsoleMode,
-    command_set: CommandSet,
-}
-
-impl Console {
-    pub fn new(command_set: CommandSet) -> Self {
-        Self {
-            t: 0,
-            lines: RingBuffer::new_with_value(64, ConsoleLine {
-                t: 0,
-                line_type: LineType::Empty,
-                line: Default::default(),
-            }),
-
-            prompt: TextInput::default(),
-            state: ConsoleMode::Quiet,
-            command_set,
-        }
-    }
-
-    pub fn write_with_type(&mut self, line: String, line_type: LineType) {
-        println!("{}", line);
-        self.lines.push(ConsoleLine {
-            t: self.t,
-            line_type,
-            line,
-        })
-    }
-
-    pub fn toggle_open(&mut self) {
-        match (&self.state) {
-            ConsoleMode::Quiet => {
-                self.state = ConsoleMode::Open((0.0, true));
-            },
-            ConsoleMode::Open((t, opening)) => {
-                self.state = ConsoleMode::Open((*t, !opening));
-            },
-        }
-    }
-
-    pub fn eating_input(&self) -> bool {
-        match (&self.state) {
-            ConsoleMode::Quiet => {
-                false
-            },
-            ConsoleMode::Open((t, opening)) => {
-                *opening
-            },
-        }
-    }
-
-    pub fn tick(&mut self, client: &mut Client) {
-        self.t += 1;
-
-        if let ConsoleMode::Open((mut t, opening)) = self.state {
-            let k_open = 0.15;
-            let k_close = 0.20;
-            self.prompt.tick();
-            if (crate::key_pressed(raylib_sys::KeyboardKey::KEY_ENTER)) {
-                let command = std::str::from_utf8(&self.prompt.buffer[0..]).unwrap().to_owned();
-                self.write_with_type(format!("> {}", &command), LineType::UserEntered);
-
-                if (!command.is_empty()) {
-                    self.command_set.run(command, client);
-                    self.prompt.buffer.clear();
-                }
-            }
-
-            if (opening) {
-                t += k_open;
-                if (t > 1.0) {
-                    t = 1.0;
-                }
-
-                self.state = ConsoleMode::Open((t, opening));
-            } else {
-                t -= k_close;
-                if (t < 0.0) {
-                    self.state = ConsoleMode::Quiet;
-                }
-                else {
-                    self.state = ConsoleMode::Open((t, opening));
-                }
-            }
-        }
-        else {
-        }
-    }
-
-    pub fn draw(&mut self, client: &Client) {
-        let size = self.lines.size();
-        match &self.state {
-            ConsoleMode::Quiet => {
-                if !client.debug {
-                    return;
-                }
-
-                let mut yy: i32 = 20;
-                let xx: i32 = 20;
-                let cutoff = self.t - 60 * 3;
-                for i in 0..size {
-                    let message_index = (size - 1) - i;
-                    let offset = message_index as i32;
-                    let message = self.lines.get(offset);
-                    if (message.line_type == LineType::Empty || message.line.is_empty()) {
-                        continue;
-                    }
-
-                    if (message.t > cutoff) {
-                        unsafe {
-                            raylib_sys::DrawText(crate::c_str_temp(&message.line), xx, yy, 18, crate::WHITE);
-                        }
-
-                        yy += 22;
-                    }
-                }
-            },
-            ConsoleMode::Open((open_t, _opening)) => unsafe {
-                let tt = open_t * open_t;
-                let bot_full = 0.3;
-
-                let rect = raylib_sys::Rectangle{
-                    x: 0.0,
-                    y: 0.0,
-                    width: raylib_sys::GetScreenWidth() as f32,
-                    height: tt * bot_full * raylib_sys::GetScreenHeight() as f32,
-                };
-
-                let mut color = crate::DARKGREY;
-                color.a = 200;
-
-                raylib_sys::DrawRectangleRec(rect, color);
-
-                let font_size = 20;
-                let hspace = 8;
-                let mut yy = rect.height as i32 - font_size - hspace;
-                let xx: i32 = 20;
-
-                self.prompt.draw("> ", xx, yy, font_size);
-                yy -= font_size + hspace;
-
-                for i in 0..size {
-                    let offset = -(i as i32);
-                    let message = self.lines.get(offset);
-                    if (message.line_type == LineType::Empty || message.line.is_empty()) {
-                        continue;
-                    }
-
-                    let col = match (message.line_type) {
-                        LineType::Info => crate::YELLOW,
-                        LineType::Big => crate::YELLOW,
-                        LineType::UserEntered => crate::WHITE,
-                        LineType::Error => crate::RED,
-                        _ => unreachable!(),
-                    };
-
-                    raylib_sys::DrawText(crate::c_str_temp(&message.line), xx, yy, font_size, col);
-                    yy -= font_size + hspace;
-                }
-            },
-        }
-
-        let cutoff = self.t - 60 * 1;
-        for i in 0..size {
-            let offset = -(i as i32);
-            let message = self.lines.get(offset);
-            if (message.line_type != LineType::Big || message.line.is_empty()) {
-                continue;
-            }
-
-            if (message.t > cutoff) {
-                let screen_width = unsafe { raylib_sys::GetScreenWidth() };
-                let screen_height = unsafe { raylib_sys::GetScreenHeight() };
-                let str = crate::c_str_temp(&message.line);
-                let size = unsafe { raylib_sys::MeasureText(str, 32)};
-
-                let yy: i32 = screen_height / 3;
-                let xx: i32 = screen_width / 2 - size / 2;
-
-                unsafe {
-                    raylib_sys::DrawText(str, xx, yy, 28, crate::BLACK);
-                }
-            }
-            else {
-                // Nothing
-            }
-
-            break;
-        }
+// Appends new lines to the log file, once per frame.
+pub fn flush() {
+    unsafe {
+        g_console.assume_init_mut().flush();
     }
 }
 
-#[derive(Default)]
-struct TextInput {
-    buffer: Vec<u8>,
-    t_since_last_keypress: i32,
-}
+fn do_help(args: &[&str], _client: &mut Client) {
+    if (args.len() != 0) {
+        err!("Expected no arguments to help, got {}", args.len());
+        return;
+    }
 
-impl TextInput {
-    pub fn tick(&mut self) {
-        self.t_since_last_keypress += 1;
-
-        loop {
-            let c = unsafe {
-                raylib_sys::GetCharPressed()
-            };
-
-            if (c <= 0) {
-                break;
-            }
-
-            if (c >= 32 && c <= 125) {
-                // @Hack, @TODO better way to filter these on console open.
-                if (c == b'`' as i32) {
-                    continue;
-                }
-
-                if self.buffer.len() < 255 {
-                    self.buffer.push(c as u8);
-                }
-
-                self.t_since_last_keypress = 0;
-            }
-        }
-
-        if (crate::key_pressed(raylib_sys::KeyboardKey::KEY_BACKSPACE)) {
-            if (crate::key_down(raylib_sys::KeyboardKey::KEY_LEFT_CONTROL)) {
-                // No utf8 here!
-                while let Some(c) = self.buffer.pop() {
-                    if c == b' ' {
-                        break;
-                    }
-                }
-            } else {
-                _ = self.buffer.pop();
-            }
-
-            self.t_since_last_keypress = 0;
+    let mut names = Vec::new();
+    unsafe {
+        for command in g_console.assume_init_ref().command_set.commands.iter() {
+            names.push(command.name.as_str());
         }
     }
 
-    pub fn draw(&mut self, prefix: &str, x: i32, y: i32, font_size: i32) {
-        unsafe {
-            // @Perf could prevent all these copies by pointing directly to the buffer
-            // and doing the accounting to make sure theres always a null terminator, but its not worth it.
-            let buffer_utf8 = std::str::from_utf8(&self.buffer).unwrap();
-            let str = format!("{}{}", prefix, buffer_utf8);
-            let c_str = crate::c_str_temp(&str);
-            raylib_sys::DrawText(c_str, x, y, font_size, crate::WHITE);
-            let text_len = raylib_sys::MeasureText(c_str, font_size);
-
-            let cursor_col_lerp_t = 0.5 + 0.5 * 
-                (self.t_since_last_keypress as f32 / 30.0).cos();
-            let cursor_col = crate::lerp_color_rgba(crate::SEA, crate::WHITE, cursor_col_lerp_t);
-
-            raylib_sys::DrawRectangleRec(raylib_sys::Rectangle {
-                x: (x + text_len + 1) as f32,
-                y: (y - 1) as f32,
-                width: 4.,
-                height: font_size as f32 + 2.0,
-            }, cursor_col);
-        }
-    }
+    info!("Commands: {}", names.join(", "));
 }
 
-#[derive(Default)]
-struct CommandSet {
-    commands: Vec<Command>,
-}
+fn autocomplete_skin(args: &[&str]) -> Vec<String> {
+    let Some(last) = args.last() else {
+        return Vec::new();
+    };
 
-impl CommandSet {
-    pub fn create() -> Self {
-        // Dumber implementation than in bounce
-        // We arent going to do any fancy registering
-        //
-        // Commands will just be a lambda that takes a reference to the game
-        // and any args.
-
-        let commands = vec![
-        ];
-
-        Self {
-            commands,
+    let mut completions = Vec::new();
+    for skin in crate::player_local::g_all_skins {
+        let name = format!("{:?}", skin).to_lowercase();
+        if name.contains(&last.to_lowercase()) {
+            completions.push(name);
         }
     }
 
-    pub fn run(&self, s: String, client: &mut Client) {
-        let split: Vec<&str> = s.split(' ').collect();
-        if let Some(command_name) = split.first() {
-
-            let mut found = false;
-            for command in &self.commands {
-                if (command.name.eq_ignore_ascii_case(&command_name)) {
-                    let rest = &split[1..];
-                    (command.lambda)(rest, client);
-
-                    found = true;
-                    break;
-                }
-            }
-
-            if (!found) {
-                err(&format!("Could not find command '{}'", command_name));
-                //for command in &self.commands {
-                //}
-            }
-        }
-    }
-}
-
-struct Command {
-    name: String,
-    lambda: Box<dyn Fn(&[&str], &mut Client)>,
-}
-
-impl Command {
-    pub fn new(name: &str, lambda: Box<dyn Fn(&[&str], &mut Client)>) -> Self {
-        Self {
-            name: name.to_owned(),
-            lambda,
-        }
-    }
+    completions
 }
 
 fn do_new(args: &[&str], client: &mut Client) {

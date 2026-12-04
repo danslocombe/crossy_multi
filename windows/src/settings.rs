@@ -70,7 +70,7 @@ impl Default for GlobalSettingsState {
     }
 }
 
-fn storage_root() -> String
+pub fn storage_root() -> String
 {
     #[cfg(target_os = "linux")]
     {

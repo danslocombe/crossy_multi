@@ -38,6 +38,7 @@ macro_rules! err {
 
 mod sprites;
 mod console;
+mod console_lib;
 mod entities;
 mod client;
 mod bigtext;
@@ -300,6 +301,8 @@ fn main() {
 
                 raylib_sys::EndDrawing();
             }
+
+            console::flush();
 
             if launch_args.should_exit(frame) {
                 client.exit = true;
