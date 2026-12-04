@@ -4,6 +4,7 @@ use froggy_rand::FroggyRand;
 use fields_iter::FieldsInspect;
 use std::mem::MaybeUninit;
 use crate::config_types::ConfigColor;
+use crate::reflection::ReflectionScene;
 
 pub struct Client {
     t: i32,
@@ -28,6 +29,7 @@ pub struct Client {
     pub visual_effects: VisualEffects,
 
     pub screen_shader: crate::screen_shader::ScreenShader,
+    pub reflection: crate::reflection::Reflection,
 
     pub big_text_controller: crate::bigtext::BigTextController,
     pub player_input_controller: PlayerInputController,
@@ -154,6 +156,7 @@ impl Client {
             prop_controller: PropController::new(),
             visual_effects: VisualEffects::default(),
             screen_shader: crate::screen_shader::ScreenShader::load(),
+            reflection: crate::reflection::Reflection::load(),
             big_text_controller: Default::default(),
             player_input_controller: PlayerInputController::default(),
             prev_rules: Default::default(),
@@ -436,8 +439,186 @@ impl Client {
         self.entities.tick_visuals();
     }
 
-    // Must not change state, so a frame can be drawn more than once.
-    pub unsafe fn draw(&self) { unsafe {
+    // The world again, into the reflection target with the camera moved by the margin: background rows
+    // (with extra rows above to fill the margin), actors and entities, no overlays or water reflections.
+    // None if reflections are off or there's no water on screen.
+    pub unsafe fn draw_reflection_prepass(&self) -> Option<ReflectionScene> { unsafe {
+        if !crate::reflection::reflection_config().enabled {
+            return None;
+        }
+
+        let Some((target, margin)) = self.reflection.target() else {
+            return None;
+        };
+
+        let top = self.timeline.top_state();
+        let screen_y = self.camera.y as i32 / 8;
+        if crate::reflection::water_blocks(&self.timeline.map, top.get_round_id(), screen_y).is_empty() {
+            return None;
+        }
+
+        raylib_sys::BeginTextureMode(target);
+        raylib_sys::ClearBackground(BLACK);
+
+        let mut camera = self.camera.to_raylib();
+        camera.offset = raylib_sys::Vector2 { x: margin as f32, y: margin as f32 };
+        raylib_sys::BeginMode2D(camera);
+
+        let extra_rows = (margin + 7) / 8;
+        self.draw_background(screen_y - extra_rows);
+        self.actor_controller.draw();
+        self.draw_entities();
+
+        raylib_sys::EndMode2D();
+        raylib_sys::EndTextureMode();
+
+        Some(ReflectionScene { texture: target.texture, margin: margin as f32 })
+    }}
+
+    // Background rows from screen_y down: the checkerboard and row furniture (trees, blocks, logs).
+    unsafe fn draw_background(&self, screen_y: i32) { unsafe {
+        let top = self.timeline.top_state();
+        let round_id = top.get_round_id();
+        let rows = self.timeline.map.get_row_view(round_id, screen_y);
+
+        for row_with_y in rows {
+            let row = row_with_y.row;
+            let y = row_with_y.y;
+
+            let colors = row_colors_config();
+            let (col_0, col_1) = match row.row_type {
+                RowType::River(_) | RowType::LobbyRiver => {
+                    (*colors.river_0, *colors.river_1)
+                },
+                RowType::Road(_) => {
+                    (*colors.road_0, *colors.road_1)
+                },
+                RowType::IcyRow{..} => {
+                    (*colors.icy_0, *colors.icy_1)
+                },
+                RowType::Lobby => {
+                    let t = if y > 0 {
+                        //println!("y = {} t = 0", y);
+                        0.0
+                    }
+                    else {
+                        let yy = -y as f32;
+                        let t = (yy as f32 / colors.lobby_fade_rows).clamp(0.0, 1.0);
+                        //println!("y = {} yy = {} t = {}", y, yy, t);
+                        t
+                    };
+
+                    //let t = (-(y as f32).min(0.0) / 10.0).clamp(0.0, 1.0);
+                    let fade = *colors.lobby_fade_color;
+                    (lerp_color_rgba(*colors.grass_0, fade, t), lerp_color_rgba(*colors.grass_1, fade, t))
+                }
+                _ => {
+                    (*colors.grass_0, *colors.grass_1)
+                },
+            };
+
+            for x in (0..160 / 8) {
+                let col = if (x + y) % 2 == 0 {
+                    col_0
+                }
+                else {
+                    col_1
+                };
+
+                raylib_sys::DrawRectangle(x * 8, y * 8, 8, 8, col);
+            }
+
+            if let RowType::Bushes(bush_descr) = &row.row_type {
+                for i in 0..=bush_descr.path_descr.wall_width {
+                    sprites::draw("tree_top", 1, i as f32 * 8.0, y as f32 * 8.0);
+                    sprites::draw("tree_top", 1, (19 - i) as f32 * 8.0, y as f32 * 8.0);
+                }
+                //let hydrated = bush_descr.hydrate();
+            }
+
+            if let RowType::LobbyRiver = &row.row_type {
+                if let CrossyRulesetFST::Lobby { raft_pos, .. } = &top.rules_state.fst {
+                    for i in 0..4 {
+                        sprites::draw("log", 0, (*raft_pos as f32 + i as f32) * 8.0, y as f32 * 8.0);
+                    }
+                }
+            }
+
+            if let RowType::LobbyRiverBankLower = &row.row_type {
+                for i in 0..20 {
+                    sprites::draw("tree_top", 1, i as f32 * 8.0, y as f32 * 8.0);
+                }
+            }
+
+            if let RowType::LobbyMain = &row.row_type {
+                let i = 1;
+                sprites::draw("tree_top", 1, i as f32 * 8.0, y as f32 * 8.0);
+                let i = 18;
+                sprites::draw("tree_top", 1, i as f32 * 8.0, y as f32 * 8.0);
+            }
+
+            if let RowType::IcyRow(state) = &row.row_type {
+                //for i in 0..=state.path_descr.wall_width {
+                //    sprites::draw("tree_top", 1, i as f32 * 8.0, y as f32 * 8.0);
+                //    sprites::draw("tree_top", 1, (19 - i) as f32 * 8.0, y as f32 * 8.0);
+                //}
+
+                for x in 0..20 {
+                    if x <= state.path_descr.wall_width || x >= 19 - state.path_descr.wall_width || state.blocks.get(x as i32) {
+                        sprites::draw("tree_top", 1, x as f32 * 8.0, y as f32 * 8.0);
+                    }
+                }
+                //for block in hydrated.blocks {
+                //    sprites::draw("tree_top", 1, block as f32 * 8.0, y as f32 * 8.0);
+                //}
+                //for ice in hydrated.ice {
+                //    sprites::draw("tree_top", 0, ice as f32 * 8.0, y as f32 * 8.0);
+                //}
+            }
+
+            if let RowType::Path { wall_width } = row.row_type {
+                for i in 0..=wall_width {
+                    sprites::draw("tree_top", 1, i as f32 * 8.0, y as f32 * 8.0);
+                    sprites::draw("tree_top", 1, (19 - i) as f32 * 8.0, y as f32 * 8.0);
+                }
+            }
+
+            if let RowType::Stands = row.row_type {
+                sprites::draw("block", 0, 6.0 * 8.0, y as f32 * 8.0);
+                sprites::draw("block", 0, (19.0 - 6.0) * 8.0, y as f32 * 8.0);
+            }
+
+            if let RowType::StartingBarrier = row.row_type {
+                for i in 0..=6 {
+                    sprites::draw("block", 0, i as f32 * 8.0, y as f32 * 8.0);
+                    sprites::draw("block", 0, (19.0 - i as f32) * 8.0, y as f32 * 8.0);
+                }
+
+                if let CrossyRulesetFST::RoundWarmup(_) = &top.rules_state.fst {
+                    for i in 7..(20-7) {
+                        sprites::draw("barrier", 0, i as f32 * 8.0, y as f32 * 8.0);
+                    }
+                }
+            }
+        }
+    }}
+
+    // Entities in depth order.
+    unsafe fn draw_entities(&self) {
+        // @Perf keep some list and insertion sort
+        let mut all_entities = Vec::new();
+        self.entities.extend_all_depth(&mut all_entities);
+
+        all_entities.sort_by_key(|(_, depth)| *depth);
+
+        for (e, _) in all_entities {
+            self.entities.draw_entity(e);
+        }
+    }
+
+    // The world and overlays, into the bound framebuffer. reflection is this frame's prepass, if any.
+    // Must not change state, so a frame can be drawn more than once (the reflection prepass draws it too).
+    pub unsafe fn draw(&self, reflection: Option<ReflectionScene>) { unsafe {
         let top = self.timeline.top_state();
 
         raylib_sys::BeginMode2D(self.camera.to_raylib());
@@ -445,137 +626,12 @@ impl Client {
         //const bg_fill_col: raylib_sys::Color = hex_color("3c285d".as_bytes());
         raylib_sys::ClearBackground(BLACK);
 
-        //let draw_bg_tiles = self.title_screen.as_ref().map(|x| x.draw_bg_tiles).unwrap_or(true);
-        let draw_bg_tiles = true;
+        let screen_y = self.camera.y as i32 / 8;
+        self.draw_background(screen_y);
 
-        if (draw_bg_tiles)
-        {
-            // Draw background
-            //let screen_y = top.rules_state.fst.get_screen_y();
-            let screen_y = self.camera.y as i32 / 8;
-            let round_id = top.get_round_id();
-            let rows = self.timeline.map.get_row_view(round_id, screen_y);
-
-            for row_with_y in rows {
-                let row = row_with_y.row;
-                let y = row_with_y.y;
-
-                let colors = row_colors_config();
-                let (col_0, col_1) = match row.row_type {
-                    RowType::River(_) | RowType::LobbyRiver => {
-                        (*colors.river_0, *colors.river_1)
-                    },
-                    RowType::Road(_) => {
-                        (*colors.road_0, *colors.road_1)
-                    },
-                    RowType::IcyRow{..} => {
-                        (*colors.icy_0, *colors.icy_1)
-                    },
-                    RowType::Lobby => {
-                        let t = if y > 0 {
-                            //println!("y = {} t = 0", y);
-                            0.0
-                        }
-                        else {
-                            let yy = -y as f32;
-                            let t = (yy as f32 / colors.lobby_fade_rows).clamp(0.0, 1.0);
-                            //println!("y = {} yy = {} t = {}", y, yy, t);
-                            t
-                        };
-
-                        //let t = (-(y as f32).min(0.0) / 10.0).clamp(0.0, 1.0);
-                        let fade = *colors.lobby_fade_color;
-                        (lerp_color_rgba(*colors.grass_0, fade, t), lerp_color_rgba(*colors.grass_1, fade, t))
-                    }
-                    _ => {
-                        (*colors.grass_0, *colors.grass_1)
-                    },
-                };
-
-                for x in (0..160 / 8) {
-                    let col = if (x + y) % 2 == 0 {
-                        col_0
-                    }
-                    else {
-                        col_1
-                    };
-
-                    raylib_sys::DrawRectangle(x * 8, y * 8, 8, 8, col);
-                }
-
-                if let RowType::Bushes(bush_descr) = &row.row_type {
-                    for i in 0..=bush_descr.path_descr.wall_width {
-                        sprites::draw("tree_top", 1, i as f32 * 8.0, y as f32 * 8.0);
-                        sprites::draw("tree_top", 1, (19 - i) as f32 * 8.0, y as f32 * 8.0);
-                    }
-                    //let hydrated = bush_descr.hydrate();
-                }
-
-                if let RowType::LobbyRiver = &row.row_type {
-                    if let CrossyRulesetFST::Lobby { raft_pos, .. } = &top.rules_state.fst {
-                        for i in 0..4 {
-                            sprites::draw("log", 0, (*raft_pos as f32 + i as f32) * 8.0, y as f32 * 8.0);
-                        }
-                    }
-                }
-
-                if let RowType::LobbyRiverBankLower = &row.row_type {
-                    for i in 0..20 {
-                        sprites::draw("tree_top", 1, i as f32 * 8.0, y as f32 * 8.0);
-                    }
-                }
-
-                if let RowType::LobbyMain = &row.row_type {
-                    let i = 1;
-                    sprites::draw("tree_top", 1, i as f32 * 8.0, y as f32 * 8.0);
-                    let i = 18;
-                    sprites::draw("tree_top", 1, i as f32 * 8.0, y as f32 * 8.0);
-                }
-
-                if let RowType::IcyRow(state) = &row.row_type {
-                    //for i in 0..=state.path_descr.wall_width {
-                    //    sprites::draw("tree_top", 1, i as f32 * 8.0, y as f32 * 8.0);
-                    //    sprites::draw("tree_top", 1, (19 - i) as f32 * 8.0, y as f32 * 8.0);
-                    //}
-
-                    for x in 0..20 {
-                        if x <= state.path_descr.wall_width || x >= 19 - state.path_descr.wall_width || state.blocks.get(x as i32) {
-                            sprites::draw("tree_top", 1, x as f32 * 8.0, y as f32 * 8.0);
-                        }
-                    }
-                    //for block in hydrated.blocks {
-                    //    sprites::draw("tree_top", 1, block as f32 * 8.0, y as f32 * 8.0);
-                    //}
-                    //for ice in hydrated.ice {
-                    //    sprites::draw("tree_top", 0, ice as f32 * 8.0, y as f32 * 8.0);
-                    //}
-                }
-
-                if let RowType::Path { wall_width } = row.row_type {
-                    for i in 0..=wall_width {
-                        sprites::draw("tree_top", 1, i as f32 * 8.0, y as f32 * 8.0);
-                        sprites::draw("tree_top", 1, (19 - i) as f32 * 8.0, y as f32 * 8.0);
-                    }
-                }
-
-                if let RowType::Stands = row.row_type {
-                    sprites::draw("block", 0, 6.0 * 8.0, y as f32 * 8.0);
-                    sprites::draw("block", 0, (19.0 - 6.0) * 8.0, y as f32 * 8.0);
-                }
-
-                if let RowType::StartingBarrier = row.row_type {
-                    for i in 0..=6 {
-                        sprites::draw("block", 0, i as f32 * 8.0, y as f32 * 8.0);
-                        sprites::draw("block", 0, (19.0 - i as f32) * 8.0, y as f32 * 8.0);
-                    }
-
-                    if let CrossyRulesetFST::RoundWarmup(_) = &top.rules_state.fst {
-                        for i in 7..(20-7) {
-                            sprites::draw("barrier", 0, i as f32 * 8.0, y as f32 * 8.0);
-                        }
-                    }
-                }
-            }
+        if let Some(scene) = reflection {
+            let blocks = crate::reflection::water_blocks(&self.timeline.map, top.get_round_id(), screen_y);
+            self.reflection.draw_water(&blocks, scene, self.visual_effects.t as f32);
         }
 
         if let CrossyRulesetFST::Lobby { raft_pos, .. } = &top.rules_state.fst {
@@ -604,17 +660,7 @@ impl Client {
         self.big_text_controller.draw_lower();
         self.actor_controller.draw();
 
-        {
-            // @Perf keep some list and insertion sort
-            let mut all_entities = Vec::new();
-            self.entities.extend_all_depth(&mut all_entities);
-
-            all_entities.sort_by_key(|(_, depth)| *depth);
-
-            for (e, _) in all_entities {
-                self.entities.draw_entity(e);
-            }
-        }
+        self.draw_entities();
 
         raylib_sys::EndMode2D();
 

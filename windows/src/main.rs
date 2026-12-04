@@ -59,6 +59,7 @@ mod config_types;
 mod file_watcher;
 mod functional_test;
 mod screen_shader;
+mod reflection;
 
 #[cfg(feature = "steam")]
 mod steam;
@@ -301,9 +302,7 @@ fn main() {
                     functional_test::after_tick(tick, &client);
 
                     if functional_test::wants_capture(tick) {
-                        raylib_sys::BeginTextureMode(framebuffer);
-                        client.draw();
-                        raylib_sys::EndTextureMode();
+                        draw_game(&mut client, &framebuffer);
                         let path = functional_test::capture_path(tick);
                         save_framebuffer(&path, &framebuffer);
                         functional_test::add_capture(tick, &path);
@@ -347,11 +346,7 @@ fn main() {
             }
             config::tick();
 
-            {
-                raylib_sys::BeginTextureMode(framebuffer);
-                client.draw();
-                raylib_sys::EndTextureMode();
-            }
+            draw_game(&mut client, &framebuffer);
 
             if (client.recording_gif) {
                 let image = raylib_sys::LoadImageFromTexture(framebuffer.texture);
@@ -423,6 +418,16 @@ unsafe fn capture_frame(launch_args: &launch_args::LaunchArgs, frame: i64, frame
         let path = format!("{}/framebuffer_{:06}.png", launch_args.screenshot_dir, frame);
         save_framebuffer(&path, framebuffer);
     }
+}}
+
+// The game into the framebuffer: the reflection prepass (when there's water on screen), then the main pass.
+unsafe fn draw_game(client: &mut Client, framebuffer: &raylib_sys::RenderTexture2D) { unsafe {
+    client.reflection.prepare();
+    let reflection = client.draw_reflection_prepass();
+
+    raylib_sys::BeginTextureMode(*framebuffer);
+    client.draw(reflection);
+    raylib_sys::EndTextureMode();
 }}
 
 // The raw 160x160 game framebuffer, before the screen shader.
