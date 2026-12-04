@@ -466,6 +466,7 @@ impl Client {
 
         let extra_rows = (margin + 7) / 8;
         self.draw_background(screen_y - extra_rows);
+        self.draw_on_water(screen_y - extra_rows);
         self.actor_controller.draw();
         self.draw_entities();
 
@@ -536,14 +537,6 @@ impl Client {
                 //let hydrated = bush_descr.hydrate();
             }
 
-            if let RowType::LobbyRiver = &row.row_type {
-                if let CrossyRulesetFST::Lobby { raft_pos, .. } = &top.rules_state.fst {
-                    for i in 0..4 {
-                        sprites::draw("log", 0, (*raft_pos as f32 + i as f32) * 8.0, y as f32 * 8.0);
-                    }
-                }
-            }
-
             if let RowType::LobbyRiverBankLower = &row.row_type {
                 for i in 0..20 {
                     sprites::draw("tree_top", 1, i as f32 * 8.0, y as f32 * 8.0);
@@ -603,6 +596,24 @@ impl Client {
         }
     }}
 
+    // Row furniture floating on the water (the lobby raft's logs). After the water reflections, so the
+    // reflection band goes under it like it goes under the logs and players (which are entities).
+    unsafe fn draw_on_water(&self, screen_y: i32) {
+        let top = self.timeline.top_state();
+        let CrossyRulesetFST::Lobby { raft_pos, .. } = &top.rules_state.fst else {
+            return;
+        };
+
+        let rows = self.timeline.map.get_row_view(top.get_round_id(), screen_y);
+        for row_with_y in rows {
+            if let RowType::LobbyRiver = &row_with_y.row.row_type {
+                for i in 0..4 {
+                    sprites::draw("log", 0, (*raft_pos as f32 + i as f32) * 8.0, row_with_y.y as f32 * 8.0);
+                }
+            }
+        }
+    }
+
     // Entities in depth order.
     unsafe fn draw_entities(&self) {
         // @Perf keep some list and insertion sort
@@ -633,6 +644,7 @@ impl Client {
             let blocks = crate::reflection::water_blocks(&self.timeline.map, top.get_round_id(), screen_y);
             self.reflection.draw_water(&blocks, scene, self.visual_effects.t as f32);
         }
+        self.draw_on_water(screen_y);
 
         if let CrossyRulesetFST::Lobby { raft_pos, .. } = &top.rules_state.fst {
             let players_in_ready_zone = top.player_states.iter().filter(|(_, x)| crossy_multi_core::crossy_ruleset::player_in_lobby_ready_zone(x)).count();
