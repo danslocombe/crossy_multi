@@ -375,6 +375,7 @@ dependencies = [
 [[package]]
 name = "raylib-sys"
 version = "5.5.0"
+source = "git+https://github.com/danslocombe/raylib-rs?branch=unstable#ec3f7c72029dda64976d620dbc347a5a130bba52"
 dependencies = [
  "bindgen",
  "cc",

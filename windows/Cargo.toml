@@ -12,7 +12,9 @@ demo = []
 steam = ["dep:steamworks"]
 
 [dependencies]
-raylib-sys = { path = "../../raylib-rs/raylib-sys" }
+# Same source as Crunda. For local raylib dev swap to:
+# raylib-sys = { path = "../../raylib-rs/raylib-sys" }
+raylib-sys = { git = "https://github.com/danslocombe/raylib-rs", branch = "unstable" }
 crossy_multi_core = { path = "../core" }
 serde_json = "1.0.133"
 serde = "1.0.215"
