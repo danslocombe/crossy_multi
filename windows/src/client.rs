@@ -355,7 +355,7 @@ impl Client {
     }
 
     // Must not change state, so a frame can be drawn more than once.
-    pub unsafe fn draw(&self) {
+    pub unsafe fn draw(&self) { unsafe {
         let top = self.timeline.top_state();
 
         raylib_sys::BeginMode2D(self.camera.to_raylib());
@@ -561,7 +561,7 @@ impl Client {
         if let Some(pause) = self.pause.as_ref() {
             pause.draw();
         }
-    }
+    }}
 }
 
 pub struct Camera {
@@ -970,7 +970,7 @@ impl TitleBGMusic {
 static mut LP_DATA: [f32;2] = [0.0, 0.0];
 static mut LP_FREQ: f32 = 100.0;
 
-unsafe extern "C" fn rl_low_pass(buffer_void: *mut ::std::os::raw::c_void, frames: ::std::os::raw::c_uint) {
+unsafe extern "C" fn rl_low_pass(buffer_void: *mut ::std::os::raw::c_void, frames: ::std::os::raw::c_uint) { unsafe {
     let cutoff = LP_FREQ / 44100.0; // 70 Hz lowpass filter
     let k = cutoff / (cutoff + 0.1591549431); // RC filter formula
 
@@ -988,4 +988,4 @@ unsafe extern "C" fn rl_low_pass(buffer_void: *mut ::std::os::raw::c_void, frame
         buffer[index] = LP_DATA[0];
         buffer[index + 1] = LP_DATA[1];
     }
-}
+}}

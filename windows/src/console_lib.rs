@@ -1,13 +1,13 @@
-// Quake style console: text input with editing, history and autocomplete, scrollback, log file.
-// Ported from Crunda's client_lib/src/console_lib.rs. Keep it close to that file so later changes port across easily;
-// differences: edition 2021 (no let chains), std::ops::Range, KeysForTextInput lives here,
-// and the log file is stamped with seconds since startup instead of wall clock time.
+// Ported from Crunda's client_lib/src/console_lib.rs. Keep it close to that file so later changes port across;
+// differences are marked "Road Toads:".
 
+// Road Toads: std::ops::Range rather than the nightly std::range::Range.
 use std::{io::{BufRead, Write}, ops::Range};
 
 use crossy_multi_core::ring_buffer::RingBuffer;
 
 use crate::{c_str_temp, lerp_color_rgba};
+
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum LineType {
@@ -45,10 +45,12 @@ pub struct Console<T> {
 
     flushed_to_t: i32,
     pub output_log_file: Option<String>,
+
+    // Road Toads: log lines are stamped with seconds since startup (no chrono dependency).
     start_instant: std::time::Instant,
 }
 
-// Black reads on the bright game background.
+// Road Toads: black reads on the bright game background.
 pub static mut g_console_big_text_color: raylib_sys::Color = crate::BLACK;
 
 impl<T> Console<T> {
@@ -78,14 +80,14 @@ impl<T> Console<T> {
     pub fn new_with_file(command_set: CommandSet<T>, history_filename: String) -> Self {
         println!("Loading console history from {}", history_filename);
 
-        let mut console = Self::new(command_set);
+        let mut prompt = TextInputWithHistory::default();
 
         if let Ok(file) = std::fs::File::open(&history_filename) {
             let buf_reader = std::io::BufReader::new(file);
             for line in buf_reader.lines() {
                 if let Ok(line) = line {
                     // @Perf copy here, doesnt really matter tho
-                    console.prompt.history.push(line.as_bytes().to_vec().into_boxed_slice());
+                    prompt.history.push(line.as_bytes().to_vec().into_boxed_slice());
                 }
             }
         }
@@ -93,8 +95,24 @@ impl<T> Console<T> {
             println!("Could not open console history file");
         }
 
-        console.history_file = Some(history_filename);
-        console
+        Self {
+            t: 0,
+            lines: RingBuffer::new_with_value(128, ConsoleLine {
+                t: 0,
+                line_type: LineType::Empty,
+                line: Default::default(),
+            }),
+            prompt,
+            completions: Vec::default(),
+            completion_id: None,
+            state: ConsoleMode::Quiet,
+            command_set,
+            history_file: Some(history_filename),
+
+            flushed_to_t: -1,
+            output_log_file: None,
+            start_instant: std::time::Instant::now(),
+        }
     }
 
     pub fn write_with_type(&mut self, line: String, line_type: LineType) {
@@ -151,29 +169,28 @@ impl<T> Console<T> {
 
             let start_len = self.prompt.input.str().len();
             self.prompt.tick(keys);
-            if (keys.enter_pressed) {
+            if (crate::key_pressed(raylib_sys::KeyboardKey::KEY_ENTER)) {
                 let mut command = self.prompt.input.str().to_owned();
 
-                if let Some(completion_id) = self.completion_id {
-                    if let Some((command_start, _)) = command.rsplit_once(' ') {
-                        command = format!("{} {}", command_start, &self.completions[completion_id]);
-                    }
+                if let Some(completion_id) = self.completion_id &&
+                    let Some((command_start, _)) = command.rsplit_once(' ')
+                {
+                    command = format!("{} {}", command_start, &self.completions[completion_id]);
                 }
 
                 if (self.prompt.input.current_state.buffer.len() > 0) {
                     let mut same_as_previous_in_history = false;
-                    if let Some(prev_bytes) = self.prompt.history.last() {
-                        if let Ok(prev) = std::str::from_utf8(prev_bytes) {
-                            same_as_previous_in_history = command.eq_ignore_ascii_case(prev);
-                        }
+                    if let Some(prev_bytes) = self.prompt.history.last() &&
+                        let Ok(prev) = std::str::from_utf8(prev_bytes) {
+                        same_as_previous_in_history = command.eq_ignore_ascii_case(prev);
                     }
 
                     if (!same_as_previous_in_history) {
                         self.prompt.history.push(command.as_bytes().to_vec().into_boxed_slice());
                         if let Some(history_file) = self.history_file.as_ref() {
                             if let Ok(mut f) = std::fs::OpenOptions::new().append(true).create(true).open(history_file) {
-                                _ = f.write(command.as_bytes());
-                                _ = f.write("\n".as_bytes());
+                                f.write(&self.prompt.input.current_state.buffer[0..]).unwrap();
+                                f.write("\n".as_bytes()).unwrap();
                             }
                         }
                     }
@@ -188,9 +205,6 @@ impl<T> Console<T> {
                     }
                     self.prompt.input.clear();
                 }
-
-                self.completions.clear();
-                self.completion_id = None;
             }
 
             if (keys.tab_pressed) {
@@ -207,8 +221,9 @@ impl<T> Console<T> {
                 }
             }
 
-            if (keys.char_pressed_count > 0 || keys.backspace_pressed || (keys.control_down && keys.v_pressed)) {
+            if (keys.char_pressed_count > 0 || (keys.control_down && keys.v_pressed)) {
                 self.completions = self.command_set.get_completions(self.prompt.input.str());
+
             }
 
             if (self.prompt.input.str().len() != start_len) {
@@ -232,9 +247,11 @@ impl<T> Console<T> {
                 }
             }
         }
+        else {
+            // @TODO figure a way to inject this.
+        }
     }
 
-    // Appends lines written since the last flush to output_log_file.
     pub fn flush(&mut self) {
         let Some(log_filename) = self.output_log_file.as_ref() else {
             return;
@@ -261,11 +278,11 @@ impl<T> Console<T> {
 
         self.flushed_to_t = self.t;
 
+        // @Perf store handle to file, dont reopen
         if (to_write.len() == 0) {
             return;
         }
 
-        // @Perf store handle to file, dont reopen
         let mut open_options = std::fs::OpenOptions::new();
         open_options.append(true);
         open_options.create(true);
@@ -274,6 +291,12 @@ impl<T> Console<T> {
             self.write_with_type("Could not open log file to write".to_owned(), LineType::Error);
             return;
         };
+
+        if (self.t == 1) {
+            let Ok(_) = file.write("\n".as_bytes()) else {
+                return;
+            };
+        }
 
         let seconds = self.start_instant.elapsed().as_secs_f32();
 
@@ -446,95 +469,13 @@ impl<T> Console<T> {
                     raylib_sys::DrawText(str, xx, yy, 28, g_console_big_text_color);
                 }
             }
-
-            break;
-        }
-    }
-}
-
-pub const CHAR_PRESS_MAX : usize = 8;
-
-// One frame of keyboard state for text input.
-#[derive(Default, Debug, Clone, Copy)]
-pub struct KeysForTextInput {
-    pub char_pressed_count: usize,
-    pub chars_pressed: [u8; CHAR_PRESS_MAX],
-
-    pub backspace_pressed: bool,
-    pub backspace_down_t: i32,
-    pub shift_down: bool,
-    pub control_down: bool,
-
-    pub left_pressed: bool,
-    pub right_pressed: bool,
-
-    pub tab_pressed: bool,
-    pub enter_pressed: bool,
-
-    pub home_pressed: bool,
-    pub end_pressed: bool,
-
-    pub space_pressed: bool,
-
-    pub z_pressed: bool,
-    pub v_pressed: bool,
-}
-
-static mut g_backspace_down_t: i32 = 0;
-
-pub fn collect_keys_for_text_input() -> KeysForTextInput {
-    let mut keys = KeysForTextInput::default();
-
-    while keys.char_pressed_count < CHAR_PRESS_MAX {
-        let c = unsafe {
-            raylib_sys::GetCharPressed()
-        };
-
-        if (c <= 0) {
-            break;
-        }
-
-        // Check if ascii char
-        if (c >= 32 && c <= 125) {
-            // @Hack, @TODO better way to filter these on console open.
-            if (c == b'`' as i32) {
-                continue;
+            else {
+                // Nothing
             }
 
-            keys.chars_pressed[keys.char_pressed_count] = c as u8;
-            keys.char_pressed_count += 1;
+            break;
         }
     }
-
-    keys.shift_down = crate::key_down(raylib_sys::KeyboardKey::KEY_LEFT_SHIFT) || crate::key_down(raylib_sys::KeyboardKey::KEY_RIGHT_SHIFT);
-    keys.control_down = crate::key_down(raylib_sys::KeyboardKey::KEY_LEFT_CONTROL) || crate::key_down(raylib_sys::KeyboardKey::KEY_RIGHT_CONTROL);
-
-    unsafe {
-        if (crate::key_down(raylib_sys::KeyboardKey::KEY_BACKSPACE)) {
-            g_backspace_down_t += 1;
-        }
-        else {
-            g_backspace_down_t = 0;
-        }
-        keys.backspace_down_t = g_backspace_down_t;
-    }
-
-    keys.backspace_pressed = crate::key_pressed(raylib_sys::KeyboardKey::KEY_BACKSPACE);
-
-    keys.home_pressed = crate::key_pressed(raylib_sys::KeyboardKey::KEY_HOME);
-    keys.end_pressed = crate::key_pressed(raylib_sys::KeyboardKey::KEY_END);
-
-    keys.left_pressed = crate::key_pressed(raylib_sys::KeyboardKey::KEY_LEFT);
-    keys.right_pressed = crate::key_pressed(raylib_sys::KeyboardKey::KEY_RIGHT);
-
-    keys.tab_pressed = crate::key_pressed(raylib_sys::KeyboardKey::KEY_TAB);
-    keys.enter_pressed = crate::key_pressed(raylib_sys::KeyboardKey::KEY_ENTER) || crate::key_pressed(raylib_sys::KeyboardKey::KEY_KP_ENTER);
-    keys.space_pressed = crate::key_pressed(raylib_sys::KeyboardKey::KEY_SPACE);
-
-    keys.z_pressed = crate::key_pressed(raylib_sys::KeyboardKey::KEY_Z);
-    keys.v_pressed = crate::key_pressed(raylib_sys::KeyboardKey::KEY_V);
-
-    keys
 }
 
 #[derive(Default)]
@@ -683,36 +624,41 @@ impl TextInput {
 
         let block_move = key.control_down;
         if (key.left_pressed) {
-            loop {
+            while {
                 // Always move at least one step
                 self.current_state.input_cursor = self.current_state.input_cursor.saturating_sub(1);
 
                 if (!block_move) {
-                    break;
+                    false
                 }
-
-                match self.current_state.peek() {
-                    Some(c) if !Self::block_move_stop(c) => {},
-                    // Hit a stop or no more chars
-                    _ => break,
+                else if let Some(c) = self.current_state.peek() {
+                    let keep_going = !Self::block_move_stop(c);
+                    keep_going
                 }
-            }
+                else {
+                    // No more chars
+                    false
+                }
+            } {}
         }
 
         if (key.right_pressed) {
-            loop {
+            while {
                 // Always move at least one step
                 self.current_state.input_cursor = (self.current_state.input_cursor + 1).min(self.current_state.buffer.len());
 
-                if (!block_move || self.current_state.input_cursor >= self.current_state.buffer.len()) {
-                    break;
+                if (!block_move) {
+                    false
                 }
-
-                match self.current_state.peek() {
-                    Some(c) if !Self::block_move_stop(c) => {},
-                    _ => break,
+                else if self.current_state.input_cursor < self.current_state.buffer.len() && let Some(c) = self.current_state.peek() {
+                    let keep_going = !Self::block_move_stop(c);
+                    keep_going
                 }
-            }
+                else {
+                    // No more chars
+                    false
+                }
+            } {}
         }
 
         if (key.home_pressed) {
@@ -811,28 +757,55 @@ pub struct TextInputWithHistory {
     history_cursor: Option<i32>,
 }
 
+#[cfg(test)]
+mod ui_text_tests {
+    use super::*;
+
+    #[test]
+    fn cursor_prefix_tracks_the_insertion_point_and_reset() {
+        let mut input = TextInput::from_slice(b"scenery");
+        assert_eq!(input.cursor_prefix(), "scenery");
+        input.current_state.input_cursor = 3;
+        assert_eq!(input.cursor_prefix(), "sce");
+        input.current_state.input_cursor = 0;
+        assert_eq!(input.cursor_prefix(), "");
+        input.reset("star");
+        assert_eq!(input.cursor_prefix(), "star");
+        input.clear();
+        assert_eq!(input.cursor_prefix(), "");
+    }
+}
+
 impl TextInputWithHistory {
     pub fn tick(&mut self, key: &KeysForTextInput) {
         self.input.tick(key);
 
         let up_pressed = crate::key_pressed(raylib_sys::KeyboardKey::KEY_UP)
-            || (key.control_down && crate::key_pressed(raylib_sys::KeyboardKey::KEY_P));
+            || (
+                crate::key_down(raylib_sys::KeyboardKey::KEY_LEFT_CONTROL)
+                &&
+                crate::key_pressed(raylib_sys::KeyboardKey::KEY_P)
+            );
 
         let down_pressed = crate::key_pressed(raylib_sys::KeyboardKey::KEY_DOWN)
-            || (key.control_down && crate::key_pressed(raylib_sys::KeyboardKey::KEY_N));
+            || (
+                crate::key_down(raylib_sys::KeyboardKey::KEY_LEFT_CONTROL)
+                &&
+                crate::key_pressed(raylib_sys::KeyboardKey::KEY_N)
+            );
 
         let mut navigated = false;
 
         if (up_pressed) {
-            match self.history_cursor {
-                None => {
-                    if self.history.len() > 0 {
-                        self.history_cursor = Some(self.history.len() as i32 - 1);
-                    }
-                },
-                Some(hc) => {
-                    self.history_cursor = Some((hc - 1).max(0));
-                },
+            if self.history_cursor.is_none() {
+                if self.history.len() > 0 {
+                    self.history_cursor = Some(self.history.len() as i32 - 1);
+                }
+            }
+            else {
+                let mut hc = self.history_cursor.unwrap();
+                hc = (hc - 1).max(0 as i32);
+                self.history_cursor = Some(hc);
             }
 
             navigated = true;
@@ -861,6 +834,7 @@ impl TextInputWithHistory {
     }
 }
 
+#[derive(Default)]
 pub struct CommandSet<T> {
     pub commands: Vec<Command<T>>,
     pub autocomplete_handlers: Vec<AutocompleteHandler>,
@@ -910,6 +884,13 @@ pub struct Command<T> {
 }
 
 impl<T> Command<T> {
+    pub fn new_drop_do(name: &str, lambda: Box<dyn Fn(&[&str], &mut T)>) -> Self {
+        const prefix: &'static str = "do_";
+        assert!(name.len() > prefix.len());
+        assert!(name.starts_with(prefix));
+
+        Self::new(&name[prefix.len()..], lambda)
+    }
     pub fn new(name: &str, lambda: Box<dyn Fn(&[&str], &mut T)>) -> Self {
         Self {
             name: name.to_owned(),
@@ -918,7 +899,6 @@ impl<T> Command<T> {
     }
 }
 
-// Completes the last argument of a command. Given the arguments typed so far, returns candidates.
 pub struct AutocompleteHandler {
     pub name: String,
     pub lambda: fn(&[&str]) -> Vec<String>,
@@ -944,4 +924,87 @@ fn draw_text_highlight_range(s: &str, mut x: i32, y: i32, range: Range<usize>, f
         x += highlighted_size;
         raylib_sys::DrawText(after_c, x, y, font_size, base_col);
     }
+}
+
+// Road Toads: from Crunda's primitives (KeysForTextInput) and client_lib (collect_keys_for_text_input).
+pub const CHAR_PRESS_MAX : usize = 8;
+
+#[derive(Clone, Default)]
+pub struct KeysForTextInput {
+    pub char_pressed_count: usize,
+    pub chars_pressed: [u8; CHAR_PRESS_MAX],
+
+    pub backspace_pressed: bool,
+    pub backspace_down_t: i32,
+    pub shift_down: bool,
+    pub control_down: bool,
+
+    pub left_pressed: bool,
+    pub right_pressed: bool,
+
+    pub tab_pressed: bool,
+    pub enter_pressed: bool,
+
+    pub home_pressed: bool,
+    pub end_pressed: bool,
+
+    pub space_pressed: bool,
+
+    pub z_pressed: bool,
+    pub v_pressed: bool,
+}
+
+pub fn collect_keys_for_text_input() -> KeysForTextInput {
+    let mut keys = KeysForTextInput::default();
+
+    while keys.char_pressed_count < CHAR_PRESS_MAX {
+        let c = unsafe {
+            raylib_sys::GetCharPressed()
+        };
+
+        if (c <= 0) {
+            break;
+        }
+
+        // Check if ascii char
+        if (c >= 32 && c <= 125) {
+            // @Hack, @TODO better way to filter these on console open.
+            if (c == b'`' as i32) {
+                continue;
+            }
+
+            keys.chars_pressed[keys.char_pressed_count] = c as u8;
+            keys.char_pressed_count += 1;
+        }
+    }
+
+    keys.shift_down = crate::key_down(raylib_sys::KeyboardKey::KEY_LEFT_SHIFT) || crate::key_down(raylib_sys::KeyboardKey::KEY_RIGHT_SHIFT);
+    keys.control_down = crate::key_down(raylib_sys::KeyboardKey::KEY_LEFT_CONTROL);
+
+    static mut static_state_backspace_down_t: i32 = 0;
+
+    if (crate::key_down(raylib_sys::KeyboardKey::KEY_BACKSPACE)) {
+        unsafe { static_state_backspace_down_t += 1 };
+    }
+    else {
+        unsafe { static_state_backspace_down_t = 0 };
+    }
+    keys.backspace_down_t = unsafe { static_state_backspace_down_t };
+
+    keys.backspace_pressed = crate::key_pressed(raylib_sys::KeyboardKey::KEY_BACKSPACE);
+
+    keys.home_pressed = crate::key_pressed(raylib_sys::KeyboardKey::KEY_HOME);
+    keys.end_pressed = crate::key_pressed(raylib_sys::KeyboardKey::KEY_END);
+
+    keys.left_pressed = crate::key_pressed(raylib_sys::KeyboardKey::KEY_LEFT);
+    keys.right_pressed = crate::key_pressed(raylib_sys::KeyboardKey::KEY_RIGHT);
+
+    keys.tab_pressed = crate::key_pressed(raylib_sys::KeyboardKey::KEY_TAB);
+    keys.enter_pressed = crate::key_pressed(raylib_sys::KeyboardKey::KEY_ENTER) || crate::key_pressed(raylib_sys::KeyboardKey::KEY_KP_ENTER);
+    keys.space_pressed = crate::key_pressed(raylib_sys::KeyboardKey::KEY_SPACE);
+
+    keys.z_pressed = crate::key_pressed(raylib_sys::KeyboardKey::KEY_Z);
+    keys.v_pressed = crate::key_pressed(raylib_sys::KeyboardKey::KEY_V);
+
+    keys
 }

@@ -318,7 +318,7 @@ fn main() {
 }
 
 // Saves the screen (after the screen shader) and optionally the raw 160x160 framebuffer.
-unsafe fn capture_frame(launch_args: &launch_args::LaunchArgs, frame: i64, framebuffer: &raylib_sys::RenderTexture2D) {
+unsafe fn capture_frame(launch_args: &launch_args::LaunchArgs, frame: i64, framebuffer: &raylib_sys::RenderTexture2D) { unsafe {
     let path = format!("{}/frame_{:06}.png", launch_args.screenshot_dir, frame);
     let screen_image = raylib_sys::LoadImageFromScreen();
     raylib_sys::ExportImage(screen_image, c_str_temp(&path));
@@ -334,7 +334,7 @@ unsafe fn capture_frame(launch_args: &launch_args::LaunchArgs, frame: i64, frame
         raylib_sys::UnloadImage(image);
         info!("Saved {}", path);
     }
-}
+}}
 
 // The game ticks once per frame, so it must run at 60fps.
 // On a 60hz monitor pace with vsync (no tearing), otherwise turn vsync off and cap in software.
@@ -426,7 +426,7 @@ pub struct FrameBufferToScreenInfo {
 }
 
 impl FrameBufferToScreenInfo {
-    pub unsafe fn compute(framebuffer: &raylib_sys::Texture) -> Self {
+    pub unsafe fn compute(framebuffer: &raylib_sys::Texture) -> Self { unsafe {
         let rl_screen_width_f = raylib_sys::GetScreenWidth() as f32;
         let rl_screen_height_f = raylib_sys::GetScreenHeight() as f32;
         let screen_scale = (rl_screen_width_f / screen_width_f).min(rl_screen_height_f / screen_height_f);
@@ -457,7 +457,7 @@ impl FrameBufferToScreenInfo {
             source: source,
             destination: destination,
         };
-    }
+    }}
 }
 
 struct ScreenShader {

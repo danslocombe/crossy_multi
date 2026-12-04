@@ -106,7 +106,7 @@ fn load_frames(filename: &str, p_frame_count: Option<usize>) {
     }
 }
 
-unsafe fn load_frames_unsafe(filepath: &str, p_frame_count: Option<usize>) -> Vec<raylib_sys::Texture2D> {
+unsafe fn load_frames_unsafe(filepath: &str, p_frame_count: Option<usize>) -> Vec<raylib_sys::Texture2D> { unsafe {
     let image = raylib_sys::LoadImage(crate::c_str_temp(filepath));
 
     let mut frame_count: usize = 0;
@@ -138,7 +138,7 @@ unsafe fn load_frames_unsafe(filepath: &str, p_frame_count: Option<usize>) -> Ve
 
     raylib_sys::UnloadImage(image);
     frames
-}
+}}
 
 pub fn get_sprite(name: &str) -> &[raylib_sys::Texture2D] {
     unsafe { 
