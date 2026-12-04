@@ -63,7 +63,7 @@ Everything in `core` simulation must be deterministic: the same seed and inputs 
 
 ## Rendering Principles
 
-**Drawing shouldn't change state.** A `draw` should take `&self` and change nothing: no timers, animation steps, particle spawns or camera writes, so a frame can be drawn more than once (e.g. a reflection prepass) and nothing animates while paused. Visual-only animation belongs in a tick. Several entity `draw`s in `windows/src/entities.rs` still mutate state; they are being moved out — don't add new ones.
+**Drawing doesn't change state.** `Client::draw` and every `IsEntity::draw` take `&self` and change nothing: no timers, animation steps, particle spawns or camera writes, so a frame can be drawn more than once (e.g. a reflection prepass). Visual-only animation goes in `IsEntity::tick_visuals`, which `Client::tick` runs once per tick after the simulation and pruning (also on the title screen), and never while paused. Values derived purely from existing state (e.g. a car's animation frame from its position) can be computed in `draw`.
 
 ## Key Principles
 

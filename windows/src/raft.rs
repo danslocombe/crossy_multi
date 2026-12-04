@@ -112,11 +112,7 @@ impl IsEntity for RaftSail {
         self.pos.y as i32 + 40
     }
 
-    fn draw(&mut self, paused: bool) {
-        if (!paused) {
-            self.t += 1;
-        }
-
+    fn draw(&self) {
         const brown_frame: raylib_sys::Color = crate::hex_color("8f563b".as_bytes());
 
         unsafe {

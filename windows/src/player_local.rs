@@ -643,7 +643,7 @@ impl IsEntity for PlayerLocal {
         self.pos.y as i32 * 8
     }
 
-    fn draw(&mut self, paused: bool) {
+    fn draw(&self) {
         if (self.alive_state == AliveState::NotInGame) {
             return;
         }

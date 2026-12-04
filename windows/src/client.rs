@@ -157,6 +157,7 @@ impl Client {
                 self.camera.y = -200.0;
                 self.camera.y_mod = -200.0;
                 self.camera.target_y = -200.0;
+                self.entities.tick_visuals();
                 return;
             }
         }
@@ -348,9 +349,13 @@ impl Client {
         else {
             self.actor_controller.reset();
         }
+
+        // After pruning, so this matches the old order where animation stepped inside draw.
+        self.entities.tick_visuals();
     }
 
-    pub unsafe fn draw(&mut self) {
+    // Must not change state, so a frame can be drawn more than once.
+    pub unsafe fn draw(&self) {
         let top = self.timeline.top_state();
 
         raylib_sys::BeginMode2D(self.camera.to_raylib());
@@ -523,7 +528,7 @@ impl Client {
             all_entities.sort_by_key(|(_, depth)| *depth);
 
             for (e, _) in all_entities {
-                self.entities.draw_entity(e, self.pause.is_some());
+                self.entities.draw_entity(e);
             }
         }
 
@@ -540,7 +545,7 @@ impl Client {
             sprites::draw_p("keys_gamepad", 0, pos);
         }
 
-        if let Some(title) = self.title_screen.as_mut() {
+        if let Some(title) = self.title_screen.as_ref() {
             title.draw();
         }
 
@@ -553,7 +558,7 @@ impl Client {
             }
         }
 
-        if let Some(pause) = self.pause.as_mut() {
+        if let Some(pause) = self.pause.as_ref() {
             pause.draw();
         }
     }

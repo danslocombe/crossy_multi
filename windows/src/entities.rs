@@ -238,7 +238,13 @@ pub trait IsEntity {
     fn get(&self) -> Entity;
     fn set_pos(&mut self, p: Pos);
     fn get_depth(&self) -> i32;
-    fn draw(&mut self, paused: bool);
+
+    // Visual-only animation, once per tick (not while paused).
+    fn tick_visuals(&mut self) {
+    }
+
+    // Must not change state, so a frame can be drawn more than once.
+    fn draw(&self);
 
     fn alive(&self, _camera_y_max: f32) -> bool {
         true
@@ -290,14 +296,15 @@ impl<T: IsEntity> EntityContainer<T> {
         self.inner.iter().find(|x| x.get().id == id)
     }
 
-    pub fn draw_curried(&mut self, args: (Entity, bool)) {
-        let (e, paused) = args;
-        self.draw(e, paused);
+    pub fn draw(&self, e: Entity) {
+        if let Some(entity) = self.get(e.id) {
+            entity.draw();
+        }
     }
 
-    pub fn draw(&mut self, e: Entity, paused: bool) {
-        if let Some(entity) = self.get_mut(e.id) {
-            entity.draw(paused);
+    pub fn tick_visuals(&mut self) {
+        for x in self.inner.iter_mut() {
+            x.tick_visuals();
         }
     }
 
@@ -437,8 +444,23 @@ impl EntityManager {
         }
     }
 
-    pub fn draw_entity(&mut self, e: Entity, paused: bool) {
-        map_over_entity!(self, (e, paused), e.entity_type, draw_curried)
+    pub fn draw_entity(&self, e: Entity) {
+        map_over_entity!(self, e, e.entity_type, draw)
+    }
+
+    pub fn tick_visuals(&mut self) {
+        self.props.tick_visuals();
+        self.spectators.tick_visuals();
+        self.cars.tick_visuals();
+        self.lillipads.tick_visuals();
+        self.players.tick_visuals();
+        self.bubbles.tick_visuals();
+        self.corpses.tick_visuals();
+        self.dust.tick_visuals();
+        self.crowns.tick_visuals();
+        self.snowflakes.tick_visuals();
+        self.outfit_switchers.tick_visuals();
+        self.raft_sails.tick_visuals();
     }
 
     pub fn clear_round_entities(&mut self) {
@@ -540,7 +562,6 @@ impl Spectator {
 pub struct Car {
     pub id : i32,
     pub pos: V2,
-    pub image_index: i32,
     pub flipped: bool,
 }
 
@@ -549,7 +570,6 @@ impl Car {
         Self {
             id,
             pos,
-            image_index: 0,
             flipped: false,
         }
     }
@@ -747,7 +767,7 @@ impl IsEntity for Prop {
         0
     }
 
-    fn draw(&mut self, paused: bool) {
+    fn draw(&self) {
         crate::sprites::draw_with_flip(
             &self.sprite,
             self.image_index as usize,
@@ -780,10 +800,8 @@ impl IsEntity for Spectator {
         return (self.dynamic_depth as f32 * self.pos.y as f32) as i32;
     }
 
-    fn draw(&mut self, paused: bool) {
-        if (!paused) {
-            self.t += 1;
-        }
+    fn tick_visuals(&mut self) {
+        self.t += 1;
         let rand = FroggyRand::from_hash((self.t, self.pos.x as i32, self.pos.y as i32));
         //if (self.jump_t <= 0 && rand.gen_unit("jump") < 0.016) {
         if (self.jump_t <= 0 && rand.gen_unit("jump") < 0.010) {
@@ -800,7 +818,9 @@ impl IsEntity for Spectator {
             self.pos = self.pos_0;
             self.image_index = 0;
         }
+    }
 
+    fn draw(&self) {
         crate::sprites::draw("shadow", 0, self.pos_0.x, self.pos_0.y);
         crate::sprites::draw_with_flip(self.sprite, self.image_index as usize, self.pos.x, self.pos.y - 2.0, self.flipped);
     }
@@ -833,14 +853,10 @@ impl IsEntity for Car {
         return self.pos.y as i32 + spr_car_height / 2
     }
 
-    fn draw(&mut self, paused: bool) {
-        let mut xx = self.pos.x - spr_car_width as f32 * 0.5;
-        if self.flipped {
-            xx = self.pos.x - spr_car_width as f32 * 0.5;
-            //xx -= 24.0;
-        }
-        self.image_index = (((100.0 + self.pos.x) / 8.0).floor().abs()) as i32 % car_sprite_count;
-        sprites::draw_with_flip("car_flipped", self.image_index as usize, xx, self.pos.y - spr_car_height as f32 * 0.5, self.flipped);
+    fn draw(&self) {
+        let xx = self.pos.x - spr_car_width as f32 * 0.5;
+        let image_index = (((100.0 + self.pos.x) / 8.0).floor().abs()) as i32 % car_sprite_count;
+        sprites::draw_with_flip("car_flipped", image_index as usize, xx, self.pos.y - spr_car_height as f32 * 0.5, self.flipped);
 
         /*
         unsafe {
@@ -878,7 +894,7 @@ impl IsEntity for Lillipad {
         self.pos.y as i32 - 1000
     }
 
-    fn draw(&mut self, paused: bool) {
+    fn draw(&self) {
         sprites::draw("log", 0, self.pos.x, self.pos.y);
     }
 }
@@ -906,7 +922,7 @@ impl IsEntity for Corpse {
         self.pos.y as i32 - 10
     }
 
-    fn draw(&mut self, paused: bool) {
+    fn draw(&self) {
         sprites::draw(self.skin.dead_sprite, self.image_index as usize, self.pos.x, self.pos.y);
     }
 }
@@ -934,9 +950,12 @@ impl IsEntity for Bubble {
         self.pos.y as i32
     }
 
-    fn draw(&mut self, paused: bool) {
+    fn tick_visuals(&mut self) {
         self.scale -= 0.025;
         self.pos.y -= 0.2;
+    }
+
+    fn draw(&self) {
         if (self.scale > 0.0) {
             //println!("Drawing bubble, pos : {}", self.pos);
             let size = 8.0 * self.scale;
@@ -974,11 +993,11 @@ impl IsEntity for Dust {
         self.pos.y as i32 - 20
     }
 
-    fn draw(&mut self, paused: bool) {
-        if (!paused) {
-            self.scale -= 0.025;
-        }
+    fn tick_visuals(&mut self) {
+        self.scale -= 0.025;
+    }
 
+    fn draw(&self) {
         if (self.scale > 0.0) {
             let size = 8.0 * self.scale;
             let x = self.pos.x - 0.5 * size;
@@ -1015,10 +1034,11 @@ impl IsEntity for Crown {
         self.pos.y as i32 + 20
     }
 
-    fn draw(&mut self, paused: bool) {
-        if (!paused) {
-            self.t += 1;
-        }
+    fn tick_visuals(&mut self) {
+        self.t += 1;
+    }
+
+    fn draw(&self) {
         if self.t >= self.t_visible {
             sprites::draw("crown", self.image_index as usize, self.pos.x, self.pos.y);
         }
@@ -1052,12 +1072,13 @@ impl IsEntity for Snowflake {
         self.pos.y as i32 + 20
     }
 
-    fn draw(&mut self, paused: bool) {
-        if (!paused) {
-            self.t += 1;
-            self.pos.y += 0.1;
-            self.pos.x += ((self.t as f32) * 0.01).sin() * 0.08;
-        }
+    fn tick_visuals(&mut self) {
+        self.t += 1;
+        self.pos.y += 0.1;
+        self.pos.x += ((self.t as f32) * 0.01).sin() * 0.08;
+    }
+
+    fn draw(&self) {
         unsafe {
             let scale = (0.01 * self.t as f32).min(0.5);
             raylib_sys::DrawCircleLinesV(crate::to_vector2(self.pos), scale, crate::WHITE);
@@ -1092,10 +1113,11 @@ impl IsEntity for OutfitSwitcher {
         self.pos.y as i32 * 8 - 10
     }
 
-    fn draw(&mut self, paused: bool) {
-        if (!paused) {
-            self.t += 1;
-        }
+    fn tick_visuals(&mut self) {
+        self.t += 1;
+    }
+
+    fn draw(&self) {
         {
             //let scale = 1.0 + 0.2 * (self.t as f32 / 100.0).sin();
             //let rand = FroggyRand::new(self.t as u64);

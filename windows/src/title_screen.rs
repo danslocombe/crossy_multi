@@ -79,7 +79,7 @@ impl TitleScreen {
         self.t < 60 + self.goto_next_t.unwrap_or(self.t)
     }
 
-    pub fn draw(&mut self) {
+    pub fn draw(&self) {
         let fade_out_t = ((self.t as f32 - self.goto_next_t.map(|x| x as f32 + 20.0).unwrap_or(self.t as f32)) / 40.0).clamp(0.0, 1.0);
 
         unsafe {
