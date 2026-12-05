@@ -7,7 +7,7 @@ use raylib_sys::Color;
 
 use crate::config_types::ConfigColor;
 
-// Outlines drawn round sprites (draw_outline): a halo so players and cars read against the ground, and
+// Outlines drawn round sprites (draw_outline_with_flip): a halo so players and cars read against the ground, and
 // players behind the raft's sail showing through it.
 #[derive(Debug, Default, FieldsInspect)]
 pub struct OutlineConfig {
@@ -348,18 +348,6 @@ pub fn draw_scaled_tinted(name: &str, image_index: usize, x: f32, y: f32, scale:
             tint);
     }
 }
-// The outline of a sprite drawn with draw at (x, y), in col.
-pub fn draw_outline(name: &str, image_index: usize, x: f32, y: f32, col: Color) {
-    let outline = &get_outline(name)[image_index];
-    unsafe {
-        raylib_sys::DrawTexture(
-            *outline,
-            x as i32 - 1,
-            y as i32 - 1,
-            col);
-    }
-}
-
 // The outline of a sprite drawn with draw_with_flip at (x, y), in col.
 pub fn draw_outline_with_flip(name: &str, image_index: usize, x: f32, y: f32, x_flip: bool, col: Color) {
     let outline = get_outline(name)[image_index];

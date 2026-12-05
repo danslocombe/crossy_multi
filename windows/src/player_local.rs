@@ -389,16 +389,6 @@ impl PlayerLocal {
         sprites::draw_outline_with_flip(&self.skin.sprite, self.image_index as usize, self.pos.x * 8.0, self.pos.y * 8.0 - 2.0, self.x_flip, col);
     }
 
-    // The middle of the player's tile, where their light centres (lighting.rs).
-    pub fn light_center(&self) -> V2 {
-        V2::new(self.pos.x * 8.0 + 4.0, self.pos.y * 8.0 + 4.0)
-    }
-
-    // A glow round the player in their skin's colour, into the light target (lighting.rs).
-    pub fn draw_glow(&self, opacity: f32) {
-        self.draw_outline(sprites::with_opacity(self.skin.color, opacity));
-    }
-
     // Where draw draws the sprite: top left and size, in pixels.
     pub fn sprite_rect(&self) -> (V2, V2) {
         let sprite = sprites::get_sprite(self.skin.sprite)[self.image_index as usize];

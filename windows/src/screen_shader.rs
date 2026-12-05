@@ -1,6 +1,6 @@
 // Draws the 160x160 framebuffer to the window through the CRT screen shader (resources/shaders/composite.fs).
 // Ported from Crunda's client/src/framebuffer_shader.rs (CompositeShader and FramebufferShaderConfig), without
-// the fluid, noise dump and transition passes Road Toads doesn't have. The bloom light comes from lighting.rs.
+// the fluid, noise dump and transition passes Road Toads doesn't have. The bloom light comes from bloom.rs.
 
 use std::mem::MaybeUninit;
 

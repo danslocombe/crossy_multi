@@ -1,5 +1,5 @@
 // Ported unchanged from Crunda's client/resources/shaders/bloom_lightblur.fs; keep it that way so changes port across.
-// Road Toads runs it as two passes between separate targets (src/lighting.rs).
+// Road Toads runs it as two passes between separate targets (src/bloom.rs).
 
 #version 330
 

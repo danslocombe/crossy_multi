@@ -3,7 +3,7 @@
 //
 // Road Toads:
 // - No fluid (fluidTexture) input: Road Toads has no fluid sim. Bloom (lightTexture) is the blurred light target
-//   from src/lighting.rs.
+//   from src/bloom.rs.
 // - The RGB aperture grille is sized in screen pixels (crtMaskPixelSize). Crunda sizes it per source pixel,
 //   which works for its 640x480 framebuffer but would tint whole 160px game pixels red, green or blue here.
 //   Scanlines stay per source row (one per game row).

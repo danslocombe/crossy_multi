@@ -71,7 +71,7 @@ pub fn init_config_watcher() {
         register_config!(registrations, BigTextConfig, crate::bigtext::g_big_text_config);
         register_config!(registrations, RopeConfig, crate::rope::g_rope_config);
         register_config!(registrations, OutlineConfig, crate::sprites::g_outline_config);
-        register_config!(registrations, LightingConfig, crate::lighting::g_lighting_config);
+        register_config!(registrations, BloomConfig, crate::bloom::g_bloom_config);
 
         let config_directory = config_directory();
         let mut manager = ConfigManager::init(registrations);

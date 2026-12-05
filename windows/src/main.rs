@@ -60,7 +60,7 @@ mod file_watcher;
 mod functional_test;
 mod screen_shader;
 mod reflection;
-mod lighting;
+mod bloom;
 
 #[cfg(feature = "steam")]
 mod steam;
@@ -361,7 +361,7 @@ fn main() {
                 raylib_sys::BeginDrawing();
                 raylib_sys::ClearBackground(BLACK);
 
-                let (bloom_texture, bloom_blend) = client.lighting.bloom();
+                let (bloom_texture, bloom_blend) = client.bloom.light();
                 client.screen_shader.draw_framebuffer(client.visual_effects.t, client.visual_effects.noise, framebuffer.texture, bloom_texture, bloom_blend, &mapping_info);
 
                 //if (!client.trailer_mode) {
@@ -426,8 +426,8 @@ unsafe fn capture_frame(launch_args: &launch_args::LaunchArgs, frame: i64, frame
 unsafe fn draw_game(client: &mut Client, framebuffer: &raylib_sys::RenderTexture2D) { unsafe {
     client.reflection.prepare();
     let reflection = client.draw_reflection_prepass();
-    client.lighting.prepare();
-    client.draw_lighting_prepass();
+    client.bloom.prepare();
+    client.draw_bloom_prepass();
 
     raylib_sys::BeginTextureMode(*framebuffer);
     client.draw(reflection);

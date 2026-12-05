@@ -30,7 +30,7 @@ pub struct Client {
 
     pub screen_shader: crate::screen_shader::ScreenShader,
     pub reflection: crate::reflection::Reflection,
-    pub lighting: crate::lighting::Lighting,
+    pub bloom: crate::bloom::Bloom,
 
     pub big_text_controller: crate::bigtext::BigTextController,
     pub player_input_controller: PlayerInputController,
@@ -158,7 +158,7 @@ impl Client {
             visual_effects: VisualEffects::default(),
             screen_shader: crate::screen_shader::ScreenShader::load(),
             reflection: crate::reflection::Reflection::load(),
-            lighting: crate::lighting::Lighting::load(),
+            bloom: crate::bloom::Bloom::load(),
             big_text_controller: Default::default(),
             player_input_controller: PlayerInputController::default(),
             prev_rules: Default::default(),
@@ -244,7 +244,6 @@ impl Client {
                 self.camera.y_mod = camera_cfg.title_y;
                 self.camera.target_y = camera_cfg.title_y;
                 self.entities.tick_visuals();
-                self.lighting.tick(false);
                 return;
             }
         }
@@ -440,52 +439,19 @@ impl Client {
 
         // After pruning, so this matches the old order where animation stepped inside draw.
         self.entities.tick_visuals();
-
-        let mut players_on_screen = false;
-        for player in self.entities.players.inner.iter() {
-            if player.is_drawn() {
-                players_on_screen = true;
-            }
-        }
-        self.lighting.tick(players_on_screen);
     }
 
-    // The lighting targets (lighting.rs), before the main pass: the shade (darkness with a light round each
-    // player) and the bloom light (glows, blurred).
-    pub unsafe fn draw_lighting_prepass(&self) { unsafe {
-        let cfg = crate::lighting::lighting_config();
+    // Things that glow into the bloom light target (bloom.rs), blurred, before the main pass.
+    pub unsafe fn draw_bloom_prepass(&self) { unsafe {
+        let cfg = crate::bloom::bloom_config();
 
-        raylib_sys::BeginTextureMode(self.lighting.shade_target());
-        raylib_sys::ClearBackground(self.lighting.shade_clear_color());
-        if self.lighting.darkness > 0.0 {
-            raylib_sys::BeginMode2D(self.camera.to_raylib());
-            raylib_sys::BeginBlendMode(raylib_sys::BlendMode::BLEND_ADDITIVE as i32);
-            let light_color = self.lighting.light_color();
-            for player in self.entities.players.inner.iter() {
-                if player.is_drawn() {
-                    crate::lighting::Lighting::draw_player_light(player.light_center(), light_color);
-                }
-            }
-            raylib_sys::EndBlendMode();
-            raylib_sys::EndMode2D();
-        }
-        raylib_sys::EndTextureMode();
-
-        raylib_sys::BeginTextureMode(self.lighting.light_target());
+        raylib_sys::BeginTextureMode(self.bloom.light_target());
         raylib_sys::ClearBackground(crate::config_types::TRANSPARENT);
-        if cfg.bloom_enabled {
+        if cfg.enabled {
             let mut camera = self.camera.to_raylib();
-            camera.zoom = self.lighting.scale() as f32;
+            camera.zoom = self.bloom.scale() as f32;
             raylib_sys::BeginMode2D(camera);
             raylib_sys::BeginBlendMode(raylib_sys::BlendMode::BLEND_ADDITIVE as i32);
-
-            if cfg.player_glow_opacity > 0.0 {
-                for player in self.entities.players.inner.iter() {
-                    if player.is_drawn() {
-                        player.draw_glow(cfg.player_glow_opacity);
-                    }
-                }
-            }
 
             if cfg.crown_glow_opacity > 0.0 {
                 for crown in self.entities.crowns.inner.iter() {
@@ -493,19 +459,13 @@ impl Client {
                 }
             }
 
-            if cfg.headlight_radius > 0.0 {
-                for car in self.entities.cars.inner.iter() {
-                    car.draw_headlights(*cfg.headlight_color, cfg.headlight_radius);
-                }
-            }
-
             raylib_sys::EndBlendMode();
             raylib_sys::EndMode2D();
         }
         raylib_sys::EndTextureMode();
 
-        if cfg.bloom_enabled {
-            self.lighting.blur();
+        if cfg.enabled {
+            self.bloom.blur();
         }
     }}
 
@@ -801,9 +761,6 @@ impl Client {
         self.draw_sail_cutouts();
 
         raylib_sys::EndMode2D();
-
-        // The world darkens away from the players; the overlays below don't.
-        self.lighting.draw_darkness();
 
         if (self.entities.players.inner.len() == 0)
         {
