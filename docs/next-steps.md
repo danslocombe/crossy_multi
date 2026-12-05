@@ -1,0 +1,134 @@
+# Next steps: towards a free full release
+
+December 2026. Goal: tidy up, test Remote Play Together, add some polish (a more engaging lobby, one more
+biome), and release the full game for free. `docs/progress.md` covers what's already done.
+
+## 1. Loose ends (small, do first)
+
+- **Pick defaults** for the screen (`classic` / `crunda` / `soft`) and the water (default / `wave` / `mirror` /
+  `dither`); move the chosen values onto the plain lines in `rendering.ini` and drop the unwanted variants.
+- **Gamepads can't pause.** `input::toggle_pause` only reads Escape without Steam Input (`@TODO @incomplete`).
+  Map Start on every raylib pad. Matters for Remote Play guests and Steam Deck.
+- **"Rebind Controllers" does nothing** now Steam Input is off (it calls `steam::trigger_controller_rebinding`
+  only when `using_steam_input()`). Remove it, or replace it with a "controls" screen.
+- **Integer scaling.** The 160x160 framebuffer is scaled to fit the window, so at e.g. 1080p (6.75x) game pixels
+  come out uneven sizes. Snap to whole multiples with black bars (Steam Deck's 800px height is exactly 5x).
+- **Separate the no-Steam dev build's output** (its own `--target-dir`, or an `.cargo/config.toml` alias) so a
+  Steam build doesn't overwrite the exe the tests run.
+- **Merge `multiplayer-replay-plan` into `main`** (it also carries the multiplayer docs commit).
+- **Decide on the replay stash** (`stash@{0}`): it won't pop cleanly any more, and the functional test harness
+  now covers part of what it was for (deterministic playback of real input through the client). Its headless
+  core replay is still the right base for any future online multiplayer; keep it as a patch in `docs/` or drop it.
+- **Reflection phase 2** (optional): players on logs and the raft reflect under themselves (each sprite flipped
+  about its feet, clipped to the water); leave shadows out of the reflection.
+- **More recorded tests**: a log crossing, an ice section, pushes into traffic. Each is a few minutes of play with
+  `--record`.
+
+## 2. Remote Play Together
+
+Remote Play Together streams the host's game; guests' input arrives on the host machine. Things to check:
+
+| Check | Why |
+|---|---|
+| RPT is enabled for the full game's app id (3429480) in Steamworks | It's opt-in per app; the demo has its own app id (3459630). |
+| Guest gamepads appear as raylib gamepads 0-3 | Steam presents guest controllers as virtual Xbox controllers. XInput allows 4 in total, and the host's own pads count, so 4 pads + 2 keyboard players is the cap. Test with 2-3 guests. |
+| Guest keyboards | Steam can forward guest keyboards, but they all arrive as the host's keyboard, so two people on arrows control one toad. Probably "use a controller for Remote Play" in the store text, or leave as is. |
+| Joining and leaving mid-game | Guests joining in the lobby, a guest disconnecting mid-round (pad vanishes: the player stays standing and dies to the screen; fine?), rejoining. |
+| Pausing | Needs the Start-to-pause fix above; decide whether any player can pause. |
+| Rumble | `XInputSetState` on the virtual pads: does it reach the guest? |
+| Fullscreen / window | Borderless fullscreen and windowed both stream; check the CRT shader and integer scaling look right on the guest's end (it's a video stream, so scanlines and the RGB grille may shimmer: maybe recommend `classic`, or check `soft`). |
+| Latency | Turn-by-turn hopping is forgiving; check the timing of car dodges feels fair for guests. |
+
+Write the results up as a checklist; functional tests can't cover this, it needs two or three real machines.
+
+## 3. Release checklist
+
+- Build without the `demo` feature (`prepare_build.bat` currently passes `-F publish,demo,steam`): uses
+  `GAME_APPID` and drops the "demo" title text. That's the only difference today.
+- Store page: free, local + Remote Play Together multiplayer, full controller support, player count (2-6 local).
+- Steam Deck: controller only, 1280x800 (integer 5x with the fix above), text legible at that size; the Linux
+  build exists (`e55b768`), but Proton is the usual route.
+- Achievements are optional; cheap ones would be "win a game", "win 3-0", "survive the ice", per biome.
+- Credits / attributions screen (fonts: m3x6/m5x7, Roboto; music).
+
+## 4. Design: what's clearly missing
+
+From the code and the tests:
+
+1. **Nothing forces a round to end.** The screen only follows the leading player (`update_screen_y`) and there's
+   no timer, so if everyone waits, nobody dies and the round never ends. Two cautious players can stall
+   forever. Crossy-road games solve this with pressure from behind: the screen starts creeping up on its own after
+   a few seconds (getting faster), or a chaser (an eagle, a flood, a lawnmower) comes up from the bottom. A
+   creeping screen is the smallest change: `RoundState` gets a creep timer in `core`, deterministic and testable
+   (`screen_kill` already covers the kill). **This is the most important gameplay fix.**
+2. **Difficulty is flat.** Map generation uses the same odds at every distance and every round (a quarter of rows
+   start an obstacle section: about 15% of those are ice, the rest split evenly between roads and rivers); lane
+   speeds are random per row but don't depend on progress. There's no arc to a round: row 200 is as hard as row 20. Ramping obstacle density and car
+   speed with distance gives each round a natural end and builds tension. Biomes (below) are the natural way to
+   express it.
+3. **You can't play alone.** `minimum_players` is 2, so a single player can't start. For a free game, a solo mode
+   helps reviews and lets people try it before inviting friends: an endless run with a best distance, or bots.
+   There's a simple bot already in the old web client (`web-client/src/ai/go_up.rs`, `GoUpAI`) that could be
+   brought across as an input source (the scripted input layer is the right place to inject it).
+4. **Nothing carries across games.** After `EndWinner` everything resets in the lobby. A session scoreboard (games
+   won per player, shown in the lobby) gives a reason to play one more.
+5. **Rounds-to-win is fixed at 3.** `GameConfig::required_win_count`; worth exposing in the lobby.
+
+## 5. Lobby
+
+Today: walk about, outfit switchers appear now and then, push each other, drown in the river (which removes you
+until you press again), and board the raft to start. Ideas that use what's already there:
+
+- **Diegetic settings.** Signposts or stepping-stones you hop onto to choose rounds-to-win (3 / 5), the biome
+  deck (below), or "creep speed". The raft already works this way (stand on it to start).
+- **A practice lane.** One road with traffic beside the lobby, to warm up and show new players what kills them.
+- **The session scoreboard** as a trophy shelf or podium in the lobby; the last winner wears the crown.
+- **Things to push.** Pushing is the game's one interaction between players; a ball to push into the river, or the
+  hedgehog (`spr_hedgehog_strip5.png` is in the sprites but unused) wandering about.
+- **Respawn instead of removal on drowning** in the lobby (keep the controller bound and pop back on the bank);
+  removal is confusing for new players and for Remote Play guests.
+- **Join prompts per free slot** ("press a button to join" bubbles) instead of the single keys hint.
+
+## 6. Biomes
+
+Today there's one mixed biome: grass paths with bushes, roads (1-5 lanes each way), rivers with logs (2-4
+lanes), and ice sliding sections. A "biome" would be:
+
+- row-type odds and lane-speed ranges (difficulty),
+- a palette (`RowColorsConfig` becomes per biome) and row furniture (trees, blocks),
+- optionally one signature hazard.
+
+Candidates for the new one:
+
+| Biome | Hazard | Notes |
+|---|---|---|
+| **Lava fields** | Lava rows with pushable blocks (push a block into the lava to make a path; Sokoban-ish) | Started on `origin/lava` (Dec 2024): `LavaRow`, `PushableBlock`. Pushing ties into the existing player push mechanic. Strongest fit. |
+| Railway / town | Trains: rare, very fast, telegraphed by a warning light | Classic, easy to read, great with screenshake; a road variant in code. |
+| Swamp | Lily pads that sink after a while | Variant of rivers; changes timing rather than layout. |
+| Night | Darkness with light around each toad and headlights | Rendering-heavy; Crunda's lighting is the source. |
+
+### Biomes and meta-progression
+
+Biomes could be selected per round, or come in sequence by distance within a round (grass, then ice, then lava
+as you get further, like zones). **Sequence by distance** gives each round the difficulty arc it's missing
+(section 4.2) and makes reaching a new biome a moment, so it's worth doing whether or not anything is unlocked.
+
+On permanent unlocks: in a party game the save lives on one machine, groups change (and Remote Play guests don't
+carry anything), so gating content behind skill can mean a new group never sees it. A middle ground:
+
+- Biomes appear by distance within rounds from the start, so everyone sees the next one when they get far
+  enough. The lobby remembers the furthest biome ever reached and shows it (a map or signposts): the sense of
+  discovery without locking anything.
+- Once a biome has been reached, it can be picked as the starting biome from the lobby.
+- Unlocks, if any, are cosmetic (hats, skins: there are 9 skins today) and come from playing (rounds played,
+  biomes reached), not from winning.
+
+## Suggested order
+
+1. Loose ends (section 1) and the creeping screen (4.1): small, and fix real problems.
+2. A Remote Play Together session with the checklist (section 2).
+3. Biome structure (odds, palette and furniture per biome, sequence by distance), then the lava biome from
+   `origin/lava`. Add functional tests per biome hazard as it lands.
+4. Lobby: settings signposts, scoreboard, respawn on drowning, practice lane.
+5. Solo mode or bots, if time allows.
+6. Release checklist (section 3).
