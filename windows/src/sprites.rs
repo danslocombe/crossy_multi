@@ -2,16 +2,51 @@ use core::str;
 use std::{collections::BTreeMap, mem::MaybeUninit};
 
 use crossy_multi_core::math::V2;
+use fields_iter::FieldsInspect;
 use raylib_sys::Color;
+
+use crate::config_types::ConfigColor;
+
+// Outlines drawn round sprites (draw_outline): a halo so players and cars read against the ground, and
+// players behind the raft's sail showing through it.
+#[derive(Debug, Default, FieldsInspect)]
+pub struct OutlineConfig {
+    pub halo_players: bool,
+    pub halo_cars: bool,
+    pub halo_color: ConfigColor,
+    pub halo_opacity: f32,
+
+    pub sail_cutout: bool,
+    pub sail_cutout_color: ConfigColor,
+    pub sail_cutout_opacity: f32,
+}
+
+pub static mut g_outline_config: MaybeUninit<OutlineConfig> = MaybeUninit::uninit();
+
+pub fn outline_config() -> &'static OutlineConfig {
+    unsafe { g_outline_config.assume_init_ref() }
+}
+
+// col at opacity (0 to 1) times its own alpha.
+pub fn with_opacity(col: Color, opacity: f32) -> Color {
+    let a = (col.a as f32 * opacity.clamp(0.0, 1.0)) as u8;
+    Color { r: col.r, g: col.g, b: col.b, a }
+}
 
 
 static mut SPRITE_FRAMES: MaybeUninit<BTreeMap<String, Vec<raylib_sys::Texture2D>>> = MaybeUninit::uninit();
+
+// Each frame's outline: the transparent pixels next to (not diagonal to) an opaque one, in white, on a
+// texture 1px bigger than the frame on every side so it can go past the frame's edge. Drawn 1px up and left
+// of the sprite and tinted. Same keys and frame order as SPRITE_FRAMES.
+static mut SPRITE_OUTLINES: MaybeUninit<BTreeMap<String, Vec<raylib_sys::Texture2D>>> = MaybeUninit::uninit();
 
 pub fn init_sprites() {
     unsafe {
         // @Perf should be enum instead of hashmap
         let map = BTreeMap::new();
         SPRITE_FRAMES = MaybeUninit::new(map);
+        SPRITE_OUTLINES = MaybeUninit::new(BTreeMap::new());
         load_frames("spr_frog.png", None);
         load_frames("spr_frog_dead.png", None);
         load_frames("spr_frog_dialogue.png", Some(2));
@@ -94,7 +129,7 @@ pub fn init_sprites() {
 
 fn load_frames(filename: &str, p_frame_count: Option<usize>) {
     let full_path = format!("{}/sprites/{}", crate::resource_dir(), filename);
-    let frames = unsafe { load_frames_unsafe(&full_path, p_frame_count) };
+    let (frames, outlines) = unsafe { load_frames_unsafe(&full_path, p_frame_count) };
 
     let path = std::path::Path::new(&full_path);
     let mut name = path.file_stem().unwrap().to_str().unwrap();
@@ -103,10 +138,12 @@ fn load_frames(filename: &str, p_frame_count: Option<usize>) {
     }
     unsafe {
         SPRITE_FRAMES.assume_init_mut().insert(name.to_owned(), frames);
+        SPRITE_OUTLINES.assume_init_mut().insert(name.to_owned(), outlines);
     }
 }
 
-unsafe fn load_frames_unsafe(filepath: &str, p_frame_count: Option<usize>) -> Vec<raylib_sys::Texture2D> { unsafe {
+// The frames and their outlines.
+unsafe fn load_frames_unsafe(filepath: &str, p_frame_count: Option<usize>) -> (Vec<raylib_sys::Texture2D>, Vec<raylib_sys::Texture2D>) { unsafe {
     let image = raylib_sys::LoadImage(crate::c_str_temp(filepath));
 
     let mut frame_count: usize = 0;
@@ -120,6 +157,7 @@ unsafe fn load_frames_unsafe(filepath: &str, p_frame_count: Option<usize>) -> Ve
     let frame_w = image.width / (frame_count as i32);
 
     let mut frames = Vec::new();
+    let mut outlines = Vec::new();
     for iu in 0..frame_count {
         let i = iu as i32;
         let xoff: f32 = (i * frame_w) as f32;
@@ -132,13 +170,61 @@ unsafe fn load_frames_unsafe(filepath: &str, p_frame_count: Option<usize>) -> Ve
                 height: image.height as f32 });
 
         frames.push(raylib_sys::LoadTextureFromImage(frame_image));
+        outlines.push(load_outline_texture(frame_image));
 
         raylib_sys::UnloadImage(frame_image);
     }
 
     raylib_sys::UnloadImage(image);
-    frames
+    (frames, outlines)
 }}
+
+unsafe fn load_outline_texture(frame: raylib_sys::Image) -> raylib_sys::Texture2D { unsafe {
+    let w = frame.width;
+    let h = frame.height;
+    let colors = raylib_sys::LoadImageColors(frame);
+    let pixels = std::slice::from_raw_parts(colors, (w * h) as usize);
+
+    let ow = w + 2;
+    let oh = h + 2;
+    let mut outline = vec![crate::config_types::TRANSPARENT; (ow * oh) as usize];
+    for oy in 0..oh {
+        for ox in 0..ow {
+            // Outline pixel (ox, oy) is frame pixel (ox - 1, oy - 1).
+            let x = ox - 1;
+            let y = oy - 1;
+            if opaque_at(pixels, w, h, x, y) {
+                continue;
+            }
+
+            if opaque_at(pixels, w, h, x - 1, y)
+                || opaque_at(pixels, w, h, x + 1, y)
+                || opaque_at(pixels, w, h, x, y - 1)
+                || opaque_at(pixels, w, h, x, y + 1)
+            {
+                outline[(oy * ow + ox) as usize] = crate::WHITE;
+            }
+        }
+    }
+    raylib_sys::UnloadImageColors(colors);
+
+    // LoadTextureFromImage only copies the pixels, so the image can point at the Vec.
+    let image = raylib_sys::Image {
+        data: outline.as_mut_ptr() as *mut std::ffi::c_void,
+        width: ow,
+        height: oh,
+        mipmaps: 1,
+        format: raylib_sys::PixelFormat::PIXELFORMAT_UNCOMPRESSED_R8G8B8A8 as i32,
+    };
+    raylib_sys::LoadTextureFromImage(image)
+}}
+
+fn opaque_at(pixels: &[Color], w: i32, h: i32, x: i32, y: i32) -> bool {
+    if x < 0 || y < 0 || x >= w || y >= h {
+        return false;
+    }
+    pixels[(y * w + x) as usize].a > 0
+}
 
 pub fn get_sprite(name: &str) -> &[raylib_sys::Texture2D] {
     unsafe { 
@@ -148,6 +234,17 @@ pub fn get_sprite(name: &str) -> &[raylib_sys::Texture2D] {
             frames.get("unknown").expect(&format!("Could not find {}", name))
         });
         &frame_vec[..]
+    }
+}
+
+pub fn get_outline(name: &str) -> &[raylib_sys::Texture2D] {
+    unsafe {
+        let outlines = SPRITE_OUTLINES.assume_init_ref();
+        let outline_vec = outlines.get(name).unwrap_or_else(|| {
+            println!("Could not find {}", name);
+            outlines.get("unknown").expect(&format!("Could not find {}", name))
+        });
+        &outline_vec[..]
     }
 }
 
@@ -249,5 +346,45 @@ pub fn draw_scaled_tinted(name: &str, image_index: usize, x: f32, y: f32, scale:
             raylib_sys::Vector2::zero(),
             0.0,
             tint);
+    }
+}
+// The outline of a sprite drawn with draw at (x, y), in col.
+pub fn draw_outline(name: &str, image_index: usize, x: f32, y: f32, col: Color) {
+    let outline = &get_outline(name)[image_index];
+    unsafe {
+        raylib_sys::DrawTexture(
+            *outline,
+            x as i32 - 1,
+            y as i32 - 1,
+            col);
+    }
+}
+
+// The outline of a sprite drawn with draw_with_flip at (x, y), in col.
+pub fn draw_outline_with_flip(name: &str, image_index: usize, x: f32, y: f32, x_flip: bool, col: Color) {
+    let outline = get_outline(name)[image_index];
+    let x_flip_f = if x_flip {-1.0} else {1.0};
+    let rect = raylib_sys::Rectangle{
+        x: 0.0,
+        y: 0.0,
+        width: outline.width as f32 * x_flip_f,
+        height: outline.height as f32,
+    };
+
+    let dest = raylib_sys::Rectangle{
+        x: x - 1.0,
+        y: y - 1.0,
+        width: outline.width as f32,
+        height: outline.height as f32,
+    };
+
+    unsafe {
+        raylib_sys::DrawTexturePro(
+            outline,
+            rect,
+            dest,
+            raylib_sys::Vector2::zero(),
+            0.0,
+            col);
     }
 }

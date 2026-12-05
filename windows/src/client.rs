@@ -1,5 +1,5 @@
 use crossy_multi_core::{crossy_ruleset::{CrossyRulesetFST, GameConfig, RulesState}, map::RowType, math::V2, ring_buffer::RingBuffer, timeline::{Timeline, TICK_INTERVAL_US}, CoordPos, Input, PlayerId, PlayerInputs, Pos};
-use crate::{audio::{self, g_music_volume}, dan_lerp, entities::{self, create_dust, Entity, EntityContainer, EntityManager, OutfitSwitcher, PropController}, gamepad_pressed, hex_color, key_pressed, lerp_color_rgba, pause::{Pause, PauseResult}, player_local::{PlayerInputController, PlayerLocal, Skin}, rope::NodeType, sprites, title_screen::{self, ActorController, TitleScreen}, to_vector2, BLACK, WHITE};
+use crate::{audio::{self, g_music_volume}, dan_lerp, entities::{self, create_dust, Entity, EntityContainer, EntityManager, IsEntity, OutfitSwitcher, PropController}, gamepad_pressed, hex_color, key_pressed, lerp_color_rgba, pause::{Pause, PauseResult}, player_local::{PlayerInputController, PlayerLocal, Skin}, rope::NodeType, sprites, title_screen::{self, ActorController, TitleScreen}, to_vector2, BLACK, WHITE};
 use froggy_rand::FroggyRand;
 use fields_iter::FieldsInspect;
 use std::mem::MaybeUninit;
@@ -646,6 +646,40 @@ impl Client {
         }
     }
 
+    // Players behind the lobby raft's sail show as an outline drawn over it. Not in the reflection prepass.
+    // @Incomplete the whole outline draws when the player's sprite overlaps the sail's bounding box, so
+    // a player beside the sail's slanted edge gets an outline over the ground too.
+    unsafe fn draw_sail_cutouts(&self) {
+        let cfg = sprites::outline_config();
+        if !cfg.sail_cutout {
+            return;
+        }
+
+        let Some(sail) = self.entities.raft_sails.inner.first() else {
+            return;
+        };
+
+        let col = sprites::with_opacity(*cfg.sail_cutout_color, cfg.sail_cutout_opacity);
+        let (sail_min, sail_max) = sail.sail_bounds();
+        let sail_depth = sail.get_depth();
+        for player in self.entities.players.inner.iter() {
+            if !player.is_drawn() {
+                continue;
+            }
+
+            // Drawn before the sail: players come first in entity order, so a tie goes behind.
+            if player.get_depth() > sail_depth {
+                continue;
+            }
+
+            let (p, size) = player.sprite_rect();
+            let overlaps = p.x < sail_max.x && p.x + size.x > sail_min.x && p.y < sail_max.y && p.y + size.y > sail_min.y;
+            if overlaps {
+                player.draw_outline(col);
+            }
+        }
+    }
+
     // The world and overlays, into the bound framebuffer. reflection is this frame's prepass, if any.
     // Must not change state, so a frame can be drawn more than once (the reflection prepass draws it too).
     pub unsafe fn draw(&self, reflection: Option<ReflectionScene>) { unsafe {
@@ -694,6 +728,7 @@ impl Client {
         self.actor_controller.draw();
 
         self.draw_entities();
+        self.draw_sail_cutouts();
 
         raylib_sys::EndMode2D();
 

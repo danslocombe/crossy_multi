@@ -52,6 +52,25 @@ impl RaftSail {
         }
     }
 
+    // Where the sail's cloth draws, for its depth: the top left and bottom right of its nodes, in pixels.
+    pub fn sail_bounds(&self) -> (V2, V2) {
+        let base_pos = self.sail_base_pos();
+        let mut min = base_pos;
+        let mut max = base_pos;
+        for node in self.sail_rope_world.nodes.iter() {
+            let p = base_pos + node.pos;
+            min.x = min.x.min(p.x);
+            min.y = min.y.min(p.y);
+            max.x = max.x.max(p.x);
+            max.y = max.y.max(p.y);
+        }
+        (min, max)
+    }
+
+    fn sail_base_pos(&self) -> V2 {
+        self.pos + V2::new(18.0, 20.0)
+    }
+
     pub fn tick(&mut self, pos: V2) {
         self.t += 1;
 
@@ -114,7 +133,7 @@ impl IsEntity for RaftSail {
             self.flag_lattice.draw_flag(&self.flag_rope_world, base_pos);
         }
 
-        let base_pos = self.pos + V2::new(18.0, 20.0);
+        let base_pos = self.sail_base_pos();
         self.sail_lattice.draw_shadow(&self.sail_rope_world, base_pos + V2::new(0.0, 3.0));
         self.sail_lattice.draw_sail(&self.sail_rope_world, base_pos);
     }

@@ -379,6 +379,22 @@ impl Skin {
 }
 
 impl PlayerLocal {
+    // Whether draw draws anything.
+    pub fn is_drawn(&self) -> bool {
+        self.alive_state != AliveState::NotInGame && self.visible && !self.created_corpse
+    }
+
+    // The outline of the player's sprite as draw draws it.
+    pub fn draw_outline(&self, col: raylib_sys::Color) {
+        sprites::draw_outline_with_flip(&self.skin.sprite, self.image_index as usize, self.pos.x * 8.0, self.pos.y * 8.0 - 2.0, self.x_flip, col);
+    }
+
+    // Where draw draws the sprite: top left and size, in pixels.
+    pub fn sprite_rect(&self) -> (V2, V2) {
+        let sprite = sprites::get_sprite(self.skin.sprite)[self.image_index as usize];
+        (V2::new(self.pos.x * 8.0, self.pos.y * 8.0 - 2.0), V2::new(sprite.width as f32, sprite.height as f32))
+    }
+
     pub fn new(entity_id: i32, pos: V2,) -> Self {
         Self {
             entity_id,
@@ -655,15 +671,7 @@ impl IsEntity for PlayerLocal {
     }
 
     fn draw(&self) {
-        if (self.alive_state == AliveState::NotInGame) {
-            return;
-        }
-
-        if (!self.visible) {
-            return;
-        }
-
-        if (self.created_corpse) {
+        if !self.is_drawn() {
             return;
         }
 
@@ -671,6 +679,10 @@ impl IsEntity for PlayerLocal {
         //if (self.image_index != 0) {
         //    println!("image index {}", self.image_index);
         //}
+        let outline_cfg = sprites::outline_config();
+        if outline_cfg.halo_players {
+            self.draw_outline(sprites::with_opacity(*outline_cfg.halo_color, outline_cfg.halo_opacity));
+        }
         sprites::draw_with_flip(&self.skin.sprite, self.image_index as usize, self.pos.x * 8.0, self.pos.y * 8.0 - 2.0, self.x_flip);
 
         //export const hat_offsets = [

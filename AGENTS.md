@@ -113,7 +113,7 @@ pub fn my_system_config() -> &'static MySystemConfig {
 To wire one up, put the struct next to the code that reads it, add a `[MySystemConfig]` section with one `key = value` per field to the themed ini file it belongs in, and register it with `register_config!` in `config::init_config_watcher`. New files go in `CONFIGS` in `config.rs` (which is also the load and apply order). Files are grouped by theme, not by struct:
 
 - `rendering.ini` — `ScreenShaderConfig`.
-- `style.ini` — colours: `RowColorsConfig` (the background checkerboard).
+- `style.ini` — colours: `RowColorsConfig` (the background checkerboard), `OutlineConfig` (sprite outlines: the player/car halo and the sail cutout).
 - `effects.ini` — `VisualEffectsConfig` (whiteout, shake, noise, rumble), `CameraConfig`, `ParticlesConfig` (dust, bubbles, snow, crowns), `RopeConfig` (cloth and wind).
 - `entities.ini` — `PropsConfig` (foliage, spectators, outfit switcher spawning).
 - `audio.ini` — `MusicConfig`.
