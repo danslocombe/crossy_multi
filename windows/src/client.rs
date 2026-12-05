@@ -1,6 +1,7 @@
-use crossy_multi_core::{crossy_ruleset::{CrossyRulesetFST, GameConfig, RulesState}, map::RowType, math::V2, ring_buffer::RingBuffer, timeline::{Timeline, TICK_INTERVAL_US}, CoordPos, Input, PlayerId, PlayerInputs, Pos};
+use crossy_multi_core::{crossy_ruleset::{CrossyRulesetFST, GameConfig, RulesState}, map::RowType, math::V2, ring_buffer::RingBuffer, timeline::Timeline, CoordPos, Input, PlayerId, PlayerInputs, Pos};
 use crate::{audio::{self, g_music_volume}, dan_lerp, entities::{self, create_dust, Entity, EntityContainer, EntityManager, OutfitSwitcher, PropController}, gamepad_pressed, hex_color, key_pressed, lerp_color_rgba, pause::{Pause, PauseResult}, player_local::{PlayerInputController, PlayerLocal, Skin}, rope::NodeType, sprites, title_screen::{self, ActorController, TitleScreen}, to_vector2, BLACK, WHITE};
 use froggy_rand::FroggyRand;
+use roadtoads_replay::LiveRecording;
 
 pub struct Client {
     t: i32,
@@ -38,6 +39,7 @@ pub struct Client {
     pub frame_ring_buffer: RingBuffer<Option<Vec<u8>>>,
     pub recording_gif: bool,
     pub recording_gif_name: String,
+    pub gameplay_recording: LiveRecording,
 }
 
 pub const grass_col_0: raylib_sys::Color = hex_color("c4e6b5".as_bytes());
@@ -84,10 +86,12 @@ impl Client {
             frame_ring_buffer: RingBuffer::new_with_value(60 * 60, None),
             recording_gif: false,
             recording_gif_name: String::default(),
+            gameplay_recording: LiveRecording::default(),
         }
     }
 
     pub fn goto_loby_seed(&mut self, seed: &str, bypass_lobby: Option<bool>) {
+        self.stop_gameplay_recording("manual lobby/seed reset");
         let mut config = self.timeline.top_state().rules_state.config.clone();
         if let Some(bl) =  bypass_lobby {
             config.bypass_lobby = bl;
@@ -109,6 +113,25 @@ impl Client {
         self.visual_effects.whiteout();
         self.visual_effects.screenshake();
         audio::play("car");
+    }
+
+    pub fn stop_gameplay_recording(&mut self, reason: &str) {
+        if self.gameplay_recording.is_recording() {
+            match self.gameplay_recording.stop() {
+                Ok(()) => {
+                    err!("Gameplay recording stopped: {}. Captured prefix retained; use 'replay save <path>'.", reason);
+                }
+                Err(error) => {
+                    err!("Could not stop gameplay recording: {}", error);
+                }
+            }
+        }
+    }
+
+    pub fn check_gameplay_recording(&mut self) {
+        if let Err(error) = self.gameplay_recording.check_current(&self.timeline) {
+            err!("Gameplay recording stopped: {}. Captured prefix retained; use 'replay save <path>'.", error);
+        }
     }
 
     pub fn tick(&mut self) {
@@ -170,7 +193,9 @@ impl Client {
         }
 
         let (inputs, new_players) = self.player_input_controller.tick(&mut self.timeline, &mut self.entities.players, &self.entities.outfit_switchers);
-        self.timeline.tick(Some(inputs), TICK_INTERVAL_US);
+        if let Err(error) = self.gameplay_recording.tick(&mut self.timeline, inputs) {
+            err!("Gameplay recording stopped: {}. Captured prefix retained; use 'replay save <path>'.", error);
+        }
 
         let transitions = {
             let top = self.timeline.top_state();

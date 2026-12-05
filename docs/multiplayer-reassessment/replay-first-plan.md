@@ -16,6 +16,34 @@ The purpose is to isolate correctness failures before evaluating online game
 feel. The earlier [source review](README.md) distinguishes known implementation
 defects from legitimate prediction corrections.
 
+## Implementation status
+
+The first headless slice is implemented in `replay\`: a recorder API, versioned
+JSON format, exact-state playback and restoration, a CLI, and regression
+fixtures. Its package README documents usage and limitations.
+
+For this initial debug format, every frame stores its full expected gameplay
+state rather than only a checksum. This enables precise first-field diagnostics
+and makes every recorded frame a checkpoint. Compact storage can follow later.
+
+The Windows recording slice is also implemented: `replay start`, `replay stop`,
+`replay save <path>`, `replay status`, and `replay discard` are available in the
+developer console. `replay\src\recording.rs` owns the headless-testable capture
+lifecycle. `windows\src\client.rs` passes the existing post-buffering inputs
+through its tick adapter exactly once, before ordinary presentation.
+
+Unsupported external state/seed mutations stop recording and retain the captured
+prefix. Console edits are checked even while paused, and manual resets explicitly
+end the segment. Failed saves retain the capture for retry; existing files and
+unsaved in-memory captures are not silently overwritten. GIF recording controls
+are unchanged. No gameplay or input-buffer refactor was made.
+
+The native non-Steam build and headless capture lifecycle are covered, but a
+representative interactive Windows movement/pushing recording has not yet been
+captured as a regression fixture. Windows forced-rollback presentation and
+Stages 2-3 are not implemented. The next work is to capture and verify that
+live segment, then implement Stage 1F, not start networking prematurely.
+
 ## Constraints and starting point
 
 The simulation/presentation separation largely already exists:

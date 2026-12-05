@@ -419,12 +419,22 @@ dependencies = [
  "froggy-rand",
  "png",
  "raylib-sys",
+ "roadtoads_replay",
  "serde",
  "serde_json",
  "steamworks",
  "strum",
  "strum_macros",
  "windows-sys",
+]
+
+[[package]]
+name = "roadtoads_replay"
+version = "0.1.0"
+dependencies = [
+ "crossy_multi_core",
+ "serde",
+ "serde_json",
 ]
 
 [[package]]

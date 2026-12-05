@@ -1,0 +1,1875 @@
+{
+  "header": {
+    "format_version": 1,
+    "simulation_version": "roadtoads-core-4505eed-v1",
+    "tick_interval_us": 16666,
+    "initial": {
+      "map_seed": 4198452020,
+      "state": {
+        "time_us": 0,
+        "frame_id": 0,
+        "player_states": {
+          "inner": [
+            null,
+            {
+              "id": 1,
+              "move_state": "Stationary",
+              "move_cooldown": 0,
+              "pos": {
+                "Coord": {
+                  "x": 8,
+                  "y": 10
+                }
+              }
+            },
+            {
+              "id": 2,
+              "move_state": "Stationary",
+              "move_cooldown": 0,
+              "pos": {
+                "Coord": {
+                  "x": 9,
+                  "y": 10
+                }
+              }
+            }
+          ]
+        },
+        "rules_state": {
+          "game_id": 0,
+          "fst": {
+            "type": "Lobby",
+            "time_with_all_players_in_ready_zone": 0,
+            "raft_pos": 8.0
+          },
+          "config": {
+            "required_win_count": 3,
+            "minimum_players": 2,
+            "bypass_lobby": false
+          }
+        },
+        "player_inputs": {
+          "inputs": []
+        }
+      }
+    }
+  },
+  "frames": [
+    {
+      "frame_id": 1,
+      "inputs": {
+        "inputs": [
+          "None",
+          "Right"
+        ]
+      },
+      "expected_state": {
+        "time_us": 16666,
+        "frame_id": 1,
+        "player_states": {
+          "inner": [
+            null,
+            {
+              "id": 1,
+              "move_state": {
+                "Moving": {
+                  "remaining_us": 116662,
+                  "target": {
+                    "Coord": {
+                      "x": 9,
+                      "y": 10
+                    }
+                  },
+                  "push_info": {
+                    "push_start_frame_id": 1,
+                    "pushed_by": null,
+                    "pushing": 2
+                  }
+                }
+              },
+              "move_cooldown": 0,
+              "pos": {
+                "Coord": {
+                  "x": 8,
+                  "y": 10
+                }
+              }
+            },
+            {
+              "id": 2,
+              "move_state": {
+                "Moving": {
+                  "remaining_us": 76664,
+                  "target": {
+                    "Coord": {
+                      "x": 10,
+                      "y": 10
+                    }
+                  },
+                  "push_info": {
+                    "push_start_frame_id": 1,
+                    "pushed_by": 1,
+                    "pushing": null
+                  }
+                }
+              },
+              "move_cooldown": 0,
+              "pos": {
+                "Coord": {
+                  "x": 9,
+                  "y": 10
+                }
+              }
+            }
+          ]
+        },
+        "rules_state": {
+          "game_id": 0,
+          "fst": {
+            "type": "Lobby",
+            "time_with_all_players_in_ready_zone": 0,
+            "raft_pos": 8.0
+          },
+          "config": {
+            "required_win_count": 3,
+            "minimum_players": 2,
+            "bypass_lobby": false
+          }
+        },
+        "player_inputs": {
+          "inputs": [
+            "None",
+            "Right"
+          ]
+        }
+      }
+    },
+    {
+      "frame_id": 2,
+      "inputs": {
+        "inputs": []
+      },
+      "expected_state": {
+        "time_us": 33332,
+        "frame_id": 2,
+        "player_states": {
+          "inner": [
+            null,
+            {
+              "id": 1,
+              "move_state": {
+                "Moving": {
+                  "remaining_us": 99996,
+                  "target": {
+                    "Coord": {
+                      "x": 9,
+                      "y": 10
+                    }
+                  },
+                  "push_info": {
+                    "push_start_frame_id": 1,
+                    "pushed_by": null,
+                    "pushing": 2
+                  }
+                }
+              },
+              "move_cooldown": 0,
+              "pos": {
+                "Coord": {
+                  "x": 8,
+                  "y": 10
+                }
+              }
+            },
+            {
+              "id": 2,
+              "move_state": {
+                "Moving": {
+                  "remaining_us": 59998,
+                  "target": {
+                    "Coord": {
+                      "x": 10,
+                      "y": 10
+                    }
+                  },
+                  "push_info": {
+                    "push_start_frame_id": 1,
+                    "pushed_by": 1,
+                    "pushing": null
+                  }
+                }
+              },
+              "move_cooldown": 0,
+              "pos": {
+                "Coord": {
+                  "x": 9,
+                  "y": 10
+                }
+              }
+            }
+          ]
+        },
+        "rules_state": {
+          "game_id": 0,
+          "fst": {
+            "type": "Lobby",
+            "time_with_all_players_in_ready_zone": 0,
+            "raft_pos": 8.0
+          },
+          "config": {
+            "required_win_count": 3,
+            "minimum_players": 2,
+            "bypass_lobby": false
+          }
+        },
+        "player_inputs": {
+          "inputs": []
+        }
+      }
+    },
+    {
+      "frame_id": 3,
+      "inputs": {
+        "inputs": [
+          "None",
+          "None",
+          "Left"
+        ]
+      },
+      "expected_state": {
+        "time_us": 49998,
+        "frame_id": 3,
+        "player_states": {
+          "inner": [
+            null,
+            {
+              "id": 1,
+              "move_state": {
+                "Moving": {
+                  "remaining_us": 83330,
+                  "target": {
+                    "Coord": {
+                      "x": 9,
+                      "y": 10
+                    }
+                  },
+                  "push_info": {
+                    "push_start_frame_id": 1,
+                    "pushed_by": null,
+                    "pushing": 2
+                  }
+                }
+              },
+              "move_cooldown": 0,
+              "pos": {
+                "Coord": {
+                  "x": 8,
+                  "y": 10
+                }
+              }
+            },
+            {
+              "id": 2,
+              "move_state": {
+                "Moving": {
+                  "remaining_us": 43332,
+                  "target": {
+                    "Coord": {
+                      "x": 10,
+                      "y": 10
+                    }
+                  },
+                  "push_info": {
+                    "push_start_frame_id": 1,
+                    "pushed_by": 1,
+                    "pushing": null
+                  }
+                }
+              },
+              "move_cooldown": 0,
+              "pos": {
+                "Coord": {
+                  "x": 9,
+                  "y": 10
+                }
+              }
+            }
+          ]
+        },
+        "rules_state": {
+          "game_id": 0,
+          "fst": {
+            "type": "Lobby",
+            "time_with_all_players_in_ready_zone": 0,
+            "raft_pos": 8.0
+          },
+          "config": {
+            "required_win_count": 3,
+            "minimum_players": 2,
+            "bypass_lobby": false
+          }
+        },
+        "player_inputs": {
+          "inputs": [
+            "None",
+            "None",
+            "Left"
+          ]
+        }
+      }
+    },
+    {
+      "frame_id": 4,
+      "inputs": {
+        "inputs": []
+      },
+      "expected_state": {
+        "time_us": 66664,
+        "frame_id": 4,
+        "player_states": {
+          "inner": [
+            null,
+            {
+              "id": 1,
+              "move_state": {
+                "Moving": {
+                  "remaining_us": 66664,
+                  "target": {
+                    "Coord": {
+                      "x": 9,
+                      "y": 10
+                    }
+                  },
+                  "push_info": {
+                    "push_start_frame_id": 1,
+                    "pushed_by": null,
+                    "pushing": 2
+                  }
+                }
+              },
+              "move_cooldown": 0,
+              "pos": {
+                "Coord": {
+                  "x": 8,
+                  "y": 10
+                }
+              }
+            },
+            {
+              "id": 2,
+              "move_state": {
+                "Moving": {
+                  "remaining_us": 26666,
+                  "target": {
+                    "Coord": {
+                      "x": 10,
+                      "y": 10
+                    }
+                  },
+                  "push_info": {
+                    "push_start_frame_id": 1,
+                    "pushed_by": 1,
+                    "pushing": null
+                  }
+                }
+              },
+              "move_cooldown": 0,
+              "pos": {
+                "Coord": {
+                  "x": 9,
+                  "y": 10
+                }
+              }
+            }
+          ]
+        },
+        "rules_state": {
+          "game_id": 0,
+          "fst": {
+            "type": "Lobby",
+            "time_with_all_players_in_ready_zone": 0,
+            "raft_pos": 8.0
+          },
+          "config": {
+            "required_win_count": 3,
+            "minimum_players": 2,
+            "bypass_lobby": false
+          }
+        },
+        "player_inputs": {
+          "inputs": []
+        }
+      }
+    },
+    {
+      "frame_id": 5,
+      "inputs": {
+        "inputs": []
+      },
+      "expected_state": {
+        "time_us": 83330,
+        "frame_id": 5,
+        "player_states": {
+          "inner": [
+            null,
+            {
+              "id": 1,
+              "move_state": {
+                "Moving": {
+                  "remaining_us": 49998,
+                  "target": {
+                    "Coord": {
+                      "x": 9,
+                      "y": 10
+                    }
+                  },
+                  "push_info": {
+                    "push_start_frame_id": 1,
+                    "pushed_by": null,
+                    "pushing": 2
+                  }
+                }
+              },
+              "move_cooldown": 0,
+              "pos": {
+                "Coord": {
+                  "x": 8,
+                  "y": 10
+                }
+              }
+            },
+            {
+              "id": 2,
+              "move_state": {
+                "Moving": {
+                  "remaining_us": 10000,
+                  "target": {
+                    "Coord": {
+                      "x": 10,
+                      "y": 10
+                    }
+                  },
+                  "push_info": {
+                    "push_start_frame_id": 1,
+                    "pushed_by": 1,
+                    "pushing": null
+                  }
+                }
+              },
+              "move_cooldown": 0,
+              "pos": {
+                "Coord": {
+                  "x": 9,
+                  "y": 10
+                }
+              }
+            }
+          ]
+        },
+        "rules_state": {
+          "game_id": 0,
+          "fst": {
+            "type": "Lobby",
+            "time_with_all_players_in_ready_zone": 0,
+            "raft_pos": 8.0
+          },
+          "config": {
+            "required_win_count": 3,
+            "minimum_players": 2,
+            "bypass_lobby": false
+          }
+        },
+        "player_inputs": {
+          "inputs": []
+        }
+      }
+    },
+    {
+      "frame_id": 6,
+      "inputs": {
+        "inputs": []
+      },
+      "expected_state": {
+        "time_us": 99996,
+        "frame_id": 6,
+        "player_states": {
+          "inner": [
+            null,
+            {
+              "id": 1,
+              "move_state": {
+                "Moving": {
+                  "remaining_us": 33332,
+                  "target": {
+                    "Coord": {
+                      "x": 9,
+                      "y": 10
+                    }
+                  },
+                  "push_info": {
+                    "push_start_frame_id": 1,
+                    "pushed_by": null,
+                    "pushing": 2
+                  }
+                }
+              },
+              "move_cooldown": 0,
+              "pos": {
+                "Coord": {
+                  "x": 8,
+                  "y": 10
+                }
+              }
+            },
+            {
+              "id": 2,
+              "move_state": "Stationary",
+              "move_cooldown": 0,
+              "pos": {
+                "Coord": {
+                  "x": 10,
+                  "y": 10
+                }
+              }
+            }
+          ]
+        },
+        "rules_state": {
+          "game_id": 0,
+          "fst": {
+            "type": "Lobby",
+            "time_with_all_players_in_ready_zone": 0,
+            "raft_pos": 8.0
+          },
+          "config": {
+            "required_win_count": 3,
+            "minimum_players": 2,
+            "bypass_lobby": false
+          }
+        },
+        "player_inputs": {
+          "inputs": []
+        }
+      }
+    },
+    {
+      "frame_id": 7,
+      "inputs": {
+        "inputs": []
+      },
+      "expected_state": {
+        "time_us": 116662,
+        "frame_id": 7,
+        "player_states": {
+          "inner": [
+            null,
+            {
+              "id": 1,
+              "move_state": {
+                "Moving": {
+                  "remaining_us": 16666,
+                  "target": {
+                    "Coord": {
+                      "x": 9,
+                      "y": 10
+                    }
+                  },
+                  "push_info": {
+                    "push_start_frame_id": 1,
+                    "pushed_by": null,
+                    "pushing": 2
+                  }
+                }
+              },
+              "move_cooldown": 0,
+              "pos": {
+                "Coord": {
+                  "x": 8,
+                  "y": 10
+                }
+              }
+            },
+            {
+              "id": 2,
+              "move_state": "Stationary",
+              "move_cooldown": 0,
+              "pos": {
+                "Coord": {
+                  "x": 10,
+                  "y": 10
+                }
+              }
+            }
+          ]
+        },
+        "rules_state": {
+          "game_id": 0,
+          "fst": {
+            "type": "Lobby",
+            "time_with_all_players_in_ready_zone": 0,
+            "raft_pos": 8.0
+          },
+          "config": {
+            "required_win_count": 3,
+            "minimum_players": 2,
+            "bypass_lobby": false
+          }
+        },
+        "player_inputs": {
+          "inputs": []
+        }
+      }
+    },
+    {
+      "frame_id": 8,
+      "inputs": {
+        "inputs": []
+      },
+      "expected_state": {
+        "time_us": 133328,
+        "frame_id": 8,
+        "player_states": {
+          "inner": [
+            null,
+            {
+              "id": 1,
+              "move_state": {
+                "Moving": {
+                  "remaining_us": 0,
+                  "target": {
+                    "Coord": {
+                      "x": 9,
+                      "y": 10
+                    }
+                  },
+                  "push_info": {
+                    "push_start_frame_id": 1,
+                    "pushed_by": null,
+                    "pushing": 2
+                  }
+                }
+              },
+              "move_cooldown": 0,
+              "pos": {
+                "Coord": {
+                  "x": 8,
+                  "y": 10
+                }
+              }
+            },
+            {
+              "id": 2,
+              "move_state": "Stationary",
+              "move_cooldown": 0,
+              "pos": {
+                "Coord": {
+                  "x": 10,
+                  "y": 10
+                }
+              }
+            }
+          ]
+        },
+        "rules_state": {
+          "game_id": 0,
+          "fst": {
+            "type": "Lobby",
+            "time_with_all_players_in_ready_zone": 0,
+            "raft_pos": 8.0
+          },
+          "config": {
+            "required_win_count": 3,
+            "minimum_players": 2,
+            "bypass_lobby": false
+          }
+        },
+        "player_inputs": {
+          "inputs": []
+        }
+      }
+    },
+    {
+      "frame_id": 9,
+      "inputs": {
+        "inputs": []
+      },
+      "expected_state": {
+        "time_us": 149994,
+        "frame_id": 9,
+        "player_states": {
+          "inner": [
+            null,
+            {
+              "id": 1,
+              "move_state": "Stationary",
+              "move_cooldown": 0,
+              "pos": {
+                "Coord": {
+                  "x": 9,
+                  "y": 10
+                }
+              }
+            },
+            {
+              "id": 2,
+              "move_state": "Stationary",
+              "move_cooldown": 0,
+              "pos": {
+                "Coord": {
+                  "x": 10,
+                  "y": 10
+                }
+              }
+            }
+          ]
+        },
+        "rules_state": {
+          "game_id": 0,
+          "fst": {
+            "type": "Lobby",
+            "time_with_all_players_in_ready_zone": 0,
+            "raft_pos": 8.0
+          },
+          "config": {
+            "required_win_count": 3,
+            "minimum_players": 2,
+            "bypass_lobby": false
+          }
+        },
+        "player_inputs": {
+          "inputs": []
+        }
+      }
+    },
+    {
+      "frame_id": 10,
+      "inputs": {
+        "inputs": []
+      },
+      "expected_state": {
+        "time_us": 166660,
+        "frame_id": 10,
+        "player_states": {
+          "inner": [
+            null,
+            {
+              "id": 1,
+              "move_state": "Stationary",
+              "move_cooldown": 0,
+              "pos": {
+                "Coord": {
+                  "x": 9,
+                  "y": 10
+                }
+              }
+            },
+            {
+              "id": 2,
+              "move_state": "Stationary",
+              "move_cooldown": 0,
+              "pos": {
+                "Coord": {
+                  "x": 10,
+                  "y": 10
+                }
+              }
+            }
+          ]
+        },
+        "rules_state": {
+          "game_id": 0,
+          "fst": {
+            "type": "Lobby",
+            "time_with_all_players_in_ready_zone": 0,
+            "raft_pos": 8.0
+          },
+          "config": {
+            "required_win_count": 3,
+            "minimum_players": 2,
+            "bypass_lobby": false
+          }
+        },
+        "player_inputs": {
+          "inputs": []
+        }
+      }
+    },
+    {
+      "frame_id": 11,
+      "inputs": {
+        "inputs": []
+      },
+      "expected_state": {
+        "time_us": 183326,
+        "frame_id": 11,
+        "player_states": {
+          "inner": [
+            null,
+            {
+              "id": 1,
+              "move_state": "Stationary",
+              "move_cooldown": 0,
+              "pos": {
+                "Coord": {
+                  "x": 9,
+                  "y": 10
+                }
+              }
+            },
+            {
+              "id": 2,
+              "move_state": "Stationary",
+              "move_cooldown": 0,
+              "pos": {
+                "Coord": {
+                  "x": 10,
+                  "y": 10
+                }
+              }
+            }
+          ]
+        },
+        "rules_state": {
+          "game_id": 0,
+          "fst": {
+            "type": "Lobby",
+            "time_with_all_players_in_ready_zone": 0,
+            "raft_pos": 8.0
+          },
+          "config": {
+            "required_win_count": 3,
+            "minimum_players": 2,
+            "bypass_lobby": false
+          }
+        },
+        "player_inputs": {
+          "inputs": []
+        }
+      }
+    },
+    {
+      "frame_id": 12,
+      "inputs": {
+        "inputs": []
+      },
+      "expected_state": {
+        "time_us": 199992,
+        "frame_id": 12,
+        "player_states": {
+          "inner": [
+            null,
+            {
+              "id": 1,
+              "move_state": "Stationary",
+              "move_cooldown": 0,
+              "pos": {
+                "Coord": {
+                  "x": 9,
+                  "y": 10
+                }
+              }
+            },
+            {
+              "id": 2,
+              "move_state": "Stationary",
+              "move_cooldown": 0,
+              "pos": {
+                "Coord": {
+                  "x": 10,
+                  "y": 10
+                }
+              }
+            }
+          ]
+        },
+        "rules_state": {
+          "game_id": 0,
+          "fst": {
+            "type": "Lobby",
+            "time_with_all_players_in_ready_zone": 0,
+            "raft_pos": 8.0
+          },
+          "config": {
+            "required_win_count": 3,
+            "minimum_players": 2,
+            "bypass_lobby": false
+          }
+        },
+        "player_inputs": {
+          "inputs": []
+        }
+      }
+    },
+    {
+      "frame_id": 13,
+      "inputs": {
+        "inputs": [
+          "None",
+          "None",
+          "Up"
+        ]
+      },
+      "expected_state": {
+        "time_us": 216658,
+        "frame_id": 13,
+        "player_states": {
+          "inner": [
+            null,
+            {
+              "id": 1,
+              "move_state": "Stationary",
+              "move_cooldown": 0,
+              "pos": {
+                "Coord": {
+                  "x": 9,
+                  "y": 10
+                }
+              }
+            },
+            {
+              "id": 2,
+              "move_state": {
+                "Moving": {
+                  "remaining_us": 116662,
+                  "target": {
+                    "Coord": {
+                      "x": 10,
+                      "y": 9
+                    }
+                  },
+                  "push_info": {
+                    "push_start_frame_id": 13,
+                    "pushed_by": null,
+                    "pushing": null
+                  }
+                }
+              },
+              "move_cooldown": 0,
+              "pos": {
+                "Coord": {
+                  "x": 10,
+                  "y": 10
+                }
+              }
+            }
+          ]
+        },
+        "rules_state": {
+          "game_id": 0,
+          "fst": {
+            "type": "Lobby",
+            "time_with_all_players_in_ready_zone": 0,
+            "raft_pos": 8.0
+          },
+          "config": {
+            "required_win_count": 3,
+            "minimum_players": 2,
+            "bypass_lobby": false
+          }
+        },
+        "player_inputs": {
+          "inputs": [
+            "None",
+            "None",
+            "Up"
+          ]
+        }
+      }
+    },
+    {
+      "frame_id": 14,
+      "inputs": {
+        "inputs": []
+      },
+      "expected_state": {
+        "time_us": 233324,
+        "frame_id": 14,
+        "player_states": {
+          "inner": [
+            null,
+            {
+              "id": 1,
+              "move_state": "Stationary",
+              "move_cooldown": 0,
+              "pos": {
+                "Coord": {
+                  "x": 9,
+                  "y": 10
+                }
+              }
+            },
+            {
+              "id": 2,
+              "move_state": {
+                "Moving": {
+                  "remaining_us": 99996,
+                  "target": {
+                    "Coord": {
+                      "x": 10,
+                      "y": 9
+                    }
+                  },
+                  "push_info": {
+                    "push_start_frame_id": 13,
+                    "pushed_by": null,
+                    "pushing": null
+                  }
+                }
+              },
+              "move_cooldown": 0,
+              "pos": {
+                "Coord": {
+                  "x": 10,
+                  "y": 10
+                }
+              }
+            }
+          ]
+        },
+        "rules_state": {
+          "game_id": 0,
+          "fst": {
+            "type": "Lobby",
+            "time_with_all_players_in_ready_zone": 0,
+            "raft_pos": 8.0
+          },
+          "config": {
+            "required_win_count": 3,
+            "minimum_players": 2,
+            "bypass_lobby": false
+          }
+        },
+        "player_inputs": {
+          "inputs": []
+        }
+      }
+    },
+    {
+      "frame_id": 15,
+      "inputs": {
+        "inputs": []
+      },
+      "expected_state": {
+        "time_us": 249990,
+        "frame_id": 15,
+        "player_states": {
+          "inner": [
+            null,
+            {
+              "id": 1,
+              "move_state": "Stationary",
+              "move_cooldown": 0,
+              "pos": {
+                "Coord": {
+                  "x": 9,
+                  "y": 10
+                }
+              }
+            },
+            {
+              "id": 2,
+              "move_state": {
+                "Moving": {
+                  "remaining_us": 83330,
+                  "target": {
+                    "Coord": {
+                      "x": 10,
+                      "y": 9
+                    }
+                  },
+                  "push_info": {
+                    "push_start_frame_id": 13,
+                    "pushed_by": null,
+                    "pushing": null
+                  }
+                }
+              },
+              "move_cooldown": 0,
+              "pos": {
+                "Coord": {
+                  "x": 10,
+                  "y": 10
+                }
+              }
+            }
+          ]
+        },
+        "rules_state": {
+          "game_id": 0,
+          "fst": {
+            "type": "Lobby",
+            "time_with_all_players_in_ready_zone": 0,
+            "raft_pos": 8.0
+          },
+          "config": {
+            "required_win_count": 3,
+            "minimum_players": 2,
+            "bypass_lobby": false
+          }
+        },
+        "player_inputs": {
+          "inputs": []
+        }
+      }
+    },
+    {
+      "frame_id": 16,
+      "inputs": {
+        "inputs": []
+      },
+      "expected_state": {
+        "time_us": 266656,
+        "frame_id": 16,
+        "player_states": {
+          "inner": [
+            null,
+            {
+              "id": 1,
+              "move_state": "Stationary",
+              "move_cooldown": 0,
+              "pos": {
+                "Coord": {
+                  "x": 9,
+                  "y": 10
+                }
+              }
+            },
+            {
+              "id": 2,
+              "move_state": {
+                "Moving": {
+                  "remaining_us": 66664,
+                  "target": {
+                    "Coord": {
+                      "x": 10,
+                      "y": 9
+                    }
+                  },
+                  "push_info": {
+                    "push_start_frame_id": 13,
+                    "pushed_by": null,
+                    "pushing": null
+                  }
+                }
+              },
+              "move_cooldown": 0,
+              "pos": {
+                "Coord": {
+                  "x": 10,
+                  "y": 10
+                }
+              }
+            }
+          ]
+        },
+        "rules_state": {
+          "game_id": 0,
+          "fst": {
+            "type": "Lobby",
+            "time_with_all_players_in_ready_zone": 0,
+            "raft_pos": 8.0
+          },
+          "config": {
+            "required_win_count": 3,
+            "minimum_players": 2,
+            "bypass_lobby": false
+          }
+        },
+        "player_inputs": {
+          "inputs": []
+        }
+      }
+    },
+    {
+      "frame_id": 17,
+      "inputs": {
+        "inputs": [
+          "None",
+          "Right"
+        ]
+      },
+      "expected_state": {
+        "time_us": 283322,
+        "frame_id": 17,
+        "player_states": {
+          "inner": [
+            null,
+            {
+              "id": 1,
+              "move_state": {
+                "Moving": {
+                  "remaining_us": 116662,
+                  "target": {
+                    "Coord": {
+                      "x": 10,
+                      "y": 10
+                    }
+                  },
+                  "push_info": {
+                    "push_start_frame_id": 17,
+                    "pushed_by": null,
+                    "pushing": 2
+                  }
+                }
+              },
+              "move_cooldown": 0,
+              "pos": {
+                "Coord": {
+                  "x": 9,
+                  "y": 10
+                }
+              }
+            },
+            {
+              "id": 2,
+              "move_state": {
+                "Moving": {
+                  "remaining_us": 76664,
+                  "target": {
+                    "Coord": {
+                      "x": 11,
+                      "y": 10
+                    }
+                  },
+                  "push_info": {
+                    "push_start_frame_id": 17,
+                    "pushed_by": 1,
+                    "pushing": null
+                  }
+                }
+              },
+              "move_cooldown": 0,
+              "pos": {
+                "Coord": {
+                  "x": 10,
+                  "y": 10
+                }
+              }
+            }
+          ]
+        },
+        "rules_state": {
+          "game_id": 0,
+          "fst": {
+            "type": "Lobby",
+            "time_with_all_players_in_ready_zone": 0,
+            "raft_pos": 8.0
+          },
+          "config": {
+            "required_win_count": 3,
+            "minimum_players": 2,
+            "bypass_lobby": false
+          }
+        },
+        "player_inputs": {
+          "inputs": [
+            "None",
+            "Right"
+          ]
+        }
+      }
+    },
+    {
+      "frame_id": 18,
+      "inputs": {
+        "inputs": []
+      },
+      "expected_state": {
+        "time_us": 299988,
+        "frame_id": 18,
+        "player_states": {
+          "inner": [
+            null,
+            {
+              "id": 1,
+              "move_state": {
+                "Moving": {
+                  "remaining_us": 99996,
+                  "target": {
+                    "Coord": {
+                      "x": 10,
+                      "y": 10
+                    }
+                  },
+                  "push_info": {
+                    "push_start_frame_id": 17,
+                    "pushed_by": null,
+                    "pushing": 2
+                  }
+                }
+              },
+              "move_cooldown": 0,
+              "pos": {
+                "Coord": {
+                  "x": 9,
+                  "y": 10
+                }
+              }
+            },
+            {
+              "id": 2,
+              "move_state": {
+                "Moving": {
+                  "remaining_us": 59998,
+                  "target": {
+                    "Coord": {
+                      "x": 11,
+                      "y": 10
+                    }
+                  },
+                  "push_info": {
+                    "push_start_frame_id": 17,
+                    "pushed_by": 1,
+                    "pushing": null
+                  }
+                }
+              },
+              "move_cooldown": 0,
+              "pos": {
+                "Coord": {
+                  "x": 10,
+                  "y": 10
+                }
+              }
+            }
+          ]
+        },
+        "rules_state": {
+          "game_id": 0,
+          "fst": {
+            "type": "Lobby",
+            "time_with_all_players_in_ready_zone": 0,
+            "raft_pos": 8.0
+          },
+          "config": {
+            "required_win_count": 3,
+            "minimum_players": 2,
+            "bypass_lobby": false
+          }
+        },
+        "player_inputs": {
+          "inputs": []
+        }
+      }
+    },
+    {
+      "frame_id": 19,
+      "inputs": {
+        "inputs": []
+      },
+      "expected_state": {
+        "time_us": 316654,
+        "frame_id": 19,
+        "player_states": {
+          "inner": [
+            null,
+            {
+              "id": 1,
+              "move_state": {
+                "Moving": {
+                  "remaining_us": 83330,
+                  "target": {
+                    "Coord": {
+                      "x": 10,
+                      "y": 10
+                    }
+                  },
+                  "push_info": {
+                    "push_start_frame_id": 17,
+                    "pushed_by": null,
+                    "pushing": 2
+                  }
+                }
+              },
+              "move_cooldown": 0,
+              "pos": {
+                "Coord": {
+                  "x": 9,
+                  "y": 10
+                }
+              }
+            },
+            {
+              "id": 2,
+              "move_state": {
+                "Moving": {
+                  "remaining_us": 43332,
+                  "target": {
+                    "Coord": {
+                      "x": 11,
+                      "y": 10
+                    }
+                  },
+                  "push_info": {
+                    "push_start_frame_id": 17,
+                    "pushed_by": 1,
+                    "pushing": null
+                  }
+                }
+              },
+              "move_cooldown": 0,
+              "pos": {
+                "Coord": {
+                  "x": 10,
+                  "y": 10
+                }
+              }
+            }
+          ]
+        },
+        "rules_state": {
+          "game_id": 0,
+          "fst": {
+            "type": "Lobby",
+            "time_with_all_players_in_ready_zone": 0,
+            "raft_pos": 8.0
+          },
+          "config": {
+            "required_win_count": 3,
+            "minimum_players": 2,
+            "bypass_lobby": false
+          }
+        },
+        "player_inputs": {
+          "inputs": []
+        }
+      }
+    },
+    {
+      "frame_id": 20,
+      "inputs": {
+        "inputs": []
+      },
+      "expected_state": {
+        "time_us": 333320,
+        "frame_id": 20,
+        "player_states": {
+          "inner": [
+            null,
+            {
+              "id": 1,
+              "move_state": {
+                "Moving": {
+                  "remaining_us": 66664,
+                  "target": {
+                    "Coord": {
+                      "x": 10,
+                      "y": 10
+                    }
+                  },
+                  "push_info": {
+                    "push_start_frame_id": 17,
+                    "pushed_by": null,
+                    "pushing": 2
+                  }
+                }
+              },
+              "move_cooldown": 0,
+              "pos": {
+                "Coord": {
+                  "x": 9,
+                  "y": 10
+                }
+              }
+            },
+            {
+              "id": 2,
+              "move_state": {
+                "Moving": {
+                  "remaining_us": 26666,
+                  "target": {
+                    "Coord": {
+                      "x": 11,
+                      "y": 10
+                    }
+                  },
+                  "push_info": {
+                    "push_start_frame_id": 17,
+                    "pushed_by": 1,
+                    "pushing": null
+                  }
+                }
+              },
+              "move_cooldown": 0,
+              "pos": {
+                "Coord": {
+                  "x": 10,
+                  "y": 10
+                }
+              }
+            }
+          ]
+        },
+        "rules_state": {
+          "game_id": 0,
+          "fst": {
+            "type": "Lobby",
+            "time_with_all_players_in_ready_zone": 0,
+            "raft_pos": 8.0
+          },
+          "config": {
+            "required_win_count": 3,
+            "minimum_players": 2,
+            "bypass_lobby": false
+          }
+        },
+        "player_inputs": {
+          "inputs": []
+        }
+      }
+    },
+    {
+      "frame_id": 21,
+      "inputs": {
+        "inputs": []
+      },
+      "expected_state": {
+        "time_us": 349986,
+        "frame_id": 21,
+        "player_states": {
+          "inner": [
+            null,
+            {
+              "id": 1,
+              "move_state": {
+                "Moving": {
+                  "remaining_us": 49998,
+                  "target": {
+                    "Coord": {
+                      "x": 10,
+                      "y": 10
+                    }
+                  },
+                  "push_info": {
+                    "push_start_frame_id": 17,
+                    "pushed_by": null,
+                    "pushing": 2
+                  }
+                }
+              },
+              "move_cooldown": 0,
+              "pos": {
+                "Coord": {
+                  "x": 9,
+                  "y": 10
+                }
+              }
+            },
+            {
+              "id": 2,
+              "move_state": {
+                "Moving": {
+                  "remaining_us": 10000,
+                  "target": {
+                    "Coord": {
+                      "x": 11,
+                      "y": 10
+                    }
+                  },
+                  "push_info": {
+                    "push_start_frame_id": 17,
+                    "pushed_by": 1,
+                    "pushing": null
+                  }
+                }
+              },
+              "move_cooldown": 0,
+              "pos": {
+                "Coord": {
+                  "x": 10,
+                  "y": 10
+                }
+              }
+            }
+          ]
+        },
+        "rules_state": {
+          "game_id": 0,
+          "fst": {
+            "type": "Lobby",
+            "time_with_all_players_in_ready_zone": 0,
+            "raft_pos": 8.0
+          },
+          "config": {
+            "required_win_count": 3,
+            "minimum_players": 2,
+            "bypass_lobby": false
+          }
+        },
+        "player_inputs": {
+          "inputs": []
+        }
+      }
+    },
+    {
+      "frame_id": 22,
+      "inputs": {
+        "inputs": []
+      },
+      "expected_state": {
+        "time_us": 366652,
+        "frame_id": 22,
+        "player_states": {
+          "inner": [
+            null,
+            {
+              "id": 1,
+              "move_state": {
+                "Moving": {
+                  "remaining_us": 33332,
+                  "target": {
+                    "Coord": {
+                      "x": 10,
+                      "y": 10
+                    }
+                  },
+                  "push_info": {
+                    "push_start_frame_id": 17,
+                    "pushed_by": null,
+                    "pushing": 2
+                  }
+                }
+              },
+              "move_cooldown": 0,
+              "pos": {
+                "Coord": {
+                  "x": 9,
+                  "y": 10
+                }
+              }
+            },
+            {
+              "id": 2,
+              "move_state": "Stationary",
+              "move_cooldown": 0,
+              "pos": {
+                "Coord": {
+                  "x": 11,
+                  "y": 10
+                }
+              }
+            }
+          ]
+        },
+        "rules_state": {
+          "game_id": 0,
+          "fst": {
+            "type": "Lobby",
+            "time_with_all_players_in_ready_zone": 0,
+            "raft_pos": 8.0
+          },
+          "config": {
+            "required_win_count": 3,
+            "minimum_players": 2,
+            "bypass_lobby": false
+          }
+        },
+        "player_inputs": {
+          "inputs": []
+        }
+      }
+    },
+    {
+      "frame_id": 23,
+      "inputs": {
+        "inputs": []
+      },
+      "expected_state": {
+        "time_us": 383318,
+        "frame_id": 23,
+        "player_states": {
+          "inner": [
+            null,
+            {
+              "id": 1,
+              "move_state": {
+                "Moving": {
+                  "remaining_us": 16666,
+                  "target": {
+                    "Coord": {
+                      "x": 10,
+                      "y": 10
+                    }
+                  },
+                  "push_info": {
+                    "push_start_frame_id": 17,
+                    "pushed_by": null,
+                    "pushing": 2
+                  }
+                }
+              },
+              "move_cooldown": 0,
+              "pos": {
+                "Coord": {
+                  "x": 9,
+                  "y": 10
+                }
+              }
+            },
+            {
+              "id": 2,
+              "move_state": "Stationary",
+              "move_cooldown": 0,
+              "pos": {
+                "Coord": {
+                  "x": 11,
+                  "y": 10
+                }
+              }
+            }
+          ]
+        },
+        "rules_state": {
+          "game_id": 0,
+          "fst": {
+            "type": "Lobby",
+            "time_with_all_players_in_ready_zone": 0,
+            "raft_pos": 8.0
+          },
+          "config": {
+            "required_win_count": 3,
+            "minimum_players": 2,
+            "bypass_lobby": false
+          }
+        },
+        "player_inputs": {
+          "inputs": []
+        }
+      }
+    },
+    {
+      "frame_id": 24,
+      "inputs": {
+        "inputs": []
+      },
+      "expected_state": {
+        "time_us": 399984,
+        "frame_id": 24,
+        "player_states": {
+          "inner": [
+            null,
+            {
+              "id": 1,
+              "move_state": {
+                "Moving": {
+                  "remaining_us": 0,
+                  "target": {
+                    "Coord": {
+                      "x": 10,
+                      "y": 10
+                    }
+                  },
+                  "push_info": {
+                    "push_start_frame_id": 17,
+                    "pushed_by": null,
+                    "pushing": 2
+                  }
+                }
+              },
+              "move_cooldown": 0,
+              "pos": {
+                "Coord": {
+                  "x": 9,
+                  "y": 10
+                }
+              }
+            },
+            {
+              "id": 2,
+              "move_state": "Stationary",
+              "move_cooldown": 0,
+              "pos": {
+                "Coord": {
+                  "x": 11,
+                  "y": 10
+                }
+              }
+            }
+          ]
+        },
+        "rules_state": {
+          "game_id": 0,
+          "fst": {
+            "type": "Lobby",
+            "time_with_all_players_in_ready_zone": 0,
+            "raft_pos": 8.0
+          },
+          "config": {
+            "required_win_count": 3,
+            "minimum_players": 2,
+            "bypass_lobby": false
+          }
+        },
+        "player_inputs": {
+          "inputs": []
+        }
+      }
+    }
+  ],
+  "end": {
+    "frame_id": 24,
+    "frame_count": 24,
+    "expected_state": {
+      "time_us": 399984,
+      "frame_id": 24,
+      "player_states": {
+        "inner": [
+          null,
+          {
+            "id": 1,
+            "move_state": {
+              "Moving": {
+                "remaining_us": 0,
+                "target": {
+                  "Coord": {
+                    "x": 10,
+                    "y": 10
+                  }
+                },
+                "push_info": {
+                  "push_start_frame_id": 17,
+                  "pushed_by": null,
+                  "pushing": 2
+                }
+              }
+            },
+            "move_cooldown": 0,
+            "pos": {
+              "Coord": {
+                "x": 9,
+                "y": 10
+              }
+            }
+          },
+          {
+            "id": 2,
+            "move_state": "Stationary",
+            "move_cooldown": 0,
+            "pos": {
+              "Coord": {
+                "x": 11,
+                "y": 10
+              }
+            }
+          }
+        ]
+      },
+      "rules_state": {
+        "game_id": 0,
+        "fst": {
+          "type": "Lobby",
+          "time_with_all_players_in_ready_zone": 0,
+          "raft_pos": 8.0
+        },
+        "config": {
+          "required_win_count": 3,
+          "minimum_players": 2,
+          "bypass_lobby": false
+        }
+      },
+      "player_inputs": {
+        "inputs": []
+      }
+    }
+  }
+}

@@ -100,6 +100,7 @@ pub fn init_console() {
             "dump_controllers",
             Box::new(do_dump_controllers),
         ));
+        command_set.commands.push(Command::new("replay", Box::new(do_replay)));
         command_set.commands.push(Command::new("skip_title", Box::new(do_skip_title)));
         command_set.commands.push(Command::new("start_round", Box::new(do_start_round)));
         g_console = MaybeUninit::new(Console::new(command_set));
@@ -507,6 +508,7 @@ fn do_new(args: &[&str], client: &mut Client) {
     }
 
     big!("New Level Seed '{}'", seed);
+    client.stop_gameplay_recording("manual new-game reset");
     let mut config = client.timeline.top_state().rules_state.config.clone();
     config.bypass_lobby = true;
     client.timeline = Timeline::from_seed(config, &seed);
@@ -649,6 +651,52 @@ fn do_exit(args: &[&str], client: &mut Client) {
     client.exit = true;
 }
 
+fn do_replay(args: &[&str], client: &mut Client) {
+    let result = match args {
+        ["start"] => {
+            if client.title_screen.is_some() {
+                err("Leave the title screen and join the intended players before recording.");
+                return;
+            }
+            client.gameplay_recording.start(&client.timeline).map(|()| {
+                info!("Gameplay recording started after frame {}. Use 'replay stop', then 'replay save <path>'.", client.timeline.top_state().frame_id);
+            })
+        }
+        ["stop"] => client.gameplay_recording.stop().map(|()| {
+            info("Gameplay recording stopped. Use 'replay save <path>' to keep it.");
+        }),
+        ["save", path @ ..] if !path.is_empty() => {
+            let path = path.join(" ");
+            let path = path.trim();
+            let path = path.strip_prefix('"').and_then(|p| p.strip_suffix('"')).unwrap_or(path);
+            client.gameplay_recording.save(path).map(|()| {
+                info!("Saved gameplay recording to '{}'.", path);
+            })
+        }
+        ["discard"] => client.gameplay_recording.discard().map(|()| {
+            info("Discarded in-memory gameplay recording. Saved files are unchanged.");
+        }),
+        ["status"] => {
+            if let Some(replay) = client.gameplay_recording.replay() {
+                let status = if client.gameplay_recording.is_recording() { "recording" } else { "stopped" };
+                info!("Gameplay replay: {}, {} frames, range {}..={}, unsaved: {}.",
+                    status, replay.end.frame_count, replay.header.initial.state.frame_id,
+                    replay.end.frame_id, client.gameplay_recording.has_unsaved_capture());
+            } else {
+                info("No gameplay recording.");
+            }
+            Ok(())
+        }
+        _ => {
+            err("Usage: replay start | stop | save <path> | status | discard");
+            return;
+        }
+    };
+    if let Err(error) = result {
+        err!("Gameplay recording: {}", error);
+    }
+}
+
 fn do_skip_title(args: &[&str], client: &mut Client) {
     if (args.len() != 0) {
         err!("Expected no arguments to skip_title, got {}", args.len());
@@ -677,6 +725,7 @@ fn do_start_round(args: &[&str], client: &mut Client) {
         }
     }
 
+    client.stop_gameplay_recording("start_round");
     client.title_screen = None;
     client.pause = None;
 

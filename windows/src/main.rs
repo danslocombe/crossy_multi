@@ -224,6 +224,7 @@ fn main() {
             }
 
             console::tick(&mut client);
+            client.check_gameplay_recording();
 
             {
                 raylib_sys::BeginTextureMode(framebuffer);
@@ -309,6 +310,9 @@ fn main() {
             //raylib_sys::UnloadTexture(texture);
 
             c_string_temp_allocator.assume_init_mut().clear();
+        }
+        if client.gameplay_recording.has_unsaved_capture() {
+            console::err("Exiting with an unsaved gameplay recording. Use 'replay stop' and 'replay save <path>' before exiting to keep captures.");
         }
     }
 }
