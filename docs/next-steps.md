@@ -1,7 +1,18 @@
 # Next steps: towards a free full release
 
 December 2026. Goal: tidy up, test Remote Play Together, add some polish (a more engaging lobby, one more
-biome), and release the full game for free. `docs/progress.md` covers what's already done.
+biome), and release the full game for free, ideally in time for the Steam couch co-op festival in February.
+`docs/progress.md` covers what's already done.
+
+## Decisions so far
+
+- **Screen movement**: a baseline upward scroll that starts after a short delay and gets progressively faster.
+  Solves both stalled rounds (4.1) and flat difficulty (4.2).
+- **Bots**: naive bots for solo play and empty slots (4.3), starting from the old web client's `GoUpAI`.
+- **Unlocks on winning**: outfits (or hats) unlocked by winning games; worth trying. Biomes still to discuss.
+- **Remote Play Together**: an option for the festival if it feels good enough. Unlike the old rollback work it
+  needs no netcode (the game only runs on the host; Steam streams video out and input back), so the risk is
+  feel under streaming latency (roughly 50-100ms), not desyncs.
 
 ## 1. Loose ends (small, do first)
 
@@ -122,6 +133,29 @@ carry anything), so gating content behind skill can mean a new group never sees 
 - Once a biome has been reached, it can be picked as the starting biome from the lobby.
 - Unlocks, if any, are cosmetic (hats, skins: there are 9 skins today) and come from playing (rounds played,
   biomes reached), not from winning.
+
+## Screen movement: proposal
+
+In `core` (simulation, so constants in code, not config):
+
+- `RoundState` gains the round's elapsed time. After `delay` (~4s) the screen scrolls up at
+  `speed = min(base + ramp * t, max)` rows per second (e.g. 0.3 rows/s rising to ~1.5 over a minute; a hop is
+  1 row in ~0.13s, so it's always survivable by moving). Track the scrolled position in integer sub-row units so
+  it stays deterministic.
+- `screen_y = min(leader - 6, scroll_y)`, as now but with the scroll as a floor; the off-the-bottom kill rule is
+  unchanged.
+- Client: maybe a cue when the scroll starts (a sound, the bottom edge flashing).
+- Tests: rounds now end without anyone moving, so `game_winner` (p1 stands still) changes, and the recorded
+  3-0 game probably won't replay the same any more; re-record it. Add a test that an idle round ends.
+
+## Bots: proposal
+
+- Port `GoUpAI` (`web-client/src/ai/go_up.rs`): it reads `GameState` and the map each tick and returns an
+  `Input`, with some randomness and "careful" waits.
+- A bot is another input source in `PlayerInputController`, next to the keyboards and pads; it joins like a
+  device does. Bots never record and are excluded from functional test device numbering.
+- Console `add_bot` / `remove_bot` first; a lobby signpost later. With bots, one player can start a game.
+- Bots also make good soak tests (long bot-only runs checked for determinism).
 
 ## Suggested order
 
