@@ -467,7 +467,7 @@ impl Client {
 
         let extra_rows = (margin + 7) / 8;
         let ground = false;
-        self.draw_background(screen_y - extra_rows, ground);
+        self.draw_background(screen_y - extra_rows, ground, extra_rows);
         self.draw_on_water(screen_y - extra_rows);
         self.actor_controller.draw();
         self.draw_entities();
@@ -479,8 +479,9 @@ impl Client {
     }}
 
     // Background rows from screen_y down: the checkerboard ground (if ground) and row furniture (trees,
-    // blocks, the barrier).
-    unsafe fn draw_background(&self, screen_y: i32, ground: bool) { unsafe {
+    // blocks, the barrier). edge_cols extends the walls at the screen edges that many tiles past each side,
+    // for the reflection prepass's margin, so the rippled reflection reaches the edge of the screen.
+    unsafe fn draw_background(&self, screen_y: i32, ground: bool, edge_cols: i32) { unsafe {
         let top = self.timeline.top_state();
         let round_id = top.get_round_id();
         let rows = self.timeline.map.get_row_view(round_id, screen_y);
@@ -586,6 +587,19 @@ impl Client {
                 sprites::draw("block", 0, (19.0 - 6.0) * 8.0, y as f32 * 8.0);
             }
 
+            // Walls carry on past the screen edges.
+            let edge_sprite = match &row.row_type {
+                RowType::Bushes(_) | RowType::Path { .. } | RowType::IcyRow(_) | RowType::LobbyRiverBankLower => Some(("tree_top", 1)),
+                RowType::StartingBarrier => Some(("block", 0)),
+                _ => None,
+            };
+            if let Some((sprite, image_index)) = edge_sprite {
+                for i in 1..=edge_cols {
+                    sprites::draw(sprite, image_index, -i as f32 * 8.0, y as f32 * 8.0);
+                    sprites::draw(sprite, image_index, (19 + i) as f32 * 8.0, y as f32 * 8.0);
+                }
+            }
+
             if let RowType::StartingBarrier = row.row_type {
                 for i in 0..=6 {
                     sprites::draw("block", 0, i as f32 * 8.0, y as f32 * 8.0);
@@ -644,7 +658,8 @@ impl Client {
 
         let screen_y = self.camera.y as i32 / 8;
         let ground = true;
-        self.draw_background(screen_y, ground);
+        let edge_cols = 0;
+        self.draw_background(screen_y, ground, edge_cols);
 
         if let Some(scene) = reflection {
             let blocks = crate::reflection::water_blocks(&self.timeline.map, top.get_round_id(), screen_y);
