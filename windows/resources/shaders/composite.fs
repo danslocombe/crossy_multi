@@ -2,7 +2,8 @@
 // Keep it close to that file so later changes port across; differences are marked "Road Toads:".
 //
 // Road Toads:
-// - No bloom (lightTexture) or fluid (fluidTexture) inputs: Road Toads has no lighting buffer or fluid sim.
+// - No fluid (fluidTexture) input: Road Toads has no fluid sim. Bloom (lightTexture) is the blurred light target
+//   from src/lighting.rs.
 // - The RGB aperture grille is sized in screen pixels (crtMaskPixelSize). Crunda sizes it per source pixel,
 //   which works for its 640x480 framebuffer but would tint whole 160px game pixels red, green or blue here.
 //   Scanlines stay per source row (one per game row).
@@ -15,10 +16,12 @@ in vec2 fragTexCoord;
 in vec4 fragColor;
 
 uniform sampler2D texture0;
+uniform sampler2D lightTexture;
 
 uniform vec4 colDiffuse;
 uniform int iTime;
 uniform float amp;
+uniform float bloomBlend;
 uniform float jitterEffectMult;
 uniform float shaderAmpEffectStart;
 uniform float shaderAmpEffectFull;
@@ -209,7 +212,10 @@ void main()
         texColor += sampleCrtSource(texture0, sampleCoord);
     }
 
-    // Road Toads: no bloom or fluid layers.
+    vec4 fromLightingTexture = texture(lightTexture, sampleCoord);
+    texColor += bloomBlend * fromLightingTexture;
+
+    // Road Toads: no fluid layer.
 
     texColor = applyCrtMask(texColor, pos);
     texColor = applyCrtToneCurve(texColor);

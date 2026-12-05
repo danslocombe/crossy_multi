@@ -1,6 +1,6 @@
 // Draws the 160x160 framebuffer to the window through the CRT screen shader (resources/shaders/composite.fs).
 // Ported from Crunda's client/src/framebuffer_shader.rs (CompositeShader and FramebufferShaderConfig), without
-// the bloom, fluid, noise dump and transition passes Road Toads doesn't have.
+// the fluid, noise dump and transition passes Road Toads doesn't have. The bloom light comes from lighting.rs.
 
 use std::mem::MaybeUninit;
 
@@ -51,6 +51,8 @@ pub struct ScreenShader {
     shader: raylib_sys::Shader,
     loc_i_time: i32,
     loc_amp: i32,
+    loc_light_texture: i32,
+    loc_bloom_blend: i32,
     loc_jitter_effect_mult: i32,
     loc_shader_amp_effect_start: i32,
     loc_shader_amp_effect_full: i32,
@@ -80,6 +82,8 @@ impl ScreenShader {
             shader,
             loc_i_time: location(shader, "iTime"),
             loc_amp: location(shader, "amp"),
+            loc_light_texture: location(shader, "lightTexture"),
+            loc_bloom_blend: location(shader, "bloomBlend"),
             loc_jitter_effect_mult: location(shader, "jitterEffectMult"),
             loc_shader_amp_effect_start: location(shader, "shaderAmpEffectStart"),
             loc_shader_amp_effect_full: location(shader, "shaderAmpEffectFull"),
@@ -100,7 +104,8 @@ impl ScreenShader {
 
     // Draws the framebuffer to the window through the shader. `noise` is VisualEffects::noise; the player's
     // settings turn off the CRT look (crt), the edge darkening (vignette) and the disturbance (flashing).
-    pub fn draw_framebuffer(&self, i_time: i32, noise: f32, texture: raylib_sys::Texture, mapping_info: &FrameBufferToScreenInfo) {
+    // light_texture is the blurred bloom light, added at bloom_blend.
+    pub fn draw_framebuffer(&self, i_time: i32, noise: f32, texture: raylib_sys::Texture, light_texture: raylib_sys::Texture, bloom_blend: f32, mapping_info: &FrameBufferToScreenInfo) {
         let cfg = screen_shader_config();
         let settings = crate::settings::get();
 
@@ -114,6 +119,7 @@ impl ScreenShader {
 
         set_int(self.shader, self.loc_i_time, i_time);
         set_float(self.shader, self.loc_amp, amp);
+        set_float(self.shader, self.loc_bloom_blend, bloom_blend);
         set_float(self.shader, self.loc_jitter_effect_mult, cfg.jitter_effect_mult);
         set_float(self.shader, self.loc_shader_amp_effect_start, cfg.shader_amp_effect_start.max(0.0));
         set_float(self.shader, self.loc_shader_amp_effect_full, cfg.shader_amp_effect_full.max(0.0));
@@ -132,6 +138,7 @@ impl ScreenShader {
 
         unsafe {
             raylib_sys::BeginShaderMode(self.shader);
+            raylib_sys::SetShaderValueTexture(self.shader, self.loc_light_texture, light_texture);
             raylib_sys::DrawTexturePro(texture, mapping_info.source, mapping_info.destination, raylib_sys::Vector2 { x: 0.0, y: 0.0 }, 0.0, WHITE);
             raylib_sys::EndShaderMode();
         }

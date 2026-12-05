@@ -638,6 +638,16 @@ pub struct Car {
 }
 
 impl Car {
+    // Headlights at the front of the car, into the light target (lighting.rs).
+    pub fn draw_headlights(&self, col: raylib_sys::Color, radius: f32) {
+        let xx = self.pos.x - spr_car_width as f32 * 0.5;
+        let front_x = if self.flipped { xx + 1.0 } else { xx + spr_car_width as f32 - 1.0 };
+        let y = self.pos.y - spr_car_height as f32 * 0.5 + 10.0;
+        unsafe {
+            raylib_sys::DrawCircleV(crate::to_vector2(V2::new(front_x, y)), radius, col);
+        }
+    }
+
     pub fn new(id: i32, pos: V2) -> Self {
         Self {
             id,
@@ -750,6 +760,14 @@ pub struct Crown {
 }
 
 impl Crown {
+    // The crown as light, into the light target (lighting.rs).
+    pub fn draw_glow(&self, opacity: f32) {
+        if self.t >= self.t_visible {
+            let tint = sprites::with_opacity(crate::WHITE, opacity);
+            sprites::draw_scaled_tinted("crown", self.image_index as usize, self.pos.x, self.pos.y, 1.0, tint);
+        }
+    }
+
     pub fn new(id: i32, pos: V2) -> Self {
         Self {
             id,
