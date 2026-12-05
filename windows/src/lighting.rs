@@ -142,29 +142,36 @@ impl Lighting {
 
     // The shade's clear colour: white (no shading) to darkness_tint as darkness goes 0 to 1.
     pub fn shade_clear_color(&self) -> raylib_sys::Color {
-        crate::lerp_color_rgba(crate::WHITE, *lighting_config().darkness_tint, self.darkness)
+        crate::lerp_color_rgba(PURE_WHITE, *lighting_config().darkness_tint, self.darkness)
     }
 
-    // A player's light into the bound shade target, additively. center in pixels.
-    pub fn draw_player_light(center: V2) {
+    // What a light adds to the shade at full strength: the gap from the shade's clear colour up to white, so
+    // a light at strength a (alpha) brightens the shade by exactly a of the way to unshaded.
+    pub fn light_color(&self) -> raylib_sys::Color {
+        let shade = self.shade_clear_color();
+        raylib_sys::Color { r: 255 - shade.r, g: 255 - shade.g, b: 255 - shade.b, a: 255 }
+    }
+
+    // A player's light into the bound shade target, additively. center in pixels; col from light_color.
+    pub fn draw_player_light(center: V2, col: raylib_sys::Color) {
         let cfg = lighting_config();
-        let white = crate::WHITE;
-        let clear = raylib_sys::Color { r: 255, g: 255, b: 255, a: 0 };
         let radius = cfg.player_light_radius.max(0.0);
         let falloff = cfg.player_light_falloff.max(0.0);
         unsafe {
-            raylib_sys::DrawCircleV(crate::to_vector2(center), radius, white);
+            raylib_sys::DrawCircleV(crate::to_vector2(center), radius, col);
+        }
 
-            if cfg.player_light_bands <= 0 {
-                raylib_sys::DrawCircleGradient(center.x as i32, center.y as i32, radius + falloff, white, clear);
-                return;
-            }
+        if cfg.player_light_bands <= 0 {
+            draw_radial_falloff(center, radius, falloff, col);
+            return;
+        }
 
-            // Rings, each adding an equal share, so the light steps down from full at radius to none at the edge.
-            let bands = cfg.player_light_bands;
-            let share = raylib_sys::Color { r: 255, g: 255, b: 255, a: (255 / (bands + 1)) as u8 };
-            for i in 1..=bands {
-                let r = radius + falloff * i as f32 / bands as f32;
+        // Rings, each adding an equal share, so the light steps down from full at radius to none at the edge.
+        let bands = cfg.player_light_bands;
+        let share = raylib_sys::Color { a: (255 / (bands + 1)) as u8, ..col };
+        for i in 1..=bands {
+            let r = radius + falloff * i as f32 / bands as f32;
+            unsafe {
                 raylib_sys::DrawCircleV(crate::to_vector2(center), r, share);
             }
         }
@@ -197,6 +204,62 @@ impl Lighting {
     }
 }
 
+// Not crate::WHITE, which is the palette's warm white (fff1e8) and would tint everything it multiplies.
+const PURE_WHITE: raylib_sys::Color = raylib_sys::Color { r: 255, g: 255, b: 255, a: 255 };
+
+// Light fading from full at radius to none at radius + falloff (smoothstep), as thin rings so it stays round
+// and smooth; raylib's DrawCircleGradient is a coarse fan with one linear step, which shows spokes.
+fn draw_radial_falloff(center: V2, radius: f32, falloff: f32, col: raylib_sys::Color) {
+    const RINGS: usize = 12;
+    const SEGMENTS: usize = 64;
+    if falloff <= 0.0 {
+        return;
+    }
+
+    unsafe {
+        raylib_sys::rlDisableBackfaceCulling();
+        raylib_sys::rlBegin(raylib_sys::RL_TRIANGLES as i32);
+        for ring in 0..RINGS {
+            let t0 = ring as f32 / RINGS as f32;
+            let t1 = (ring + 1) as f32 / RINGS as f32;
+            let r0 = radius + falloff * t0;
+            let r1 = radius + falloff * t1;
+            let a0 = (255.0 * (1.0 - smoothstep(t0))) as u8;
+            let a1 = (255.0 * (1.0 - smoothstep(t1))) as u8;
+
+            for seg in 0..SEGMENTS {
+                let angle0 = std::f32::consts::TAU * seg as f32 / SEGMENTS as f32;
+                let angle1 = std::f32::consts::TAU * (seg + 1) as f32 / SEGMENTS as f32;
+                let d0 = V2::new(angle0.cos(), angle0.sin());
+                let d1 = V2::new(angle1.cos(), angle1.sin());
+
+                light_vertex(center + d0 * r0, col, a0);
+                light_vertex(center + d0 * r1, col, a1);
+                light_vertex(center + d1 * r1, col, a1);
+
+                light_vertex(center + d0 * r0, col, a0);
+                light_vertex(center + d1 * r1, col, a1);
+                light_vertex(center + d1 * r0, col, a0);
+            }
+        }
+        raylib_sys::rlEnd();
+        raylib_sys::rlDrawRenderBatchActive();
+        raylib_sys::rlEnableBackfaceCulling();
+    }
+}
+
+fn smoothstep(t: f32) -> f32 {
+    let t = t.clamp(0.0, 1.0);
+    t * t * (3.0 - 2.0 * t)
+}
+
+fn light_vertex(p: V2, col: raylib_sys::Color, alpha: u8) {
+    unsafe {
+        raylib_sys::rlColor4ub(col.r, col.g, col.b, alpha);
+        raylib_sys::rlVertex2f(p.x, p.y);
+    }
+}
+
 // A render target's texture drawn upright at (0, 0), size x size. Render textures are stored bottom-up.
 fn draw_target(target: raylib_sys::RenderTexture2D, size: f32) {
     let w = target.texture.width as f32;
@@ -208,7 +271,7 @@ fn draw_target(target: raylib_sys::RenderTexture2D, size: f32) {
             raylib_sys::Rectangle { x: 0.0, y: 0.0, width: size, height: size },
             raylib_sys::Vector2 { x: 0.0, y: 0.0 },
             0.0,
-            crate::WHITE);
+            PURE_WHITE);
     }
 }
 

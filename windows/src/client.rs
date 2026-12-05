@@ -460,9 +460,10 @@ impl Client {
         if self.lighting.darkness > 0.0 {
             raylib_sys::BeginMode2D(self.camera.to_raylib());
             raylib_sys::BeginBlendMode(raylib_sys::BlendMode::BLEND_ADDITIVE as i32);
+            let light_color = self.lighting.light_color();
             for player in self.entities.players.inner.iter() {
                 if player.is_drawn() {
-                    crate::lighting::Lighting::draw_player_light(player.light_center());
+                    crate::lighting::Lighting::draw_player_light(player.light_center(), light_color);
                 }
             }
             raylib_sys::EndBlendMode();
