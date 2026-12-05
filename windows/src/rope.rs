@@ -49,11 +49,9 @@ pub fn tick_wind(wind_norm: f32, rand: FroggyRand) -> f32 {
     wind
 }
 
-pub fn wind_force(wind_norm: f32) -> ConstantForce {
+pub fn wind_force(wind_norm: f32) -> Force {
     let cfg = rope_config();
-    ConstantForce {
-        force: V2::new(wind_norm * cfg.wind_force, cfg.gravity),
-    }
+    Force::Constant(V2::new(wind_norm * cfg.wind_force, cfg.gravity))
 }
 
 #[derive(Default)]
@@ -61,7 +59,7 @@ pub struct RopeWorld {
     pub nodes: Vec<RopeNode>,
     pub ropes: Vec<Rope>,
     pub colliders: Vec<Collider>,
-    pub forces: Vec<Box<dyn Force>>,
+    pub forces: Vec<Force>,
 }
 
 impl RopeWorld {
@@ -113,6 +111,14 @@ impl RopeWorld {
 
         let from_0 = self.nodes[rope.from].clone();
         let to_0 = self.nodes[rope.to].clone();
+
+        // Nodes on top of each other have no direction to push apart along, and
+        // project_dist_towards would divide by zero; one NaN spreads through every
+        // rope it touches and the cloth stops drawing for good. Leave it for a tick.
+        if from_0.pos.dist2(to_0.pos) < MIN_ROPE_DIST2 {
+            return;
+        }
+
         let centre = from_0.pos + (to_0.pos - from_0.pos) * 0.5;
 
         // TODO trying to get ropes to break?
@@ -130,6 +136,14 @@ impl RopeWorld {
                 // Nothing to do, both ends fixed
                 return;
             }
+            // @FIXME A rope to a pinned node only fixes half its stretch per pass:
+            // the free end goes half_len past the midpoint, (d + L) / 2 from the pin
+            // instead of L. With constraint_iterations passes the error shrinks by
+            // 2^iterations, but ropes at the pins (curtain tops, flag pole, sail corners)
+            // are softer than the rest. The fix is
+            // `from_0.pos.project_dist_towards(to_0.pos, rope.length)` (and the mirror
+            // below); it changes the look, so it's left until someone decides they want it.
+            // Crunda's rope.rs has the same code.
             (NodeType::Fixed, NodeType::Free) => {
                 self.nodes[rope.to].pos = centre.project_dist_towards(to_0.pos, half_len);
             }
@@ -178,7 +192,7 @@ impl RopeNode {
         }
     }
 
-    fn tick(&mut self, forces: &[Box<dyn Force>], _dt_norm: f32) {
+    fn tick(&mut self, forces: &[Force], _dt_norm: f32) {
         if (self.node_type == NodeType::Fixed) {
             return;
         }
@@ -189,7 +203,9 @@ impl RopeNode {
         vel = vel.mult(rope_config().friction);
 
         for force in forces {
-            vel += force.get_force(self.pos);
+            match force {
+                Force::Constant(f) => vel += *f,
+            }
         }
 
         self.prev_pos = self.pos;
@@ -220,57 +236,15 @@ impl Rope {
 
 pub struct Collider {}
 
-pub trait Force {
-    fn get_force(&self, rope_node_pos: V2) -> V2;
+// Squared distance below which a rope's two nodes count as on top of each other.
+const MIN_ROPE_DIST2: f32 = 1e-6;
+
+// Added to every free node's velocity each tick. Crunda also has InverseSquare
+// (grass, player) and Swept (cutscenes); add variants here if they're ever needed.
+#[derive(Debug, Clone, Copy)]
+pub enum Force {
+    Constant(V2),
 }
-
-pub struct ConstantForce {
-    pub force: V2,
-}
-
-impl Force for ConstantForce {
-    fn get_force(&self, _: V2) -> V2 {
-        self.force
-    }
-}
-
-pub struct InverseSquareForce {
-    pub strength: f32,
-    pub pos: V2,
-}
-
-impl Force for InverseSquareForce {
-    fn get_force(&self, node_pos: V2) -> V2 {
-        let delta = self.pos - node_pos;
-        let d2 = delta.mag2();
-        if (d2 == 0.0) {
-            return V2::default();
-        }
-
-        let d = delta.mag();
-        let mag = self.strength / d2;
-        delta.mult(mag / d)
-    }
-}
-
-/*
-pub struct SweptForce {
-    pub push_vector: V2,
-    pub line_p0: V2,
-    pub line_p1: V2,
-    pub capsule_shape_r : f32,
-}
-
-impl Force for SweptForce {
-    fn get_force(&self, node_pos: V2) -> V2 {
-        if (!crossy_multi_core::math::is_close_to_line_segment(node_pos, self.line_p0, self.line_p1, self.capsule_shape_r)) {
-            return V2::default();
-        }
-
-        self.push_vector
-    }
-}
-    */
 
 #[derive(Default)]
 pub struct Lattice {

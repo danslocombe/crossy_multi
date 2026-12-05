@@ -62,10 +62,10 @@ impl RaftSail {
         self.wind_norm -= delta * crate::rope::rope_config().raft_motion_wind;
 
         self.flag_rope_world.forces.clear();
-        self.flag_rope_world.forces.push(Box::new(crate::rope::wind_force(self.wind_norm)));
+        self.flag_rope_world.forces.push(crate::rope::wind_force(self.wind_norm));
 
         self.sail_rope_world.forces.clear();
-        self.sail_rope_world.forces.push(Box::new(crate::rope::wind_force(self.wind_norm)));
+        self.sail_rope_world.forces.push(crate::rope::wind_force(self.wind_norm));
 
 
         self.pos = pos;

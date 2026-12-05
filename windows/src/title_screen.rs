@@ -1,7 +1,7 @@
 use crossy_multi_core::{math::V2};
 use froggy_rand::FroggyRand;
 
-use crate::{audio, client::VisualEffects, player_local::{g_all_skins, Skin}, rope::{self, ConstantForce, Lattice, NodeType, RopeWorld}, sprites, to_vector2};
+use crate::{audio, client::VisualEffects, player_local::{g_all_skins, Skin}, rope::{self, Lattice, NodeType, RopeWorld}, sprites, to_vector2};
 
 pub struct TitleScreen {
     pub t: i32,
@@ -170,7 +170,7 @@ impl Curtain {
         self.wind_norm = crate::rope::tick_wind(self.wind_norm, FroggyRand::new(self.t as u64));
 
         self.rope_world.forces.clear();
-        self.rope_world.forces.push(Box::new(crate::rope::wind_force(self.wind_norm)));
+        self.rope_world.forces.push(crate::rope::wind_force(self.wind_norm));
 
         self.rope_world.tick(1.0);
     }
