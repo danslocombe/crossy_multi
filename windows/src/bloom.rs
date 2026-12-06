@@ -2,7 +2,7 @@
 // into the light target (bloom_scale times the framebuffer's size) in Client::draw_bloom_prepass; it's blurred
 // with bloom_lightblur.fs (horizontal into blur_tmp, vertical back into light, so no pass reads the target it
 // writes) and composite.fs adds it over the screen, so it shows in screen captures but not framebuffer ones.
-// Off by default (`set bloom on`). Emitters: crowns (Crown::draw_glow). For particles and pickups later.
+// On by default (`set bloom off` to compare). Emitters: crowns (Crown::draw_glow). For particles and pickups later.
 //
 // Visual only: nothing here feeds back into the game.
 

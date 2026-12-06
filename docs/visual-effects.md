@@ -12,13 +12,13 @@ Modern effects laid over the existing pixel art: the air, water and foliage reac
 
 ## What we already have
 
-- **Bloom** (`windows/src/bloom.rs`, off by default, `set bloom on`): a light target, blur and `composite.fs` hookup ported from Crunda. Crowns are the one emitter. Glows only show on screen, not in framebuffer captures.
+- **Bloom** (`windows/src/bloom.rs`, on by default, `set bloom off`): a light target, blur and `composite.fs` hookup ported from Crunda. Crowns are the one emitter. Glows only show on screen, not in framebuffer captures.
 - **Water reflections** (`reflection.rs`): a mirrored band under the top edge of each river.
 - **Rope and cloth sim** (`rope.rs`): curtains, flag and sail. `Force` is an enum with only `Constant`.
 - **Particles as entities**: dust, bubbles, snowflakes and crowns in `entities.rs`, ticked in `tick_visuals`.
 - **Sprite outlines** (`sprites.rs`): outline textures for every frame, used for the halo and the sail cutout.
 
-One decision to make early: many of the effects below assume **bloom is on by default** (glints, glowing bugs). They should still read without it; bloom adds the glow.
+Bloom is **on by default** (decided December 2026), so glints and glowing bugs can rely on it. They should still read without it; bloom adds the glow.
 
 ## Shared groundwork
 
