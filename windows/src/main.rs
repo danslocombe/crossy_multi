@@ -47,6 +47,7 @@ mod audio;
 mod rope;
 mod grass;
 mod wear;
+mod heat_haze;
 mod title_screen;
 mod raft;
 mod settings;
@@ -451,7 +452,15 @@ unsafe fn draw_game(client: &mut Client, framebuffer: &raylib_sys::RenderTexture
     client.draw_underwater_prepass();
 
     raylib_sys::BeginTextureMode(*framebuffer);
-    client.draw(reflection);
+    client.draw_world(reflection);
+    raylib_sys::EndTextureMode();
+
+    // The world as drawn, for next frame's heat haze; before the overlays so they don't haze.
+    let camera = client.camera.to_raylib();
+    client.heat_haze.capture(framebuffer, crossy_multi_core::math::V2::new(camera.target.x, camera.target.y));
+
+    raylib_sys::BeginTextureMode(*framebuffer);
+    client.draw_overlays();
     raylib_sys::EndTextureMode();
 }}
 

@@ -3,7 +3,7 @@ See docs/scenes.md.
 
     python windows/tests/scenes/scenes.py list
     python windows/tests/scenes/scenes.py run SCENE [SCENE ...] [--capture MARKS] [--screen] [--region X,Y,W,H]
-                                          [--tag TAG] [--set KEY=VALUE ...] [--sheet]
+                                          [--tag TAG] [--set KEY=VALUE ...] [--ticks-per-frame N] [--sheet]
     python windows/tests/scenes/scenes.py compare TAG_A TAG_B [SCENE ...] [--sheet]
     python windows/tests/scenes/scenes.py find-crossing SEED [--hops N] [--max-wait N] [--step N] [--known T1,T2,...]
 
@@ -11,7 +11,9 @@ run plays each scene and saves captures to tmp/scenes/<tag>/<scene>/ (<mark>[_N]
 captured, when each mark landed, and any mark that never happened. --capture is a comma separated list of marks,
 each optionally +N ticks after (drown,drown+8); default all the scene's marks. --screen captures after the screen
 shader (1000x800) instead of the 160x160 framebuffer. --region crops (framebuffer pixels). --set adds `set KEY VALUE`
-console commands (config variants). --sheet also writes a contact sheet tmp/scenes/<tag>/<scene>.png.
+console commands (config variants). --ticks-per-frame draws every N ticks (test mode's default is 16; use 1 for
+effects that depend on the last frame drawn, like the heat haze). --sheet also writes a contact sheet
+tmp/scenes/<tag>/<scene>.png.
 
 compare reports, per capture in both runs, how many pixels differ and where, in text. --sheet adds
 tmp/scenes/compare_<a>_<b>/<scene>.png: the changed captures only (A, B, changes in magenta), cropped to the changes.
@@ -57,7 +59,7 @@ def scene_info(name):
     return about, marks
 
 
-def play(rtt_path, out_dir, capture, screen, region, sets):
+def play(rtt_path, out_dir, capture, screen, region, sets, ticks_per_frame=None):
     """Runs a scene in test mode; returns the parsed JSON."""
     os.makedirs(out_dir, exist_ok=True)
     for f in os.listdir(out_dir):
@@ -74,6 +76,8 @@ def play(rtt_path, out_dir, capture, screen, region, sets):
         cmd.append("--screen")
     if region:
         cmd += ["--region", region]
+    if ticks_per_frame:
+        cmd += ["--ticks-per-frame", str(ticks_per_frame)]
     if sets:
         cmd.append("-c")
         for key, value in sets:
@@ -125,7 +129,7 @@ def sheet(cells, path, scale):
     return True
 
 
-def run_scene(name, tag, capture, screen, region, sets, make_sheet):
+def run_scene(name, tag, capture, screen, region, sets, make_sheet, ticks_per_frame=None):
     rtt_path = os.path.join(HERE, name + ".rtt")
     if not os.path.exists(rtt_path):
         sys.exit("No scene %s; see `scenes.py list`" % name)
@@ -133,7 +137,7 @@ def run_scene(name, tag, capture, screen, region, sets, make_sheet):
     if capture is None:
         capture = "all" if marks else None
     out_dir = os.path.join(OUT_ROOT, tag, name)
-    data = play(rtt_path, out_dir, capture, screen, region, sets)
+    data = play(rtt_path, out_dir, capture, screen, region, sets, ticks_per_frame)
 
     mark_text = []
     for mark, tick in data["marks"].items():
@@ -305,6 +309,7 @@ def main(argv):
         region = None
         sets = []
         make_sheet = False
+        ticks_per_frame = None
         i = 0
         while i < len(args):
             a = args[i]
@@ -324,6 +329,9 @@ def main(argv):
                 key, _, value = args[i + 1].partition("=")
                 sets.append((key, value or "true"))
                 i += 2
+            elif a == "--ticks-per-frame":
+                ticks_per_frame = int(args[i + 1])
+                i += 2
             elif a == "--sheet":
                 make_sheet = True
                 i += 1
@@ -333,7 +341,7 @@ def main(argv):
         if not names:
             sys.exit("run SCENE [SCENE ...]; see `scenes.py list`")
         for name in names:
-            run_scene(name, tag, capture, screen, region, sets, make_sheet)
+            run_scene(name, tag, capture, screen, region, sets, make_sheet, ticks_per_frame)
         return
     if cmd == "compare":
         positional = [a for a in args if not a.startswith("--")]

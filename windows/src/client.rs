@@ -35,6 +35,7 @@ pub struct Client {
     pub river_life: crate::river_life::RiverLife,
     pub grass: crate::grass::GrassField,
     pub wear: crate::wear::Wear,
+    pub heat_haze: crate::heat_haze::HeatHaze,
 
     pub big_text_controller: crate::bigtext::BigTextController,
     pub player_input_controller: PlayerInputController,
@@ -190,6 +191,7 @@ impl Client {
             river_life: crate::river_life::RiverLife::new(),
             grass: crate::grass::GrassField::new(),
             wear: crate::wear::Wear::new(),
+            heat_haze: crate::heat_haze::HeatHaze::load(),
             big_text_controller: Default::default(),
             player_input_controller: PlayerInputController::default(),
             prev_rules: Default::default(),
@@ -937,9 +939,10 @@ impl Client {
         }
     }
 
-    // The world and overlays, into the bound framebuffer. reflection is this frame's prepass, if any.
-    // Must not change state, so a frame can be drawn more than once (the reflection prepass draws it too).
-    pub unsafe fn draw(&self, reflection: Option<ReflectionScene>) { unsafe {
+    // The world (everything but the overlays), into the bound framebuffer. reflection is this frame's prepass, if
+    // any. Doesn't change state, but the heat haze reads the last frame drawn (heat_haze.rs), so drawing a frame
+    // twice doesn't give the same picture.
+    pub unsafe fn draw_world(&self, reflection: Option<ReflectionScene>) { unsafe {
         let top = self.timeline.top_state();
 
         raylib_sys::BeginMode2D(self.camera.to_raylib());
@@ -1000,8 +1003,15 @@ impl Client {
         self.draw_entities(true);
         self.draw_sail_cutouts();
 
-        raylib_sys::EndMode2D();
+        let camera = self.camera.to_raylib();
+        self.heat_haze.draw(&self.timeline.map, top.get_round_id(), screen_y, V2::new(camera.target.x, camera.target.y), self.visual_effects.t as f32);
 
+        raylib_sys::EndMode2D();
+    }}
+
+    // The overlays over the world (key hints, the title screen, big text, the whiteout, the pause menu), into the
+    // bound framebuffer, after draw_world. Doesn't change state.
+    pub unsafe fn draw_overlays(&self) { unsafe {
         if (self.entities.players.inner.len() == 0)
         {
             let bpos = V2::new(60.0, 60.0);

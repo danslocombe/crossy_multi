@@ -77,6 +77,7 @@ pub fn init_config_watcher() {
         register_config!(registrations, RiverLifeConfig, crate::river_life::g_river_life_config);
         register_config!(registrations, GrassConfig, crate::grass::g_grass_config);
         register_config!(registrations, WearConfig, crate::wear::g_wear_config);
+        register_config!(registrations, HeatHazeConfig, crate::heat_haze::g_heat_haze_config);
 
         let config_directory = config_directory();
         let mut manager = ConfigManager::init(registrations);
