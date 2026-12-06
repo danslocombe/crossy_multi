@@ -1,0 +1,110 @@
+# Visual effects: Animal Well style polish
+
+Modern effects laid over the existing pixel art: the air, water and foliage reacting to what moves through them. Prioritised from the brainstorm (December 2026). Related: `polish_notes.md`, `docs/brainstorm.md`.
+
+## Ground rules
+
+- **The base look stays.** The darkness experiment (shading the scene away from the players) was tried and removed: it fought the bright, readable board. Effects here are local, mostly additive, and driven by movement, not changes to the whole scene.
+- **Readability first.** Nothing draws over players or cars in a way that hides them; effects sit under entities or are faint and brief.
+- **Visual only.** Nothing feeds back into `core`. Randomness comes from `FroggyRand` keyed off ticks and positions, so captures with a fixed `--seed` and `--input-file` repeat frame for frame.
+- **Drawing doesn't change state.** Animation and spawning go in `tick_visuals` (or `Client::tick`), never in `draw`.
+- **Config, not constants.** Every tunable goes in an ini struct, so it can be tuned live.
+
+## What we already have
+
+- **Bloom** (`windows/src/bloom.rs`, off by default, `set bloom on`): a light target, blur and `composite.fs` hookup ported from Crunda. Crowns are the one emitter. Glows only show on screen, not in framebuffer captures.
+- **Water reflections** (`reflection.rs`): a mirrored band under the top edge of each river.
+- **Rope and cloth sim** (`rope.rs`): curtains, flag and sail. `Force` is an enum with only `Constant`.
+- **Particles as entities**: dust, bubbles, snowflakes and crowns in `entities.rs`, ticked in `tick_visuals`.
+- **Sprite outlines** (`sprites.rs`): outline textures for every frame, used for the halo and the sail cutout.
+
+One decision to make early: many of the effects below assume **bloom is on by default** (glints, glowing bugs). They should still read without it; bloom adds the glow.
+
+## Shared groundwork
+
+Several items need the same pieces. Build them with the first item that needs them, not up front.
+
+- **Hooks for player events.** Hop start and death (with cause) are already handled in `PlayerLocal::tick` (dust on hop, `kill_animation`); landing is when a move finishes there. Effects should spawn from the same places.
+- **Where the logs are.** Lily pads and logs are recreated from `map.get_lillipads` every tick, so they have no stable identity. Wakes and ripples have to come from positions plus the river row's direction and speed, not from per-log state.
+- **A wind field.** A cheap CPU wind (slow `FroggyRand` noise plus gusts pushed out by passing cars) that motes, bugs and grass sample. The existing `tick_wind` for the cloth is the seed of this. Later, the fluid sim (item 8) could replace it behind the same interface.
+
+## Priorities
+
+### 1. River ripples and splashes
+
+The river reacts to everything touching it.
+
+- **Ripples**: expanding rings (1px, fading) when a player lands on a log or lily pad, when someone drowns, and where logs meet the water.
+- **Splashes**: droplet particles on drowning and on hard landings, alongside the existing bubbles.
+- **Log wakes**: foam pixels trailing behind each moving log, and small ripples breaking off its ends, so even an empty river moves.
+- **How**: ripple and droplet entities like dust and bubbles. Wakes spawn per tick from log positions and the row's flow direction, keyed off tick and position. Ripples draw after the water and its reflection band, before logs and players.
+- **Effort**: small to medium. Sets up the particle patterns everything else uses.
+- **Open**: should ripples bend the reflection band (a distortion term in `mirror.fs`), or stay simple rings? Start with rings.
+
+### 2. River glints, motes and riverbed life
+
+Make the water feel deep and inhabited.
+
+- **Glints**: occasional sparkle pixels on the water that catch bloom, more of them in the reflection band.
+- **Motes**: midge swarms and drifting seeds just above the water, moving on the wind field.
+- **Riverbed life**: shadows of fish gliding under the surface, weeds swaying with the current, water striders skating near the banks. Drawn under logs at low contrast so they never read as hazards.
+- **How**: entities spawned per river row as it scrolls on, keyed off the row's y. Glints are bloom emitters.
+- **Effort**: small per creature; the wind field makes motes work.
+- **Open**: how busy can a river get before it hurts readability? Tune with a density setting.
+
+### 3. Critters fleeing from players
+
+Bushes and trees come alive when a player hops into or past them.
+
+- Bugs, butterflies, moths and the odd bird burst out of bush and tree tiles when a player lands next to them, scatter, then settle. Fireflies in the lobby glow with bloom.
+- **How**: on landing, look at the neighbouring tiles (`Bushes` rows, wall trees, foliage props). Spawn critter entities with a flee velocity away from the player, then steer them on the wind field. Port Crunda's `butterfly_motes.rs` for the drifting and settling.
+- **Effort**: medium.
+- **Open**: should critters remember being disturbed (a bush empties until the round ends)? It's a nice touch, but per-tile state for the round.
+
+### 4. Heat shimmer over roads
+
+- A slight wobble (sub-pixel, scanline by scanline) over road rows only, stronger when the screen is calm.
+- **How**: either a pass in `Client::draw` that redraws the road rows with per-line offsets, or a road mask passed to `composite.fs`. The framebuffer pass keeps it pixel-crisp and in captures; try that first.
+- **Effort**: small.
+- **Open**: should cars be shimmered too, or only the road surface? The road only is likely more readable.
+
+### 5. Grass from Crunda
+
+Tufts of grass that bend as players hop past and cars whoosh by.
+
+- **How**: port `core/src/simulation/grass.rs` (stalks as rope chains with fixed roots) onto grass rows and foliage props. It needs:
+  - **A restoring force to stay upright.** Crunda's stalks stand up with an `up_force` along the planet normal. In top-down Road Toads, "upright" means springing back to a rest pose: give each node a rest offset from its root and pull towards it.
+  - **Push forces.** Bring back `InverseSquare` (and maybe a swept capsule like Crunda's `SweptForce`) as `Force` enum variants, for players landing and cars passing.
+  - The rope sim's `@FIXME` (pinned ropes only correct half the stretch per pass) matters here, because every stalk hangs off a pinned root. Decide whether to fix it first.
+- **Effort**: medium. The rope sim is already ported.
+- **Open**: how many stalks a screen can carry. Tufts per tile are probably enough, not a field.
+
+### 6. Gooey gore
+
+Deaths leave metaball splats: blobs that merge, wobble and slowly settle, instead of single sprites.
+
+- **How**: Crunda's `metaball.fs` (used for gas and thought bubbles) as a small render pass: corpse and splat particles drawn as soft circles into a target, thresholded into a gooey shape in the skin's colour, drawn under entities.
+- **Effort**: medium.
+- **Open**: how strong. There's a `flashing` setting already; gore may want its own toggle.
+
+### 7. Fluid sim (design first)
+
+Animal Well's signature: an air field that everything visibly moves in. Map it out before building anything.
+
+- **What Crunda has**: `client/src/fluid_sim.rs` and `fluid_advect.fs` / `fluid_render.fs`. It's a GPU velocity field (curl noise plus deflection by displacers) with density, and particles driven by reading the field back to the CPU. The read-back uses async PBOs (`pbo_readback_*`), which are already in Road Toads' `raylib-sys` fork.
+- **Questions to answer in the design**:
+  - **Resolution and extent.** Screen-sized at 160px or coarser? It also has to scroll with the camera.
+  - **Inputs.** Cars as moving displacers, hops as puffs, wind gusts, the raft.
+  - **Outputs.** Motes and critters (instead of the CPU wind field), grass, cloth, smoke and exhaust, maybe a visible density layer (mist over rivers, dust on roads).
+  - **Repeatable captures.** GPU read-back is a frame behind and may differ between machines. Is a fixed-seed capture still identical run to run on one machine? If not, keep a CPU path for tests.
+  - **Cost.** Steam Deck and integrated GPUs at 60fps.
+- **Effort**: large. Only worth it once the cheap wind field (items 2, 3 and 5) has shown the look works.
+
+### Later
+
+- **Ice**: reflections in the ice (extend the reflection prepass to icy rows), footprints in snow that fade (the footsteps note in `polish_notes.md`), frost sparkles with bloom.
+- **Transitions**: Crunda's `transition.fs` and `transition_move.fs`. Today's transitions are strong, so much later if at all.
+
+## Suggested order
+
+1 → 2 → 3 delivers the river and the bushes, and builds the particle patterns and the wind field on the way. 4 is a quick, independent win to slot in anywhere. 5 and 6 are medium ports. 7 starts as a design doc once the wind field shows what a fluid sim would add.
