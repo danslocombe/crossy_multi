@@ -46,6 +46,7 @@ mod player_local;
 mod audio;
 mod rope;
 mod grass;
+mod wear;
 mod title_screen;
 mod raft;
 mod settings;

@@ -109,6 +109,8 @@ Everything in `core` simulation must be deterministic: the same seed and inputs 
 
 **Grass** (`windows/src/grass.rs`, `GrassConfig` in `effects.ini`; scene `grass_walk`). `GrassStalk` is Crunda's grass stalk: a rope chain (`rope.rs`) from a pinned root, stood up each tick by a push along its rest direction that weakens up the stalk. `GrassField` grows patches of bushes (fans of short stalks from one root) on `Path` rows as they come on screen (seeded from the map seed, round and row; one `RopeWorld` per row, dropped when it leaves), ticked in `Client::tick` after the water: a rolling breeze, pushed away from players' feet (harder where they land), swept along by passing cars (movement from last tick's car positions, by order). Drawn as pixel lines after the background, under the entities, and into the reflection prepass. The riverbed weeds use the same stalks.
 
+**Wear** (`windows/src/wear.rs`, `WearConfig` in `effects.ini`; scene `wear_walk`): the footsteps trail. A CPU grid of how worn each game pixel is over the rows on screen (anchored to world rows like the water's, cleared each round), on grass-coloured ground only. Landings add two foot prints across the hop (jittered a pixel, from `FroggyRand`), push-offs a short scuff behind; wear only adds up, capped at 1. `tick` works out each pixel's level (print, bare earth, or the rim round bare earth) by thresholds when wear changes, and `draw` (after the background, under the grass) only reads them, so a single landing leaves faint prints and repeated ones wear bare patches that join into paths.
+
 ## Config System
 
 Tunable client values live in structs hot-reloaded from `.ini` files in `windows/config/`, ported from Crunda: `config_manager.rs` (parsing, variants, the edit/flush API), `file_watcher.rs` (OS change notifications), `config.rs` (file list, registration, variants) and `config_types.rs` (the parts of Crunda's `primitives` it needs: colour parsing, `V3`, `Adsr`; plus `ConfigColor`). Keep `config_manager.rs` and `file_watcher.rs` close to Crunda's; differences are marked `Road Toads:`. Dev builds read the files from disk and reload them when they change; publish builds embed them (`include_bytes!`). Config is client-only: don't put `core` simulation values in it, since live changes would break determinism.
@@ -130,7 +132,7 @@ To wire one up, put the struct next to the code that reads it, add a `[MySystemC
 
 - `rendering.ini` — `ScreenShaderConfig`, `ReflectionConfig`, `BloomConfig`.
 - `style.ini` — colours: `RowColorsConfig` (the background checkerboard), `OutlineConfig` (sprite outlines: the player/car halo and the sail cutout).
-- `effects.ini` — `VisualEffectsConfig` (whiteout, shake, noise, rumble), `CameraConfig`, `ParticlesConfig` (dust, bubbles, snow, crowns), `RopeConfig` (cloth and wind), `WaterConfig` (river ripples, wakes, the underwater wobble, depth, patches), `RiverLifeConfig` (weeds, fish, striders, leaves), `GrassConfig` (grass patches on path rows).
+- `effects.ini` — `VisualEffectsConfig` (whiteout, shake, noise, rumble), `CameraConfig`, `ParticlesConfig` (dust, bubbles, snow, crowns), `RopeConfig` (cloth and wind), `WaterConfig` (river ripples, wakes, the underwater wobble, depth, patches), `RiverLifeConfig` (weeds, fish, striders, leaves), `GrassConfig` (grass patches on path rows), `WearConfig` (trodden ground).
 - `entities.ini` — `PropsConfig` (foliage, spectators, outfit switcher spawning).
 - `audio.ini` — `MusicConfig`.
 - `ui.ini` — `BigTextConfig` (the winner announcement).

@@ -34,6 +34,7 @@ pub struct Client {
     pub water: crate::water::Water,
     pub river_life: crate::river_life::RiverLife,
     pub grass: crate::grass::GrassField,
+    pub wear: crate::wear::Wear,
 
     pub big_text_controller: crate::bigtext::BigTextController,
     pub player_input_controller: PlayerInputController,
@@ -165,6 +166,7 @@ impl Client {
             water: crate::water::Water::load(),
             river_life: crate::river_life::RiverLife::new(),
             grass: crate::grass::GrassField::new(),
+            wear: crate::wear::Wear::new(),
             big_text_controller: Default::default(),
             player_input_controller: PlayerInputController::default(),
             prev_rules: Default::default(),
@@ -429,6 +431,7 @@ impl Client {
         self.water.tick(&self.timeline.map, top.get_round_id(), &top.rules_state.fst, self.camera.y as i32 / 8, &self.entities.players.inner, &pub_lillies);
         self.river_life.tick(&mut self.water, &self.timeline.map);
         self.grass.tick(&self.timeline.map, top.get_round_id(), self.camera.y as i32 / 8, &self.entities.players.inner, &self.entities.cars.inner);
+        self.wear.tick(&self.timeline.map, top.get_round_id(), self.camera.y as i32 / 8, &self.entities.players.inner);
 
         // Players on the water (logs, the raft) sit at its level: wall_px lower, blended across a hop on or off.
         let drop = self.water.wall_px();
@@ -949,6 +952,7 @@ impl Client {
         let ground = true;
         let edge_cols = 0;
         self.draw_background(screen_y, ground, edge_cols);
+        self.wear.draw();
         self.grass.draw_back();
 
         let blocks = crate::reflection::water_blocks(&self.timeline.map, top.get_round_id(), screen_y);

@@ -1,0 +1,11 @@
+# Round warmup: p1 hops back and forth over the same few tiles in the start area, wearing the ground: one landing
+# (one), a few on the same tiles (few), a worn route (many), then hops away so it shows (away).
+seed r8
+ticks 320
+controllers 2
+start round
+mark one on hop p1 1
+mark few on hop p1 6
+mark many on hop p1 20
+mark away on hop p1 22
+p1 9w9s9w9s9w9s9w9s9a9a9d9d9a9a9d9d9w9s9w9s9a9a9a9a
