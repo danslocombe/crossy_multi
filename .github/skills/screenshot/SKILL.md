@@ -7,6 +7,8 @@ description: Capture and inspect Road Toads screenshots for visual iteration on 
 
 Use the game's built-in capture, not a desktop screenshot. It captures the rendered game including the screen shader, then exits automatically. Capture runs are always windowed (1000x800) and muted.
 
+For repeatable before/after checks of known cases (river splashes, the lobby raft, log crossings), prefer the scene harness: `python windows/tests/visual/shots.py run --tag before`, make the change, `run --tag after`, then `compare before after`. It plays scripted test-mode runs (framebuffer only, no screen shader). See `shots.py list`.
+
 ## Capture
 
 1. Read `AGENTS.md`. Run from the repository root.
