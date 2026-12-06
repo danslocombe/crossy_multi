@@ -78,12 +78,19 @@ Bushes and trees come alive when a player hops into or past them.
 
 Tufts of grass that bend as players hop past and cars whoosh by.
 
+**Status**: first pass done. `windows/src/grass.rs` (`GrassStalk`, `GrassField`, `GrassConfig`): patches on `Path`
+rows, a rolling breeze, players part them and flatten them on landing, cars sweep them. The restoring force is
+Crunda's `up_force` along each stalk's rest direction, and pushes are applied to nodes directly rather than as
+`Force` variants. The pinned-rope `@FIXME` is left alone. Scene: `grass_walk`. Open: grass on other plain rows
+(the lobby, the start area), depth against players (grass always draws under them), and cost (about 0.6ms a tick
+in a debug build).
+
 - **How**: port `core/src/simulation/grass.rs` (stalks as rope chains with fixed roots) onto grass rows and foliage props. It needs:
   - **A restoring force to stay upright.** Crunda's stalks stand up with an `up_force` along the planet normal. In top-down Road Toads, "upright" means springing back to a rest pose: give each node a rest offset from its root and pull towards it.
   - **Push forces.** Bring back `InverseSquare` (and maybe a swept capsule like Crunda's `SweptForce`) as `Force` enum variants, for players landing and cars passing.
   - The rope sim's `@FIXME` (pinned ropes only correct half the stretch per pass) matters here, because every stalk hangs off a pinned root. Decide whether to fix it first.
 - **Effort**: medium. The rope sim is already ported.
-- **Riverbed plants**: the same system under the water: weeds rooted on the riverbed that sway with the water's motion (the height grid's slope or velocity as a force on the stalks), drawn into the underwater layer so they wobble and fade with depth like everything else down there. This is option 4 for river depth (a real riverbed instead of only the checker); it's how the grass port could start.
+- **Riverbed plants** (done, first pass: `grass.rs`, weeds in `river_life.rs`): the same system under the water: weeds rooted on the riverbed that sway with the water's motion (the height grid's slope or velocity as a force on the stalks), drawn into the underwater layer so they wobble and fade with depth like everything else down there. This is option 4 for river depth (a real riverbed instead of only the checker); it's how the grass port could start.
 - **Open**: how many stalks a screen can carry. Tufts per tile are probably enough, not a field.
 
 ### 6. Gooey gore

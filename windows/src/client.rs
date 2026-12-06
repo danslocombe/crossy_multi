@@ -33,6 +33,7 @@ pub struct Client {
     pub bloom: crate::bloom::Bloom,
     pub water: crate::water::Water,
     pub river_life: crate::river_life::RiverLife,
+    pub grass: crate::grass::GrassField,
 
     pub big_text_controller: crate::bigtext::BigTextController,
     pub player_input_controller: PlayerInputController,
@@ -163,6 +164,7 @@ impl Client {
             bloom: crate::bloom::Bloom::load(),
             water: crate::water::Water::load(),
             river_life: crate::river_life::RiverLife::new(),
+            grass: crate::grass::GrassField::new(),
             big_text_controller: Default::default(),
             player_input_controller: PlayerInputController::default(),
             prev_rules: Default::default(),
@@ -426,6 +428,7 @@ impl Client {
 
         self.water.tick(&self.timeline.map, top.get_round_id(), &top.rules_state.fst, self.camera.y as i32 / 8, &self.entities.players.inner, &pub_lillies);
         self.river_life.tick(&mut self.water, self.timeline.map.get_seed());
+        self.grass.tick(&self.timeline.map, top.get_round_id(), self.camera.y as i32 / 8, &self.entities.players.inner, &self.entities.cars.inner);
 
         // Players on the water (logs, the raft) sit at its level: wall_px lower, blended across a hop on or off.
         let drop = self.water.wall_px();
@@ -559,6 +562,7 @@ impl Client {
         let extra_rows = (margin + 7) / 8;
         let ground = false;
         self.draw_background(screen_y - extra_rows, ground, extra_rows);
+        self.grass.draw();
         // The far bank's face, so the water reflects it (between the waterline and the bank's reflection).
         let water_cfg = crate::water::water_config();
         if self.water.wall_px() > 0.0 {
@@ -927,6 +931,7 @@ impl Client {
         let ground = true;
         let edge_cols = 0;
         self.draw_background(screen_y, ground, edge_cols);
+        self.grass.draw();
 
         let blocks = crate::reflection::water_blocks(&self.timeline.map, top.get_round_id(), screen_y);
         if !blocks.is_empty() {

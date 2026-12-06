@@ -45,6 +45,7 @@ mod bigtext;
 mod player_local;
 mod audio;
 mod rope;
+mod grass;
 mod title_screen;
 mod raft;
 mod settings;

@@ -1,18 +1,20 @@
-// Life in the river (water.rs): fish shadows gliding under the surface, water striders skating on it, and leaves
-// drifting downstream. Each river row gets its fish and striders when it first comes onto the grid (seeded from
-// the map seed, round and row, so a row always has the same ones); leaves drift in from the upstream edge. Fish
-// and striders scatter from players' splashes; striders and rising fish make small ripples.
+// Life in the river (water.rs): weeds on the riverbed, fish shadows gliding under the surface, water striders
+// skating on it, and leaves drifting downstream. Each river row gets its weeds, fish and striders when it first
+// comes onto the grid (seeded from the map seed, round and row, so a row always has the same ones); leaves drift
+// in from the upstream edge. Fish and striders scatter from players' splashes; striders and rising fish make
+// small ripples. Weeds are rope stalks (grass.rs) leaning with the current, pushed by the water's slope and
+// splashes.
 //
-// Visual only: stepped in Client::tick after the water, drawn without changing anything. Fish draw under the
-// reflection band (draw_under), striders and leaves on the surface under the logs (draw_on_surface).
+// Visual only: stepped in Client::tick after the water, drawn without changing anything. Weeds and fish draw into
+// the underwater layer (draw_under), striders and leaves on the surface under the logs (draw_on_surface).
 
 use std::mem::MaybeUninit;
 
 use crossy_multi_core::math::V2;
 use fields_iter::FieldsInspect;
-use froggy_rand::FroggyRand;
+use froggy_rand::{FroggyGenArgs, FroggyRand};
 
-use crate::{config_types::ConfigColor, water::{Water, GRID_ROWS}};
+use crate::{config_types::ConfigColor, grass::GrassStalk, rope::RopeWorld, water::{Water, GRID_ROWS}};
 
 #[derive(Debug, Default, FieldsInspect)]
 pub struct RiverLifeConfig {
@@ -52,6 +54,35 @@ pub struct RiverLifeConfig {
     pub leaf_drift: f32,
     pub leaf_color_0: ConfigColor,
     pub leaf_color_1: ConfigColor,
+
+    // Weeds on the riverbed: rope stalks (grass.rs) in the underwater layer, in up to weed_tufts_per_row tufts per
+    // river row, each there with weed_chance, of weed_stalks stalks spread weed_spread pixels. Rooted weed_root_px
+    // (from, to) below the row's top.
+    // Each stalk is weed_length pixels long, skewed towards the short end by weed_length_skew (1 as the range gives,
+    // 3 mostly short with a few long), in ropes of about weed_segment_len.
+    pub weed_tufts_per_row: i32,
+    pub weed_chance: f32,
+    pub weed_stalks: FroggyGenArgs,
+    pub weed_spread: f32,
+    pub weed_length: FroggyGenArgs,
+    pub weed_length_skew: f32,
+    pub weed_segment_len: f32,
+    pub weed_root_px: FroggyGenArgs,
+    // Standing up: a push of weed_stand along the rest direction (up the screen, leaning downstream by weed_lean
+    // per pixel a tick of the row's current), weed_stand_falloff times less each node up. Velocity kept per tick.
+    pub weed_stand: f32,
+    pub weed_stand_falloff: f32,
+    pub weed_lean: f32,
+    pub weed_drag: f32,
+    // Moved by the water: pixels a tick per unit of its slope, downhill; a sway of weed_sway_amp pixels a tick
+    // every weed_sway_period ticks so still water moves them; and a shove from splashes within weed_splash_radius.
+    pub weed_water_push: f32,
+    pub weed_sway_amp: f32,
+    pub weed_sway_period: f32,
+    pub weed_splash_push: f32,
+    pub weed_splash_radius: f32,
+    pub weed_color: ConfigColor,
+    pub weed_tip_color: ConfigColor,
 }
 
 pub static mut g_river_life_config: MaybeUninit<RiverLifeConfig> = MaybeUninit::uninit();
@@ -65,6 +96,17 @@ pub fn river_life_config() -> &'static RiverLifeConfig {
 enum Layer {
     Under,
     Surface,
+}
+
+// A sample of args moved towards its min by skew: where it falls in (min, max) is raised to the power skew, so
+// above 1 most land near min with a tail up to max.
+pub fn skewed(value: f32, args: FroggyGenArgs, skew: f32) -> f32 {
+    let span = args.max - args.min;
+    if span <= 0.0 {
+        return args.min;
+    }
+    let t = ((value - args.min) / span).clamp(0.0, 1.0);
+    args.min + t.powf(skew.max(0.01)) * span
 }
 
 fn in_layer(water: &Water, layer: Layer, x: f32, y: f32) -> bool {
@@ -96,6 +138,13 @@ struct Leaf {
     born: i32,
 }
 
+// A river row's weeds, with their own rope world so the row's weeds go when it leaves the grid.
+struct WeedRow {
+    row: i32,
+    rope_world: RopeWorld,
+    stalks: Vec<GrassStalk>,
+}
+
 pub struct RiverLife {
     round_id: u8,
     // World rows whose fish and striders have been spawned.
@@ -103,6 +152,7 @@ pub struct RiverLife {
     fish: Vec<Fish>,
     striders: Vec<Strider>,
     leaves: Vec<Leaf>,
+    weeds: Vec<WeedRow>,
     t: i32,
 }
 
@@ -114,6 +164,7 @@ impl RiverLife {
             fish: Vec::new(),
             striders: Vec::new(),
             leaves: Vec::new(),
+            weeds: Vec::new(),
             t: 0,
         }
     }
@@ -129,12 +180,14 @@ impl RiverLife {
             self.fish.clear();
             self.striders.clear();
             self.leaves.clear();
+            self.weeds.clear();
         }
 
         if !cfg.enabled || !crate::water::water_config().enabled {
             self.fish.clear();
             self.striders.clear();
             self.leaves.clear();
+            self.weeds.clear();
             self.populated.clear();
             return;
         }
@@ -143,6 +196,7 @@ impl RiverLife {
         self.tick_fish(water);
         self.tick_striders(water);
         self.tick_leaves(water);
+        self.tick_weeds(water);
     }
 
     // Spawns fish and striders in river rows new to the grid; forgets rows that have left it.
@@ -155,6 +209,14 @@ impl RiverLife {
             }
         }
         self.populated = still_here;
+
+        let mut weeds_still_here = Vec::with_capacity(self.weeds.len());
+        for weed_row in self.weeds.drain(..) {
+            if water.is_water_row(weed_row.row) {
+                weeds_still_here.push(weed_row);
+            }
+        }
+        self.weeds = weeds_still_here;
 
         for r in 0..GRID_ROWS {
             let row = water.top_row() + r;
@@ -194,6 +256,91 @@ impl RiverLife {
                     vel: V2::default(),
                 });
             }
+
+            self.weeds.push(Self::spawn_weeds(water, row, rand.subrand("weeds")));
+        }
+    }
+
+    fn spawn_weeds(water: &Water, row: i32, rand: FroggyRand) -> WeedRow {
+        let cfg = river_life_config();
+        let mut weed_row = WeedRow {
+            row,
+            rope_world: RopeWorld::default(),
+            stalks: Vec::new(),
+        };
+        let up = Self::weed_rest_dir(water.row_flow(row));
+        for i in 0..cfg.weed_tufts_per_row.max(0) {
+            let rand = rand.subrand(i);
+            if rand.gen_unit("there") >= cfg.weed_chance {
+                continue;
+            }
+            let center_x = 4.0 + rand.gen_unit("x") * 152.0;
+            let stalks = rand.gen_args("stalks", cfg.weed_stalks).round().max(1.0) as i32;
+            for s in 0..stalks {
+                let rand = rand.subrand(("stalk", s));
+                let root = V2::new(
+                    (center_x + (rand.gen_unit("dx") * 2.0 - 1.0) * cfg.weed_spread).floor() + 0.5,
+                    (row * 8) as f32 + rand.gen_args("y", cfg.weed_root_px).floor() + 0.5);
+                if !water.is_under_px(root.x, root.y) {
+                    continue;
+                }
+                let length = skewed(rand.gen_args("length", cfg.weed_length), cfg.weed_length, cfg.weed_length_skew).max(0.5);
+                let segments = (length / cfg.weed_segment_len.max(0.5)).round().max(1.0);
+                let segment_len = length / segments;
+                let segments = segments as usize;
+                // Each stalk splays a little from the tuft's middle.
+                let splay = V2::new((root.x - center_x) * 0.15, 0.0);
+                let dir = (up + splay).norm();
+                weed_row.stalks.push(GrassStalk::create(&mut weed_row.rope_world, root, dir, segments, segment_len));
+            }
+        }
+        weed_row
+    }
+
+    // Up the screen, leaning downstream with the current.
+    fn weed_rest_dir(flow: f32) -> V2 {
+        V2::new(flow * river_life_config().weed_lean, -1.0).norm()
+    }
+
+    fn tick_weeds(&mut self, water: &Water) {
+        let cfg = river_life_config();
+        let splashes = water.splashes();
+        let sway_phase = if cfg.weed_sway_period > 0.0 {
+            self.t as f32 / cfg.weed_sway_period * std::f32::consts::TAU
+        }
+        else {
+            0.0
+        };
+
+        for weed_row in self.weeds.iter_mut() {
+            let dir = Self::weed_rest_dir(water.row_flow(weed_row.row));
+            let rope_world = &mut weed_row.rope_world;
+            for stalk in weed_row.stalks.iter() {
+                stalk.stand(rope_world, dir, cfg.weed_stand, cfg.weed_stand_falloff);
+
+                let root = stalk.root(rope_world);
+                // Neighbouring stalks sway a little out of step.
+                let sway = (sway_phase + root.x * 0.35).sin() * cfg.weed_sway_amp;
+                for (i, &id) in stalk.child_ids.iter().enumerate() {
+                    let node = &mut rope_world.nodes[id];
+                    // Higher up the stalk is in more of the flow.
+                    let reach = (i + 1) as f32 / stalk.child_ids.len() as f32;
+                    let slope = water.slope_at(node.pos.x, node.pos.y);
+                    node.pos += slope * (-cfg.weed_water_push * reach);
+                    node.pos.x += sway * reach;
+
+                    for splash in splashes.iter() {
+                        let away = node.pos - *splash;
+                        let d = away.mag();
+                        if d < cfg.weed_splash_radius && d > 0.01 {
+                            node.pos += away.norm() * (cfg.weed_splash_push * (1.0 - d / cfg.weed_splash_radius));
+                        }
+                    }
+
+                    node.damp(cfg.weed_drag.clamp(0.0, 1.0));
+                }
+            }
+            rope_world.tick(1.0);
         }
     }
 
@@ -343,12 +490,18 @@ impl RiverLife {
         self.leaves = kept;
     }
 
-    // Fish shadows, after the riverbed and before the reflection band. Inside the main pass's BeginMode2D.
+    // Weeds then fish shadows, into the underwater layer (Client::draw_underwater_prepass). Inside its BeginMode2D.
     pub fn draw_under(&self) {
         let cfg = river_life_config();
         if !cfg.enabled {
             return;
         }
+        for weed_row in self.weeds.iter() {
+            for stalk in weed_row.stalks.iter() {
+                stalk.draw(&weed_row.rope_world, *cfg.weed_color, *cfg.weed_tip_color);
+            }
+        }
+
         let col = crate::sprites::with_opacity(*cfg.fish_color, cfg.fish_opacity);
         for fish in self.fish.iter() {
             let x = fish.pos.x.floor() as i32;

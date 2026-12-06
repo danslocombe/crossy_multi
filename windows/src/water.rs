@@ -390,6 +390,23 @@ impl Water {
         &self.splashes
     }
 
+    // The water's slope at a world pixel (height per pixel, pointing uphill), from its neighbours; banks count as
+    // level with the cell. Zero off the water. Water is pushed downhill, so -slope is the way it's moving.
+    pub fn slope_at(&self, x: f32, y: f32) -> V2 {
+        let Some(i) = self.water_cell(x, y) else {
+            return V2::default();
+        };
+        let h = self.height[i];
+        let mut sample = [h; 4];
+        let offsets = [(-1.0, 0.0), (1.0, 0.0), (0.0, -1.0), (0.0, 1.0)];
+        for (k, (dx, dy)) in offsets.iter().enumerate() {
+            if let Some(j) = self.water_cell(x + dx, y + dy) {
+                sample[k] = self.height[j];
+            }
+        }
+        V2::new((sample[1] - sample[0]) * 0.5, (sample[3] - sample[2]) * 0.5)
+    }
+
     // The current along a river row this tick (pixels per tick, + is right), from its logs. 0 if none moved.
     pub fn row_flow(&self, row: i32) -> f32 {
         for &(r, flow) in self.row_flows.iter() {

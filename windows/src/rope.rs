@@ -192,6 +192,11 @@ impl RopeNode {
         }
     }
 
+    // Road Toads: keeps only k of the node's velocity, for drag beyond RopeConfig's friction (weeds in water).
+    pub fn damp(&mut self, k: f32) {
+        self.prev_pos = self.pos - (self.pos - self.prev_pos) * k;
+    }
+
     fn tick(&mut self, forces: &[Force], _dt_norm: f32) {
         if (self.node_type == NodeType::Fixed) {
             return;

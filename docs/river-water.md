@@ -17,7 +17,8 @@ of a river down:
 - **The reflection band**: the far bank (trees, the bank face, cars on a road above) mirrored about a line just
   above the waterline, so only the upper part of what's on the bank shows. It wobbles sideways and bends with the
   ripples.
-- **Under the surface**: the river's checker, fish shadows and the submerged part of each log (the "underlog"),
+- **Under the surface**: the river's checker, weeds on the riverbed, fish shadows and the submerged part of each
+  log (the "underlog"),
   all seen through the water: shifted sideways by the same wobble as the reflection (in step with it), bent by the
   ripples, and fading towards a deep blue away from the banks (so wide rivers have a deep middle).
 - **On the surface**: darker patches drifting slowly with the river's current; ripples from players getting on and
@@ -59,7 +60,7 @@ the *waterline* is a river's top plus `wall_px`, and `Water::surface_blocks` giv
 |---|---|---|
 | Reflection prepass | `Client::draw_reflection_prepass` | What the bank band mirrors: sprites on the far bank, the bank face. No ground, no logs (they're flat on the water). |
 | Floating prepass | `Client::draw_on_the_water` | Only what's on the water (players on logs or the raft, dust, bubbles, crowns over it), for the mirrors under logs. |
-| Underwater prepass | `Client::draw_underwater_prepass` | The river's checker, fish (`river_life.rs`) and underlogs, into the water's own target. |
+| Underwater prepass | `Client::draw_underwater_prepass` | The river's checker, weeds and fish (`river_life.rs`) and underlogs, into the water's own target. |
 | Ground | `draw_background` | The checker, trees, furniture. |
 | Underwater pass | `water.fs` mode 0 | Over each whole river: the bank face (opaque rows), then the underwater target shifted down by `wall_px`, sideways by the wobble plus the slope, faded towards `depth_color` with depth, with the shallow edge. |
 | Reflection bands | `reflection.rs`, `mirror.fs` | The bank band from each waterline, and a band under each log's front edge from the floating prepass. Each mirrors about a line `mirror_inset_px` above its edge. |
@@ -72,11 +73,18 @@ Bloom is on (only crowns glow).
 
 ### River life (`windows/src/river_life.rs`)
 
-Fish and water striders are spawned per river row as it comes onto the grid (seeded from the map seed, round and
+Weeds, fish and water striders are spawned per river row as it comes onto the grid (seeded from the map seed, round and
 row, so a row always has the same ones). Fish wander under the surface, dart away from splashes and sometimes rise
 with a small ripple; they keep to where they show after the bank shift (`Water::is_under_px`). Striders sit, then
 skate with a ripple, and flee splashes; they keep below the bank face (`Water::is_surface_px`). Leaves drift with
 the current but are off (`leaf_chance = 0`).
+
+Weeds are tufts of rope stalks rooted on the riverbed (`grass.rs`, a port of Crunda's grass stalks; each river row
+has its own `RopeWorld`, dropped with the row). Each tick a stalk is pushed along its rest direction (up the screen,
+leaning downstream with the row's current; Crunda's `up_force`, weaker up the stalk), pushed downhill by the water's
+slope (`Water::slope_at`, so ripples and log wakes sway them), swayed slowly so still water moves them, and shoved
+away from splashes; `RopeNode::damp` adds water drag on top of `RopeConfig`'s friction. Drawn as pixel lines, base
+to tip colour, into the underwater layer, so they wobble and fade with depth like the fish.
 
 ## Tuning
 
@@ -100,7 +108,8 @@ Everything is live-reloaded from `windows/config`. Current values are Dan's.
 0.08 are also the underwater wobble (shared on purpose so the two move together); `mirror_inset_px` 2 is how far
 above the water's edge the mirror line sits; `mirror_depth_px`, `mirror_strength`, `mirror_tint` for the bands.
 
-`[RiverLifeConfig]` in `effects.ini`: fish (`fish_chance` 0.8, up to 2 per row, speeds, flee, rising, colour
+`[RiverLifeConfig]` in `effects.ini`: weeds (`weed_tufts_per_row` 3, `weed_chance` 0.6, stalk shape, `weed_stand`,
+`weed_lean`, `weed_drag`, `weed_water_push`, sway, splash push, colours), fish (`fish_chance` 0.8, up to 2 per row, speeds, flee, rising, colour
 `2a2a80` at 0.35), striders (`strider_chance` 0.6, skating, colour `1a1a40` at 0.45), leaves (`leaf_chance` 0).
 
 ## Looking at it
@@ -148,9 +157,9 @@ after`, `compare before after [--sheet]`. In the game: `goto rivers`, `goto log_
 
 ## Next
 
-- **Riverbed plants**: Crunda's grass (rope stalks) rooted on the riverbed, swaying with the water's motion (its
-  velocity grid as the force), drawn into the underwater layer so they wobble and fade with depth. The obvious next
-  step for depth, and the first use of the grass port (`docs/visual-effects.md` item 5).
+- **Riverbed weeds**: in (see River life), first pass. Open: colours and density need Dan's eye; logs passing over
+  don't touch them beyond their wake; the same `grass.rs` stalks could go on land next (`docs/visual-effects.md`
+  item 5).
 - **Glints** on crests for bloom.
 - **Merging**: the branch carries the scenes system too (also on its own `scenes` branch as a single commit). Either
   squash the river work into a few commits (water, river life, depth) and merge, or land scenes first.

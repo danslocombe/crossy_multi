@@ -1,0 +1,8 @@
+# Round: p1 hops up onto the path above the start line (land), into a grass patch, then along it (side) and back.
+seed r8
+ticks 420
+controllers 2
+start round
+mark land on hop p1 5
+mark side on hop p1 6
+p1 9w8w8w8w224w30d30d30a30a
