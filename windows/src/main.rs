@@ -446,6 +446,7 @@ unsafe fn draw_game(client: &mut Client, framebuffer: &raylib_sys::RenderTexture
     let reflection = client.draw_reflection_prepass();
     client.bloom.prepare();
     client.draw_bloom_prepass();
+    client.draw_underwater_prepass();
 
     raylib_sys::BeginTextureMode(*framebuffer);
     client.draw(reflection);

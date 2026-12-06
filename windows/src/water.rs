@@ -1,21 +1,18 @@
-// River water: a height grid over the river rows on screen, stepped as a damped wave each tick and drawn by
-// resources/shaders/water.fs: the checker underneath shifted by the slope (the bed pass) and crests, troughs and
-// foam over it (the surface pass); flat water draws nothing. The reflection band bends with it too (mirror.fs). Getting on
-// or off a log or the raft and drowning push it, and the leading and trailing edges of moving logs make wakes. Droplets thrown up
-// by splashes arc through the air and ripple the water where they come down.
-//
-// The grid is one cell per game pixel, GRID_W x GRID_ROWS rows of 8 pixels, anchored to world rows: row 0 is
-// world row top_row, and when the camera scrolls a row the contents shift with it. Only water rows (River,
-// LobbyRiver) are stepped; land rows and the screen edges are walls. Never asks the map for rows below the
-// bottom of the level (y 20): it generates forever.
-//
-// Visual only: stepped in Client::tick, drawn without changing anything.
+// River water: a height grid over the river rows on screen, stepped as a damped wave each tick, and how the river
+// is drawn from it (resources/shaders/water.fs):
+// - underwater: Client::draw_underwater_prepass draws what's below the surface (the river's checker, the fish)
+//   into the underwater target; the underwater pass draws it into the river shifted sideways by the reflection
+//   band's wobble plus the water's slope, and darker towards the middle for depth.
+// - surface, after the reflection band (which bends with the slope too, mirror.fs): darker patches drifting with
+//   each row's current and pushed by the ripples, and crests, troughs and foam.
+// Getting on or off a log or the raft and drowning push the water, and the leading and trailing edges of moving
+// logs make wakes.
 
 use std::mem::MaybeUninit;
 
-use crossy_multi_core::{crossy_ruleset::CrossyRulesetFST, map::{obstacle_row::ObstaclePublic, Map, RowType}, math::V2};
+use crossy_multi_core::{crossy_ruleset::CrossyRulesetFST, map::{obstacle_row::ObstaclePublic, Map}, math::V2};
 use fields_iter::FieldsInspect;
-use froggy_rand::{FroggyGenArgs, FroggyRand};
+use froggy_rand::FroggyRand;
 
 use crate::{c_str_leaky, config_types::ConfigColor, player_local::PlayerLocal, reflection::{WaterBlock, WaterRipples}};
 
@@ -48,6 +45,22 @@ pub struct WaterConfig {
     pub wake_spread: f32,
     pub wake_impulse: f32,
 
+    // How much darker the middle of each river is than its banks (0 to 1).
+    pub depth_darkening: f32,
+
+    // Patches: darker areas drifting with each row's current (patch_drift times it), pushed by the ripples
+    // (patch_ripple pixels per unit of slope), patch_scale pixels across, changing shape at patch_morph pixels a
+    // tick. Noise above patch_threshold draws patch_color, above patch_deep_threshold patch_deep_color.
+    pub patch_scale: f32,
+    pub patch_threshold: f32,
+    pub patch_deep_threshold: f32,
+    pub patch_drift: f32,
+    pub patch_ripple: f32,
+    pub patch_morph: f32,
+    pub patch_color: ConfigColor,
+    pub patch_opacity: f32,
+    pub patch_deep_opacity: f32,
+
     // Drawing (water.fs): the slope towards the upper left (light) above crest_threshold draws crest_color,
     // below -trough_threshold trough_color; height above foam_threshold draws foam_color.
     pub crest_threshold: f32,
@@ -62,19 +75,9 @@ pub struct WaterConfig {
     pub foam_opacity: f32,
     // Shows the raw heights instead (red up, blue down).
     pub debug_view: bool,
-    // Pixels the riverbed's checker and the reflection band shift per unit of slope.
-    pub bed_refraction: f32,
+    // Pixels the underwater layer and the reflection band shift per unit of slope.
+    pub underwater_refraction: f32,
     pub reflection_refraction: f32,
-
-    // Droplets thrown up by splashes: how many, sideways speed (pixels per tick), upward speed, gravity, and the
-    // impulse each makes where it lands.
-    pub land_droplets: i32,
-    pub drown_droplets: i32,
-    pub droplet_speed: FroggyGenArgs,
-    pub droplet_up: FroggyGenArgs,
-    pub droplet_gravity: f32,
-    pub droplet_impulse: f32,
-    pub droplet_color: ConfigColor,
 }
 
 pub static mut g_water_config: MaybeUninit<WaterConfig> = MaybeUninit::uninit();
@@ -109,17 +112,11 @@ enum RowKind {
     Raft,
 }
 
-struct Droplet {
-    pos: V2,
-    vel: V2,
-    // Height above the water, and its speed.
-    z: f32,
-    vz: f32,
-}
-
 pub struct Water {
     shader: WaterShader,
     texture: raylib_sys::Texture2D,
+    // What's below the surface, drawn by Client::draw_underwater_prepass. Framebuffer sized.
+    underwater: raylib_sys::RenderTexture2D,
 
     round_id: u8,
     // World row of grid row 0.
@@ -135,7 +132,8 @@ pub struct Water {
     // Last tick's logs (x in tiles, row), in the map's order, to tell how far each moved.
     prev_logs: Vec<(f64, i32)>,
     prev_raft_pos: Option<f32>,
-    droplets: Vec<Droplet>,
+    // How far each grid row's water has drifted with its current (pixels), for the patches.
+    row_drift: [f32; GRID_ROWS as usize],
     // This tick's splashes from players (getting on or off, drowning), for river life to react to.
     splashes: Vec<V2>,
     // This tick's current per river row (world row, pixels per tick), from its logs.
@@ -159,6 +157,7 @@ impl Water {
         Self {
             shader: WaterShader::load(),
             texture,
+            underwater: unsafe { raylib_sys::LoadRenderTexture(160, 160) },
             round_id: u8::MAX,
             top_row: 0,
             water_rows: [false; GRID_ROWS as usize],
@@ -168,7 +167,7 @@ impl Water {
             seen_players: Vec::new(),
             prev_logs: Vec::new(),
             prev_raft_pos: None,
-            droplets: Vec::new(),
+            row_drift: [0.0; GRID_ROWS as usize],
             splashes: Vec::new(),
             row_flows: Vec::new(),
             t: 0,
@@ -210,7 +209,12 @@ impl Water {
 
         self.push_players(map, round_id, fst, players);
         self.push_logs(fst, logs);
-        self.tick_droplets();
+
+        let cfg_drift = cfg.patch_drift;
+        for r in 0..GRID_ROWS {
+            let flow = self.row_flow(self.top_row + r);
+            self.row_drift[r as usize] += flow * cfg_drift;
+        }
 
         for _ in 0..cfg.steps_per_tick.clamp(0, 8) {
             self.step();
@@ -220,7 +224,7 @@ impl Water {
     fn clear(&mut self) {
         self.height.fill(0.0);
         self.velocity.fill(0.0);
-        self.droplets.clear();
+        self.row_drift = [0.0; GRID_ROWS as usize];
         self.prev_raft_pos = None;
         self.prev_logs.clear();
     }
@@ -237,8 +241,18 @@ impl Water {
         if shift.abs() >= GRID_ROWS {
             self.height.fill(0.0);
             self.velocity.fill(0.0);
+            self.row_drift = [0.0; GRID_ROWS as usize];
             return true;
         }
+
+        let mut new_drift = [0.0; GRID_ROWS as usize];
+        for r in 0..GRID_ROWS {
+            let old = r + shift;
+            if old >= 0 && old < GRID_ROWS {
+                new_drift[r as usize] = self.row_drift[old as usize];
+            }
+        }
+        self.row_drift = new_drift;
 
         // New grid pixel row y was old pixel row y + shift * 8.
         let row_len = GRID_W;
@@ -368,7 +382,6 @@ impl Water {
             }
 
             let center = player.pos * 8.0 + V2::new(4.0, 4.0);
-            let rand = FroggyRand::from_hash((player.entity_id, self.t));
             let from_row = hop_from.y.round() as i32;
 
             if player.created_corpse && !had_corpse {
@@ -376,7 +389,6 @@ impl Water {
                 if row < LEVEL_BOTTOM_ROW && crate::reflection::is_water(&map.get_row(round_id, row).row_type) {
                     self.impulse(center, cfg.drown_impulse, cfg.drown_radius);
                     self.splashes.push(center);
-                    self.throw_droplets(rand, center, cfg.drown_droplets);
                 }
                 seen.push(SeenPlayer { entity_id: player.entity_id, moving: player.moving, created_corpse: player.created_corpse, hop_from, departure_done: true });
                 continue;
@@ -413,7 +425,6 @@ impl Water {
                 if self.water_cell(center.x, center.y).is_some() && self.changes_footing(from_row, to_row, in_lobby) {
                     self.impulse(center, cfg.land_impulse, cfg.land_radius);
                     self.splashes.push(center);
-                    self.throw_droplets(rand, center, cfg.land_droplets);
                 }
             }
 
@@ -532,42 +543,6 @@ impl Water {
         }
     }
 
-    fn throw_droplets(&mut self, rand: FroggyRand, center: V2, count: i32) {
-        let cfg = water_config();
-        for i in 0..count.max(0) {
-            let rand = rand.subrand(i);
-            let angle = rand.gen_unit("angle") * std::f32::consts::TAU;
-            let speed = rand.gen_args("speed", cfg.droplet_speed);
-            self.droplets.push(Droplet {
-                pos: center,
-                vel: V2::norm_from_angle(angle) * speed,
-                z: 0.0,
-                vz: rand.gen_args("up", cfg.droplet_up),
-            });
-        }
-    }
-
-    fn tick_droplets(&mut self) {
-        let cfg = water_config();
-        let mut landed = Vec::new();
-        let mut flying = Vec::with_capacity(self.droplets.len());
-        for mut droplet in self.droplets.drain(..) {
-            droplet.pos += droplet.vel;
-            droplet.z += droplet.vz;
-            droplet.vz -= cfg.droplet_gravity;
-            if droplet.z <= 0.0 && droplet.vz < 0.0 {
-                landed.push(droplet.pos);
-            }
-            else {
-                flying.push(droplet);
-            }
-        }
-        self.droplets = flying;
-        for pos in landed {
-            self.impulse(pos, cfg.droplet_impulse, 1.5);
-        }
-    }
-
     // One damped wave step over the water rows. Land rows and the screen edges are walls (no slope across them).
     fn step(&mut self) {
         let cfg = water_config();
@@ -606,25 +581,31 @@ impl Water {
         }
     }
 
-    // Copies the heights to the texture the passes read. Once per drawn frame, before draw_bed.
+    // Copies the heights to the texture the passes read. Once per drawn frame, before draw_underwater.
     pub fn upload(&self) {
         unsafe {
             raylib_sys::UpdateTexture(self.texture, self.height.as_ptr().cast());
         }
     }
 
-    // The riverbed seen through the ripples, over the ground and before the reflection band. Inside the main
-    // pass's BeginMode2D.
-    pub fn draw_bed(&self, blocks: &[WaterBlock]) {
-        self.draw_pass(blocks, WaterPass::Bed);
+    // Where Client::draw_underwater_prepass draws what's below the surface.
+    pub fn underwater_target(&self) -> raylib_sys::RenderTexture2D {
+        self.underwater
     }
 
-    // Crests, troughs and foam, after the reflection band and before the logs and players. Inside BeginMode2D.
-    pub fn draw_surface(&self, blocks: &[WaterBlock]) {
-        self.draw_pass(blocks, WaterPass::Surface);
+    // The underwater layer seen through the surface, over the ground and before the reflection band. Inside the
+    // main pass's BeginMode2D. time is the reflection band's (VisualEffects::t).
+    pub fn draw_underwater(&self, blocks: &[WaterBlock], time: f32) {
+        self.draw_pass(blocks, WaterPass::Underwater, time);
     }
 
-    fn draw_pass(&self, blocks: &[WaterBlock], pass: WaterPass) {
+    // Patches, crests, troughs and foam, after the reflection band and before the logs and players. Inside
+    // BeginMode2D.
+    pub fn draw_surface(&self, blocks: &[WaterBlock], time: f32) {
+        self.draw_pass(blocks, WaterPass::Surface, time);
+    }
+
+    fn draw_pass(&self, blocks: &[WaterBlock], pass: WaterPass, time: f32) {
         let cfg = water_config();
         if !cfg.enabled || blocks.is_empty() {
             return;
@@ -637,7 +618,7 @@ impl Water {
             if src_h <= 0.0 {
                 continue;
             }
-            self.shader.draw_block(self.texture, src_y, src_h, block.top, grid_top_px, pass);
+            self.shader.draw_block(self, src_y, src_h, *block, grid_top_px, pass, time);
         }
     }
 
@@ -655,44 +636,48 @@ impl Water {
             refraction: cfg.reflection_refraction,
         })
     }
-
-    // Droplets in the air, after the entities.
-    pub fn draw_droplets(&self) {
-        let cfg = water_config();
-        if !cfg.enabled {
-            return;
-        }
-        for droplet in self.droplets.iter() {
-            unsafe {
-                raylib_sys::DrawPixel(droplet.pos.x.floor() as i32, (droplet.pos.y - droplet.z).floor() as i32, *cfg.droplet_color);
-            }
-        }
-    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum WaterPass {
-    Bed,
+    Underwater,
     Surface,
 }
 
 struct WaterShader {
     shader: raylib_sys::Shader,
     loc_mode: i32,
-    loc_refraction: i32,
-    loc_river_color_0: i32,
-    loc_river_color_1: i32,
-    loc_grid_top_y: i32,
     loc_texel: i32,
     loc_uv_min_y: i32,
     loc_uv_max_y: i32,
+    loc_grid_top_y: i32,
+    loc_debug_view: i32,
+
+    loc_underwater: i32,
+    loc_framebuffer_size: i32,
+    loc_block_top_y: i32,
+    loc_block_height: i32,
+    loc_ripple_amp: i32,
+    loc_ripple_freq: i32,
+    loc_ripple_speed: i32,
+    loc_time: i32,
+    loc_refraction: i32,
+    loc_depth_darkening: i32,
+
     loc_crest_threshold: i32,
     loc_trough_threshold: i32,
     loc_foam_threshold: i32,
     loc_crest_color: i32,
     loc_trough_color: i32,
     loc_foam_color: i32,
-    loc_debug_view: i32,
+    loc_row_drift: i32,
+    loc_patch_scale: i32,
+    loc_patch_threshold: i32,
+    loc_patch_deep_threshold: i32,
+    loc_patch_ripple: i32,
+    loc_patch_morph: i32,
+    loc_patch_color: i32,
+    loc_patch_deep_color: i32,
 }
 
 impl WaterShader {
@@ -706,55 +691,96 @@ impl WaterShader {
         Self {
             shader,
             loc_mode: location(shader, "mode"),
-            loc_refraction: location(shader, "refraction"),
-            loc_river_color_0: location(shader, "riverColor0"),
-            loc_river_color_1: location(shader, "riverColor1"),
-            loc_grid_top_y: location(shader, "gridTopY"),
             loc_texel: location(shader, "texel"),
             loc_uv_min_y: location(shader, "uvMinY"),
             loc_uv_max_y: location(shader, "uvMaxY"),
+            loc_grid_top_y: location(shader, "gridTopY"),
+            loc_debug_view: location(shader, "debugView"),
+
+            loc_underwater: location(shader, "underwater"),
+            loc_framebuffer_size: location(shader, "framebufferSize"),
+            loc_block_top_y: location(shader, "blockTopY"),
+            loc_block_height: location(shader, "blockHeight"),
+            loc_ripple_amp: location(shader, "rippleAmp"),
+            loc_ripple_freq: location(shader, "rippleFreq"),
+            loc_ripple_speed: location(shader, "rippleSpeed"),
+            loc_time: location(shader, "time"),
+            loc_refraction: location(shader, "refraction"),
+            loc_depth_darkening: location(shader, "depthDarkening"),
+
             loc_crest_threshold: location(shader, "crestThreshold"),
             loc_trough_threshold: location(shader, "troughThreshold"),
             loc_foam_threshold: location(shader, "foamThreshold"),
             loc_crest_color: location(shader, "crestColor"),
             loc_trough_color: location(shader, "troughColor"),
             loc_foam_color: location(shader, "foamColor"),
-            loc_debug_view: location(shader, "debugView"),
+            loc_row_drift: location(shader, "rowDrift"),
+            loc_patch_scale: location(shader, "patchScale"),
+            loc_patch_threshold: location(shader, "patchThreshold"),
+            loc_patch_deep_threshold: location(shader, "patchDeepThreshold"),
+            loc_patch_ripple: location(shader, "patchRipple"),
+            loc_patch_morph: location(shader, "patchMorph"),
+            loc_patch_color: location(shader, "patchColor"),
+            loc_patch_deep_color: location(shader, "patchDeepColor"),
         }
     }
 
-    // Draws grid rows src_y .. src_y + src_h (pixels) at world y dest_y, full width. grid_top_y is the world y of
-    // the grid's first row.
-    fn draw_block(&self, texture: raylib_sys::Texture2D, src_y: f32, src_h: f32, dest_y: f32, grid_top_y: f32, pass: WaterPass) {
+    // Draws grid rows src_y .. src_y + src_h (pixels) of the water's height texture over the block, full width.
+    // grid_top_y is the world y of the grid's first row.
+    fn draw_block(&self, water: &Water, src_y: f32, src_h: f32, block: WaterBlock, grid_top_y: f32, pass: WaterPass, time: f32) {
         let cfg = water_config();
-        let colors = crate::client::row_colors_config();
-        set_int(self.shader, self.loc_mode, if pass == WaterPass::Bed { 0 } else { 1 });
-        set_float(self.shader, self.loc_refraction, cfg.bed_refraction);
-        set_color(self.shader, self.loc_river_color_0, *colors.river_0);
-        set_color(self.shader, self.loc_river_color_1, *colors.river_1);
-        set_float(self.shader, self.loc_grid_top_y, grid_top_y);
+        let reflection = crate::reflection::reflection_config();
+        let texture = water.texture;
         let tex_h = texture.height as f32;
         // Neighbour samples clamp to the block, so its edges (banks) have no slope.
         let uv_min_y = (src_y + 0.5) / tex_h;
         let uv_max_y = (src_y + src_h - 0.5) / tex_h;
 
+        unsafe {
+            raylib_sys::BeginShaderMode(self.shader);
+            // After BeginShaderMode: raylib forgets bound samplers whenever it flushes a batch.
+            raylib_sys::SetShaderValueTexture(self.shader, self.loc_underwater, water.underwater.texture);
+        }
+
+        set_int(self.shader, self.loc_mode, if pass == WaterPass::Underwater { 0 } else { 1 });
         set_vec2(self.shader, self.loc_texel, 1.0 / texture.width as f32, 1.0 / tex_h);
         set_float(self.shader, self.loc_uv_min_y, uv_min_y);
         set_float(self.shader, self.loc_uv_max_y, uv_max_y);
+        set_float(self.shader, self.loc_grid_top_y, grid_top_y);
+        set_int(self.shader, self.loc_debug_view, if cfg.debug_view { 1 } else { 0 });
+
+        set_vec2(self.shader, self.loc_framebuffer_size, water.underwater.texture.width as f32, water.underwater.texture.height as f32);
+        set_float(self.shader, self.loc_block_top_y, block.top);
+        set_float(self.shader, self.loc_block_height, block.height);
+        set_float(self.shader, self.loc_ripple_amp, reflection.mirror_ripple_px);
+        set_float(self.shader, self.loc_ripple_freq, reflection.mirror_ripple_freq);
+        set_float(self.shader, self.loc_ripple_speed, reflection.mirror_ripple_speed);
+        set_float(self.shader, self.loc_time, time);
+        set_float(self.shader, self.loc_refraction, cfg.underwater_refraction);
+        set_float(self.shader, self.loc_depth_darkening, cfg.depth_darkening.clamp(0.0, 1.0));
+
         set_float(self.shader, self.loc_crest_threshold, cfg.crest_threshold);
         set_float(self.shader, self.loc_trough_threshold, cfg.trough_threshold);
         set_float(self.shader, self.loc_foam_threshold, cfg.foam_threshold);
         set_color(self.shader, self.loc_crest_color, crate::sprites::with_opacity(*cfg.crest_color, cfg.crest_opacity));
         set_color(self.shader, self.loc_trough_color, crate::sprites::with_opacity(*cfg.trough_color, cfg.trough_opacity));
         set_color(self.shader, self.loc_foam_color, crate::sprites::with_opacity(*cfg.foam_color, cfg.foam_opacity));
-        set_int(self.shader, self.loc_debug_view, if cfg.debug_view { 1 } else { 0 });
+        unsafe {
+            raylib_sys::SetShaderValueV(self.shader, self.loc_row_drift, water.row_drift.as_ptr().cast(), raylib_sys::ShaderUniformDataType::SHADER_UNIFORM_FLOAT as i32, GRID_ROWS);
+        }
+        set_float(self.shader, self.loc_patch_scale, cfg.patch_scale);
+        set_float(self.shader, self.loc_patch_threshold, cfg.patch_threshold);
+        set_float(self.shader, self.loc_patch_deep_threshold, cfg.patch_deep_threshold);
+        set_float(self.shader, self.loc_patch_ripple, cfg.patch_ripple);
+        set_float(self.shader, self.loc_patch_morph, cfg.patch_morph);
+        set_color(self.shader, self.loc_patch_color, crate::sprites::with_opacity(*cfg.patch_color, cfg.patch_opacity));
+        set_color(self.shader, self.loc_patch_deep_color, crate::sprites::with_opacity(*cfg.patch_color, cfg.patch_deep_opacity));
 
         unsafe {
-            raylib_sys::BeginShaderMode(self.shader);
             raylib_sys::DrawTexturePro(
                 texture,
                 raylib_sys::Rectangle { x: 0.0, y: src_y, width: GRID_W as f32, height: src_h },
-                raylib_sys::Rectangle { x: 0.0, y: dest_y, width: GRID_W as f32, height: src_h },
+                raylib_sys::Rectangle { x: 0.0, y: block.top, width: GRID_W as f32, height: src_h },
                 raylib_sys::Vector2 { x: 0.0, y: 0.0 },
                 0.0,
                 raylib_sys::Color { r: 255, g: 255, b: 255, a: 255 });

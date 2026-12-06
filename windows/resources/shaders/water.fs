@@ -1,11 +1,13 @@
 #version 330
 
-// River water (src/water.rs): texture0 is the water's height grid, one texel per game pixel. Two passes:
-// - bed (mode 0), before the reflection band: the river's checker as seen through the surface, shifted by its
-//   slope, drawn only where that lands on the other checker colour.
-// - surface (mode 1), after it: crests where the surface faces the light (upper left), troughs where it faces
-//   away, foam where it's high.
-// Flat water draws nothing in either, so a still river looks exactly as it does without them.
+// River water (src/water.rs). texture0 is the water's height grid, one texel per game pixel. Two passes:
+// - underwater (mode 0), over the ground: the underwater layer (the river's checker and the fish, drawn by
+//   Client::draw_underwater_prepass) seen through the surface. Each pixel samples it shifted sideways by the
+//   reflection band's wobble (same settings and phase, from the bank) plus the water's slope, and darkened towards
+//   the middle of the river for depth.
+// - surface (mode 1), after the reflection band: darker patches drifting with each row's current and pushed by
+//   the ripples, then crests where the surface faces the light (upper left), troughs where it faces away, foam
+//   where it's high.
 
 in vec2 fragTexCoord;
 in vec4 fragColor;
@@ -17,21 +19,45 @@ uniform sampler2D texture0;
 uniform vec2 texel;
 uniform float uvMinY;
 uniform float uvMaxY;
+// World y of the grid's first row.
+uniform float gridTopY;
 
+uniform int mode;
+uniform int debugView;
+
+// Underwater.
+uniform sampler2D underwater;
+uniform vec2 framebufferSize;
+// The river block's top (the bank) and height, world pixels.
+uniform float blockTopY;
+uniform float blockHeight;
+// The reflection band's ripple (ReflectionConfig): pixels, per pixel of depth, per tick.
+uniform float rippleAmp;
+uniform float rippleFreq;
+uniform float rippleSpeed;
+uniform float time;
+// Pixels of sideways shift per unit of slope.
+uniform float refraction;
+// How much darker the middle of the river is than its banks.
+uniform float depthDarkening;
+
+// Surface.
 uniform float crestThreshold;
 uniform float troughThreshold;
 uniform float foamThreshold;
 uniform vec4 crestColor;
 uniform vec4 troughColor;
 uniform vec4 foamColor;
-uniform int debugView;
-
-uniform int mode;
-// Bed: pixels of shift per unit of slope, the checker colours, and the world y of the grid's top row.
-uniform float refraction;
-uniform vec4 riverColor0;
-uniform vec4 riverColor1;
-uniform float gridTopY;
+// Patches: how far each grid row's water has drifted (pixels), their size, where they start and turn deep (noise
+// 0 to 1), how far ripples push them per unit of slope, how fast their shapes change (pixels per tick).
+uniform float rowDrift[24];
+uniform float patchScale;
+uniform float patchThreshold;
+uniform float patchDeepThreshold;
+uniform float patchRipple;
+uniform float patchMorph;
+uniform vec4 patchColor;
+uniform vec4 patchDeepColor;
 
 out vec4 finalColor;
 
@@ -42,12 +68,23 @@ float heightAt(vec2 uv)
     return texture(texture0, uv).r;
 }
 
-// The checker tile's parity at world pixel p, as Client::draw_background colours it ((x + y) % 2 == 0 is
-// river_0, negative odd sums included).
-int checkerParity(vec2 p)
+float hash(vec2 p)
 {
-    ivec2 tile = ivec2(floor(p / 8.0));
-    return abs(tile.x + tile.y) % 2;
+    p = fract(p * vec2(123.34, 456.21));
+    p += dot(p, p + 45.32);
+    return fract(p.x * p.y);
+}
+
+float valueNoise(vec2 p)
+{
+    vec2 i = floor(p);
+    vec2 f = fract(p);
+    f = f * f * (3.0 - 2.0 * f);
+    float a = hash(i);
+    float b = hash(i + vec2(1.0, 0.0));
+    float c = hash(i + vec2(0.0, 1.0));
+    float d = hash(i + vec2(1.0, 1.0));
+    return mix(mix(a, b, f.x), mix(c, d, f.x), f.y);
 }
 
 void main()
@@ -55,41 +92,68 @@ void main()
     float h = heightAt(fragTexCoord);
     float left = heightAt(fragTexCoord - vec2(texel.x, 0.0));
     float up = heightAt(fragTexCoord - vec2(0.0, texel.y));
-
-    if (mode == 0) {
-        if (debugView != 0) discard;
-        float right = heightAt(fragTexCoord + vec2(texel.x, 0.0));
-        float down = heightAt(fragTexCoord + vec2(0.0, texel.y));
-        vec2 slope = 0.5 * vec2(right - left, down - up);
-        vec2 world = fragTexCoord / texel + vec2(0.0, gridTopY);
-        vec2 seen = world + slope * refraction;
-        int here = checkerParity(world);
-        int there = checkerParity(seen);
-        if (here == there) discard;
-        finalColor = there == 0 ? riverColor0 : riverColor1;
-        return;
-    }
+    float right = heightAt(fragTexCoord + vec2(texel.x, 0.0));
+    float down = heightAt(fragTexCoord + vec2(0.0, texel.y));
+    // The grid pixel and its world position.
+    vec2 grid = floor(fragTexCoord / texel);
+    vec2 world = grid + vec2(0.0, gridTopY);
 
     if (debugView != 0) {
+        if (mode == 0) discard;
         float a = clamp(abs(h) * 4.0, 0.0, 1.0);
         if (a < 0.01) discard;
         finalColor = h > 0.0 ? vec4(1.0, 0.2, 0.2, a) : vec4(0.2, 0.4, 1.0, a);
         return;
     }
 
+    if (mode == 0) {
+        // Depth below the bank, as the reflection band measures it, so the two wobble together.
+        float d = world.y - blockTopY + 0.5;
+        float slopeX = 0.5 * (right - left);
+        float shift = rippleAmp * sin(d * rippleFreq - time * rippleSpeed) + slopeX * refraction;
+
+        vec2 s = vec2(gl_FragCoord.x, framebufferSize.y - gl_FragCoord.y);
+        float sx = clamp(floor(s.x) + 0.5 + floor(shift + 0.5), 0.5, framebufferSize.x - 0.5);
+        // Render textures are stored bottom-up.
+        vec4 seen = texture(underwater, vec2(sx / framebufferSize.x, 1.0 - s.y / framebufferSize.y));
+        if (seen.a < 0.01) {
+            seen = texture(underwater, vec2(s.x / framebufferSize.x, 1.0 - s.y / framebufferSize.y));
+        }
+        if (seen.a < 0.01) discard;
+
+        float depth = clamp(min(d, blockHeight - d) / max(blockHeight * 0.5, 1.0), 0.0, 1.0);
+        finalColor = vec4(seen.rgb * (1.0 - depthDarkening * depth), 1.0);
+        return;
+    }
+
     // Rising towards the light (upper left) faces it.
-    float slope = (h - left) + (h - up);
+    float lit = (h - left) + (h - up);
 
     if (h > foamThreshold) {
         finalColor = foamColor;
+        return;
     }
-    else if (slope > crestThreshold) {
+    if (lit > crestThreshold) {
         finalColor = crestColor;
+        return;
     }
-    else if (slope < -troughThreshold) {
+    if (lit < -troughThreshold) {
         finalColor = troughColor;
+        return;
     }
-    else {
-        discard;
+
+    int row = clamp(int(grid.y) / 8, 0, 23);
+    vec2 slope = 0.5 * vec2(right - left, down - up);
+    vec2 p = vec2(world.x - rowDrift[row], world.y) + slope * patchRipple;
+    float scale = max(patchScale, 1.0);
+    float n = 0.65 * valueNoise(p / scale) + 0.35 * valueNoise((p + vec2(time * patchMorph, 37.0)) / (scale * 0.5));
+    if (n > patchDeepThreshold) {
+        finalColor = patchDeepColor;
+        return;
     }
+    if (n > patchThreshold) {
+        finalColor = patchColor;
+        return;
+    }
+    discard;
 }

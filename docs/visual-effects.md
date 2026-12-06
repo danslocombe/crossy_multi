@@ -32,7 +32,7 @@ Several items need the same pieces. Build them with the first item that needs th
 
 ### 1. River ripples and splashes
 
-**Status: prototype on the `river-water` branch** (`water.rs`, `water.fs`): a CPU wave grid over the river rows drawn as crest, trough and foam pixels; landings, hops, drownings, droplets and log wakes push it. Ripples also bend the riverbed's checker and the reflection band. Splashes only when getting on or off a log or the raft. Not yet: glints.
+**Status: prototype on the `river-water` branch** (`water.rs`, `water.fs`): a CPU wave grid over the river rows drawn as crest, trough and foam pixels; landings, hops, drownings and log wakes push it. Splashes only when getting on or off a log or the raft. The river is drawn as an underwater layer (checker, fish) seen through the surface: it wobbles sideways with the reflection band, bends with the ripples and darkens towards the middle; darker patches drift with each row's current on top. Droplets were tried and removed (pale specks that looked out of place). Not yet: glints.
 
 The river reacts to everything touching it.
 

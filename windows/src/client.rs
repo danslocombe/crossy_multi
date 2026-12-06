@@ -448,6 +448,39 @@ impl Client {
         self.entities.tick_visuals();
     }
 
+    // What's below the river's surface (its checker and the fish) into the water's underwater target, before the
+    // main pass, which draws it through the surface (Water::draw_underwater). Nothing if there's no water on screen.
+    pub unsafe fn draw_underwater_prepass(&self) { unsafe {
+        let top = self.timeline.top_state();
+        let screen_y = self.camera.y as i32 / 8;
+        if crate::reflection::water_blocks(&self.timeline.map, top.get_round_id(), screen_y).is_empty() {
+            return;
+        }
+
+        raylib_sys::BeginTextureMode(self.water.underwater_target());
+        raylib_sys::ClearBackground(crate::config_types::TRANSPARENT);
+        raylib_sys::BeginMode2D(self.camera.to_raylib());
+
+        // The river's checker, as draw_background draws it, water rows only.
+        let colors = row_colors_config();
+        let rows = self.timeline.map.get_row_view(top.get_round_id(), screen_y);
+        for row_with_y in rows {
+            if !crate::reflection::is_water(&row_with_y.row.row_type) {
+                continue;
+            }
+            let y = row_with_y.y;
+            for x in 0..160 / 8 {
+                let col = if (x + y) % 2 == 0 { *colors.river_0 } else { *colors.river_1 };
+                raylib_sys::DrawRectangle(x * 8, y * 8, 8, 8, col);
+            }
+        }
+
+        self.river_life.draw_under();
+
+        raylib_sys::EndMode2D();
+        raylib_sys::EndTextureMode();
+    }}
+
     // Things that glow into the bloom light target (bloom.rs), blurred, before the main pass.
     pub unsafe fn draw_bloom_prepass(&self) { unsafe {
         let cfg = crate::bloom::bloom_config();
@@ -736,14 +769,13 @@ impl Client {
         if !blocks.is_empty() {
             self.water.upload();
         }
-        self.water.draw_bed(&blocks);
-        self.river_life.draw_under();
+        self.water.draw_underwater(&blocks, self.visual_effects.t as f32);
         if let Some(scene) = reflection {
             let camera = self.camera.to_raylib();
             let ripples = self.water.ripples(V2::new(camera.target.x, camera.target.y));
             self.reflection.draw_water(&blocks, scene, ripples, self.visual_effects.t as f32);
         }
-        self.water.draw_surface(&blocks);
+        self.water.draw_surface(&blocks, self.visual_effects.t as f32);
         self.river_life.draw_on_surface();
         self.draw_on_water(screen_y);
 
@@ -774,7 +806,6 @@ impl Client {
         self.actor_controller.draw();
 
         self.draw_entities();
-        self.water.draw_droplets();
         self.draw_sail_cutouts();
 
         raylib_sys::EndMode2D();
