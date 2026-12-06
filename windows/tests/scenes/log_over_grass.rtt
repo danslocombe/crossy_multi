@@ -1,0 +1,9 @@
+# Round: p1 hops up the path rows (path), then onto a log in the river's bottom row (on_log), above the grass on the
+# path below. The grass under them should stay drawn.
+seed r8
+ticks 420
+controllers 2
+start round
+mark path on hop p1 6
+mark on_log on hop p1 7
+p1 8w7w7w7w224w8w92w

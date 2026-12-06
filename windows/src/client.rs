@@ -838,8 +838,9 @@ impl Client {
     }}
 
     // Entities in depth order, with the grass in front of players (GrassField::front_depths) among them. With
-    // occlude (main pass), the near bank hides what of a player on the water reaches past the river's bottom (their
-    // shadow, their feet if the drop is big), as it hides the bottom of the logs.
+    // occlude (main pass), a player on a river's bottom row is clipped at the river's bottom edge, so the near bank
+    // hides what of them reaches past it (their shadow, their feet if the drop is big), as it hides the bottom of the
+    // logs.
     unsafe fn draw_entities(&self, occlude: bool) {
         // @Perf keep some list and insertion sort
         let mut all_entities = Vec::new();
@@ -860,12 +861,21 @@ impl Client {
             if e.entity_type == entities::EntityType::Lillipad {
                 continue;
             }
-            self.entities.draw_entity(e);
 
+            let mut clip_bottom = None;
             if occlude && e.entity_type == entities::EntityType::Player {
                 if let Some(player) = self.entities.players.get(e.id) {
-                    unsafe { self.draw_near_bank_over(player); }
+                    clip_bottom = self.near_bank_clip(player);
                 }
+            }
+
+            if let Some(bottom) = clip_bottom {
+                raylib_sys::BeginScissorMode(0, 0, 4096, bottom);
+                self.entities.draw_entity(e);
+                raylib_sys::EndScissorMode();
+            }
+            else {
+                self.entities.draw_entity(e);
             }
         }
 
@@ -875,27 +885,21 @@ impl Client {
         }
     }
 
-    // Redraws the ground of the bank below a player on a river's bottom row, over the part of the player that
-    // reaches past the river. Straight after the player in depth order, so whoever stands on that bank still draws
-    // over it.
-    unsafe fn draw_near_bank_over(&self, player: &PlayerLocal) { unsafe {
+    // For a player on a river's bottom row: the screen y of the river's bottom edge (the near bank's top), to clip
+    // them at. None for anyone else.
+    fn near_bank_clip(&self, player: &PlayerLocal) -> Option<i32> {
         if player.water_drop <= 0.0 || !player.is_drawn() {
-            return;
+            return None;
         }
         let row = player.pos.y.round() as i32;
         if !self.water.is_water_row(row) || self.water.is_water_row(row + 1) {
-            return;
+            return None;
         }
 
         let camera = self.camera.to_raylib();
         let bank_top = ((row + 1) * 8) as f32;
-        let x = (player.pos.x * 8.0 - 1.0 - camera.target.x).floor() as i32;
-        let y = (bank_top - camera.target.y).floor() as i32;
-        raylib_sys::BeginScissorMode(x, y, 10, 8);
-        let ground = true;
-        self.draw_background(self.camera.y as i32 / 8, ground, 0);
-        raylib_sys::EndScissorMode();
-    }}
+        Some(((bank_top - camera.target.y).floor() as i32).max(0))
+    }
 
     // Players behind the lobby raft's sail show as an outline drawn over it. Not in the reflection prepass.
     // @Incomplete the whole outline draws when the player's sprite overlaps the sail's bounding box, so

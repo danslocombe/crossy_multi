@@ -67,7 +67,7 @@ the *waterline* is a river's top plus `wall_px`, and `Water::surface_blocks` giv
 | Surface pass | `water.fs` mode 1 | Patches, then crests, troughs and foam from the slope. |
 | Striders | `river_life.rs` | On the surface. |
 | Floating things | `Client::draw_floating` | Logs and the raft's logs `wall_px` lower, clipped to the river's surface; then the bank shadow over them. |
-| Entities | `draw_entities` | Players (`PlayerLocal::water_drop` lowers them on the water), cars, particles. Straight after a player on a river's bottom row, the near bank's ground is redrawn over what of them reaches past the river (`draw_near_bank_over`). |
+| Entities | `draw_entities` | Players (`PlayerLocal::water_drop` lowers them on the water), cars, particles. A player on a river's bottom row is clipped at the river's bottom edge (`near_bank_clip`), so the near bank hides what of them reaches past it, as with the logs. |
 
 Bloom is on (only crowns glow).
 
@@ -148,7 +148,7 @@ after`, `compare before after [--sheet]`. In the game: `goto rivers`, `goto log_
   in play.
 - **The near bank hides the bottom 2px of bottom-row logs**. If that reads as cut-off logs rather than lower water,
   stop clipping.
-- **The near-bank redraw is only for players**: dust or bubbles at a bottom-row log can still show over the bank.
+- **The near-bank clip is only for players**: dust or bubbles at a bottom-row log can still show over the bank.
 - **The bank shadow doesn't fall on players** (they draw after it).
 - **Rivers whose rows flow opposite ways** have an average current near zero, so their patches barely drift.
 - **The bank face is one colour** whatever is above it (grass, path, road).
