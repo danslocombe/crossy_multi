@@ -52,9 +52,13 @@ pub struct WaterConfig {
     pub crest_threshold: f32,
     pub trough_threshold: f32,
     pub foam_threshold: f32,
+    // Each blended over the water at its opacity, so the checker shows through.
     pub crest_color: ConfigColor,
+    pub crest_opacity: f32,
     pub trough_color: ConfigColor,
+    pub trough_opacity: f32,
     pub foam_color: ConfigColor,
+    pub foam_opacity: f32,
     // Shows the raw heights instead (red up, blue down).
     pub debug_view: bool,
 
@@ -575,9 +579,9 @@ impl WaterShader {
         set_float(self.shader, self.loc_crest_threshold, cfg.crest_threshold);
         set_float(self.shader, self.loc_trough_threshold, cfg.trough_threshold);
         set_float(self.shader, self.loc_foam_threshold, cfg.foam_threshold);
-        set_color(self.shader, self.loc_crest_color, *cfg.crest_color);
-        set_color(self.shader, self.loc_trough_color, *cfg.trough_color);
-        set_color(self.shader, self.loc_foam_color, *cfg.foam_color);
+        set_color(self.shader, self.loc_crest_color, crate::sprites::with_opacity(*cfg.crest_color, cfg.crest_opacity));
+        set_color(self.shader, self.loc_trough_color, crate::sprites::with_opacity(*cfg.trough_color, cfg.trough_opacity));
+        set_color(self.shader, self.loc_foam_color, crate::sprites::with_opacity(*cfg.foam_color, cfg.foam_opacity));
         set_int(self.shader, self.loc_debug_view, if cfg.debug_view { 1 } else { 0 });
 
         unsafe {
