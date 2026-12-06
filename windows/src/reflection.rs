@@ -21,7 +21,9 @@ pub struct ReflectionConfig {
     // (so the dither pattern lines up between the passes).
     pub margin: i32,
 
-    // The band: how far down from the bank it reaches, and how far below the bank it starts.
+    // The band: how far down from the water's edge (under the bank, under a log) it reaches, and how far above that
+    // edge the mirror line sits, so only the upper part of what's above shows reflected (the foot of the bank, the
+    // feet of whoever stands on a log, stay hidden behind the edge).
     pub mirror_depth_px: f32,
     pub mirror_inset_px: f32,
     // Opacity at the bank, fading to 0 at the bottom of the band with this power.
@@ -207,13 +209,14 @@ impl Reflection {
     }
 }
 
-// A band mirroring about top, from x0 to x1, at most room pixels deep.
+// A band from the water's edge top down, from x0 to x1, at most room pixels deep. It mirrors about a line
+// mirror_inset_px above top (mirror.fs adds the inset to every depth).
 fn band(cfg: &ReflectionConfig, x0: f32, x1: f32, top: f32, room: f32, normal: (f32, f32)) {
-    let depth = cfg.mirror_depth_px.min(room - cfg.mirror_inset_px);
+    let depth = cfg.mirror_depth_px.min(room);
     if depth <= 0.0 {
         return;
     }
-    let outer = top + cfg.mirror_inset_px;
+    let outer = top;
     let inner = outer + depth;
     let inner_t = (255.0 * depth / cfg.mirror_depth_px) as u8;
 

@@ -488,6 +488,16 @@ impl Client {
 
         self.river_life.draw_under();
 
+        // Under each floating log, the part of it below the surface: the log's shape, darker, a little lower, so it
+        // peeks out under the log's front edge through the water.
+        let water_cfg = crate::water::water_config();
+        if water_cfg.underlog_opacity > 0.0 {
+            let tint = sprites::with_opacity(*water_cfg.underlog_tint, water_cfg.underlog_opacity);
+            for log in self.floating_logs(screen_y) {
+                sprites::draw_scaled_tinted("log", 0, log.x, log.y + water_cfg.underlog_px, 1.0, tint);
+            }
+        }
+
         raylib_sys::EndMode2D();
         raylib_sys::EndTextureMode();
     }}
@@ -557,7 +567,7 @@ impl Client {
                 raylib_sys::DrawRectangle(-64, block.top as i32, 320, self.water.wall_px() as i32, *water_cfg.bank_wall_color);
             }
         }
-        self.draw_floating(screen_y - extra_rows, margin as f32, false);
+        // No floating logs: they're flat on the water. The mirror under each reflects whoever stands on it.
         self.actor_controller.draw();
         self.draw_entities(false);
 
@@ -727,8 +737,9 @@ impl Client {
         logs
     }
 
-    // A reflection under each floating log, mirroring it and whoever's on it into the water below its front edge
-    // (where it meets the water), down to the river's bottom.
+    // A reflection under each floating log, mirroring whoever's on it (players, particles; not the log, which is flat
+    // on the water and isn't in the reflection prepass) into the water below its front edge, down to the river's
+    // bottom.
     fn floating_mirrors(&self, screen_y: i32, surface_blocks: &[crate::reflection::WaterBlock]) -> Vec<crate::reflection::MirrorBand> {
         let drop = self.water.wall_px();
         let mut mirrors = Vec::new();
@@ -746,10 +757,8 @@ impl Client {
 
     // What floats: the logs and the lobby raft's logs, at the water's level (Water::wall_px below their rows, under
     // the far bank's face), clipped to the water's surface so the near bank hides what's below its edge.
-    // target_offset is where the camera puts screen pixel (0, 0) in the bound target (the reflection prepass's
-    // margin, 0 in the main pass).
-    // With shade, the far bank's shadow then falls over them (and the water) under its face (main pass only).
-    unsafe fn draw_floating(&self, screen_y: i32, target_offset: f32, shade: bool) { unsafe {
+    // The far bank's shadow then falls over them (and the water) under its face. Main pass only.
+    unsafe fn draw_floating(&self, screen_y: i32) { unsafe {
         let top = self.timeline.top_state();
         let blocks = crate::reflection::water_blocks(&self.timeline.map, top.get_round_id(), screen_y);
         if blocks.is_empty() {
@@ -762,14 +771,14 @@ impl Client {
         let water_cfg = crate::water::water_config();
 
         for block in surface.iter() {
-            let clip_top = (block.top - camera_y + target_offset).floor() as i32;
+            let clip_top = (block.top - camera_y).floor() as i32;
             raylib_sys::BeginScissorMode(0, clip_top, 4096, block.height as i32);
 
             for log in logs.iter() {
                 sprites::draw("log", 0, log.x, log.y + drop);
             }
 
-            if shade && water_cfg.bank_shadow_px > 0.0 {
+            if water_cfg.bank_shadow_px > 0.0 {
                 let rows = water_cfg.bank_shadow_px.ceil() as i32;
                 for i in 0..rows {
                     let strength = water_cfg.bank_shadow_opacity * (1.0 - i as f32 / water_cfg.bank_shadow_px);
@@ -893,7 +902,7 @@ impl Client {
         }
         self.water.draw_surface(&surface_blocks, self.visual_effects.t as f32);
         self.river_life.draw_on_surface();
-        self.draw_floating(screen_y, 0.0, true);
+        self.draw_floating(screen_y);
 
         if let CrossyRulesetFST::Lobby { raft_pos, .. } = &top.rules_state.fst {
             let players_in_ready_zone = top.player_states.iter().filter(|(_, x)| crossy_multi_core::crossy_ruleset::player_in_lobby_ready_zone(x)).count();

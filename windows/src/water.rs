@@ -51,6 +51,11 @@ pub struct WaterConfig {
     pub depth_fade: f32,
     pub depth_px: f32,
     pub depth_steps: i32,
+    // The submerged part of each floating log, in the underwater layer: the log's shape tinted (multiplied) by
+    // underlog_tint at underlog_opacity, underlog_px lower than the log.
+    pub underlog_tint: ConfigColor,
+    pub underlog_opacity: f32,
+    pub underlog_px: f32,
     // The far (top) bank's face: bank_wall_px opaque rows at the top of each river, with the water's surface and
     // everything under it bank_wall_px lower, below them. 0 turns it off.
     pub bank_wall_px: f32,
@@ -736,6 +741,7 @@ struct WaterShader {
     loc_ripple_amp: i32,
     loc_ripple_freq: i32,
     loc_ripple_speed: i32,
+    loc_ripple_inset: i32,
     loc_time: i32,
     loc_refraction: i32,
     loc_depth_color: i32,
@@ -787,6 +793,7 @@ impl WaterShader {
             loc_ripple_amp: location(shader, "rippleAmp"),
             loc_ripple_freq: location(shader, "rippleFreq"),
             loc_ripple_speed: location(shader, "rippleSpeed"),
+            loc_ripple_inset: location(shader, "rippleInset"),
             loc_time: location(shader, "time"),
             loc_refraction: location(shader, "refraction"),
             loc_depth_color: location(shader, "depthColor"),
@@ -845,6 +852,7 @@ impl WaterShader {
         set_float(self.shader, self.loc_ripple_amp, reflection.mirror_ripple_px);
         set_float(self.shader, self.loc_ripple_freq, reflection.mirror_ripple_freq);
         set_float(self.shader, self.loc_ripple_speed, reflection.mirror_ripple_speed);
+        set_float(self.shader, self.loc_ripple_inset, reflection.mirror_inset_px);
         set_float(self.shader, self.loc_time, time);
         set_float(self.shader, self.loc_refraction, cfg.underwater_refraction);
         set_color(self.shader, self.loc_depth_color, *cfg.depth_color);
