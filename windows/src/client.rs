@@ -549,9 +549,17 @@ impl Client {
         let extra_rows = (margin + 7) / 8;
         let ground = false;
         self.draw_background(screen_y - extra_rows, ground, extra_rows);
-        self.draw_floating(screen_y - extra_rows, margin as f32);
+        // The far bank's face, so the water reflects it (between the waterline and the bank's reflection).
+        let water_cfg = crate::water::water_config();
+        if self.water.wall_px() > 0.0 {
+            let blocks = crate::reflection::water_blocks(&self.timeline.map, top.get_round_id(), screen_y - extra_rows);
+            for block in blocks.iter() {
+                raylib_sys::DrawRectangle(-64, block.top as i32, 320, self.water.wall_px() as i32, *water_cfg.bank_wall_color);
+            }
+        }
+        self.draw_floating(screen_y - extra_rows, margin as f32, false);
         self.actor_controller.draw();
-        self.draw_entities();
+        self.draw_entities(false);
 
         raylib_sys::EndMode2D();
         raylib_sys::EndTextureMode();
@@ -698,11 +706,50 @@ impl Client {
 
     // Row furniture floating on the water (the lobby raft's logs). After the water reflections, so the
     // reflection band goes under it like it goes under the logs and players (which are entities).
+    // Every floating log tile (logs and the lobby raft's): the top left of its row position, in world pixels.
+    // Drawn Water::wall_px lower.
+    fn floating_logs(&self, screen_y: i32) -> Vec<V2> {
+        let mut logs = Vec::new();
+        for log in self.entities.lillipads.inner.iter() {
+            logs.push(log.pos);
+        }
+        let top = self.timeline.top_state();
+        if let CrossyRulesetFST::Lobby { raft_pos, .. } = &top.rules_state.fst {
+            let rows = self.timeline.map.get_row_view(top.get_round_id(), screen_y);
+            for row_with_y in rows {
+                if let RowType::LobbyRiver = &row_with_y.row.row_type {
+                    for i in 0..4 {
+                        logs.push(V2::new((*raft_pos + i as f32) * 8.0, row_with_y.y as f32 * 8.0));
+                    }
+                }
+            }
+        }
+        logs
+    }
+
+    // A reflection under each floating log, mirroring it and whoever's on it into the water below its front edge
+    // (where it meets the water), down to the river's bottom.
+    fn floating_mirrors(&self, screen_y: i32, surface_blocks: &[crate::reflection::WaterBlock]) -> Vec<crate::reflection::MirrorBand> {
+        let drop = self.water.wall_px();
+        let mut mirrors = Vec::new();
+        for log in self.floating_logs(screen_y) {
+            let front = log.y + 8.0 + drop;
+            for block in surface_blocks {
+                let bottom = block.top + block.height;
+                if front > block.top && front < bottom {
+                    mirrors.push(crate::reflection::MirrorBand { x0: log.x, x1: log.x + 8.0, top: front, depth: bottom - front });
+                }
+            }
+        }
+        mirrors
+    }
+
     // What floats: the logs and the lobby raft's logs, at the water's level (Water::wall_px below their rows, under
     // the far bank's face), clipped to the water's surface so the near bank hides what's below its edge.
     // target_offset is where the camera puts screen pixel (0, 0) in the bound target (the reflection prepass's
     // margin, 0 in the main pass).
-    unsafe fn draw_floating(&self, screen_y: i32, target_offset: f32) { unsafe {
+    // With shade, the far bank's shadow then falls over them (and the water) under its face (main pass only).
+    unsafe fn draw_floating(&self, screen_y: i32, target_offset: f32, shade: bool) { unsafe {
         let top = self.timeline.top_state();
         let blocks = crate::reflection::water_blocks(&self.timeline.map, top.get_round_id(), screen_y);
         if blocks.is_empty() {
@@ -711,36 +758,33 @@ impl Client {
         let surface = self.water.surface_blocks(&blocks);
         let drop = self.water.wall_px();
         let camera_y = self.camera.to_raylib().target.y;
-
-        let mut raft_rows = Vec::new();
-        if let CrossyRulesetFST::Lobby { raft_pos, .. } = &top.rules_state.fst {
-            let rows = self.timeline.map.get_row_view(top.get_round_id(), screen_y);
-            for row_with_y in rows {
-                if let RowType::LobbyRiver = &row_with_y.row.row_type {
-                    raft_rows.push((*raft_pos, row_with_y.y));
-                }
-            }
-        }
+        let logs = self.floating_logs(screen_y);
+        let water_cfg = crate::water::water_config();
 
         for block in surface.iter() {
             let clip_top = (block.top - camera_y + target_offset).floor() as i32;
             raylib_sys::BeginScissorMode(0, clip_top, 4096, block.height as i32);
 
-            for &(raft_pos, y) in raft_rows.iter() {
-                for i in 0..4 {
-                    sprites::draw("log", 0, (raft_pos + i as f32) * 8.0, y as f32 * 8.0 + drop);
-                }
+            for log in logs.iter() {
+                sprites::draw("log", 0, log.x, log.y + drop);
             }
-            for log in self.entities.lillipads.inner.iter() {
-                log.draw_at_depth(drop);
+
+            if shade && water_cfg.bank_shadow_px > 0.0 {
+                let rows = water_cfg.bank_shadow_px.ceil() as i32;
+                for i in 0..rows {
+                    let strength = water_cfg.bank_shadow_opacity * (1.0 - i as f32 / water_cfg.bank_shadow_px);
+                    let col = sprites::with_opacity(*water_cfg.bank_shadow_color, strength.max(0.0));
+                    raylib_sys::DrawRectangle(-64, block.top as i32 + i, 320, 1, col);
+                }
             }
 
             raylib_sys::EndScissorMode();
         }
     }}
 
-    // Entities in depth order.
-    unsafe fn draw_entities(&self) {
+    // Entities in depth order. With occlude (main pass), the near bank hides what of a player on the water reaches
+    // past the river's bottom (their shadow, their feet if the drop is big), as it hides the bottom of the logs.
+    unsafe fn draw_entities(&self, occlude: bool) {
         // @Perf keep some list and insertion sort
         let mut all_entities = Vec::new();
         self.entities.extend_all_depth(&mut all_entities);
@@ -753,8 +797,36 @@ impl Client {
                 continue;
             }
             self.entities.draw_entity(e);
+
+            if occlude && e.entity_type == entities::EntityType::Player {
+                if let Some(player) = self.entities.players.get(e.id) {
+                    unsafe { self.draw_near_bank_over(player); }
+                }
+            }
         }
     }
+
+    // Redraws the ground of the bank below a player on a river's bottom row, over the part of the player that
+    // reaches past the river. Straight after the player in depth order, so whoever stands on that bank still draws
+    // over it.
+    unsafe fn draw_near_bank_over(&self, player: &PlayerLocal) { unsafe {
+        if player.water_drop <= 0.0 || !player.is_drawn() {
+            return;
+        }
+        let row = player.pos.y.round() as i32;
+        if !self.water.is_water_row(row) || self.water.is_water_row(row + 1) {
+            return;
+        }
+
+        let camera = self.camera.to_raylib();
+        let bank_top = ((row + 1) * 8) as f32;
+        let x = (player.pos.x * 8.0 - 1.0 - camera.target.x).floor() as i32;
+        let y = (bank_top - camera.target.y).floor() as i32;
+        raylib_sys::BeginScissorMode(x, y, 10, 8);
+        let ground = true;
+        self.draw_background(self.camera.y as i32 / 8, ground, 0);
+        raylib_sys::EndScissorMode();
+    }}
 
     // Players behind the lobby raft's sail show as an outline drawn over it. Not in the reflection prepass.
     // @Incomplete the whole outline draws when the player's sprite overlaps the sail's bounding box, so
@@ -816,11 +888,12 @@ impl Client {
         if let Some(scene) = reflection {
             let camera = self.camera.to_raylib();
             let ripples = self.water.ripples(V2::new(camera.target.x, camera.target.y));
-            self.reflection.draw_water(&surface_blocks, scene, ripples, self.visual_effects.t as f32);
+            let floating = self.floating_mirrors(screen_y, &surface_blocks);
+            self.reflection.draw_water(&surface_blocks, &floating, scene, ripples, self.visual_effects.t as f32);
         }
         self.water.draw_surface(&surface_blocks, self.visual_effects.t as f32);
         self.river_life.draw_on_surface();
-        self.draw_floating(screen_y, 0.0);
+        self.draw_floating(screen_y, 0.0, true);
 
         if let CrossyRulesetFST::Lobby { raft_pos, .. } = &top.rules_state.fst {
             let players_in_ready_zone = top.player_states.iter().filter(|(_, x)| crossy_multi_core::crossy_ruleset::player_in_lobby_ready_zone(x)).count();
@@ -848,7 +921,7 @@ impl Client {
         self.big_text_controller.draw_lower();
         self.actor_controller.draw();
 
-        self.draw_entities();
+        self.draw_entities(true);
         self.draw_sail_cutouts();
 
         raylib_sys::EndMode2D();

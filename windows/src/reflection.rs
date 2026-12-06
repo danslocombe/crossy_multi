@@ -58,6 +58,16 @@ pub struct WaterRipples {
     pub refraction: f32,
 }
 
+// A mirror under something floating (a log): what's above top (the log, whoever stands on it) reflected into the
+// water below it, from x0 to x1 and depth pixels down (stopping at the river's bottom).
+#[derive(Debug, Clone, Copy)]
+pub struct MirrorBand {
+    pub x0: f32,
+    pub x1: f32,
+    pub top: f32,
+    pub depth: f32,
+}
+
 // This frame's prepass.
 #[derive(Debug, Clone, Copy)]
 pub struct ReflectionScene {
@@ -155,11 +165,11 @@ impl Reflection {
         }
     }
 
-    // Draws the mirror band under the top of each river. Inside the main pass's BeginMode2D, after the
-    // background and before the entities.
-    pub fn draw_water(&self, blocks: &[WaterBlock], scene: ReflectionScene, ripples: Option<WaterRipples>, time: f32) {
+    // Draws the mirror band under the top of each river (blocks, from their waterline), and one under each floating
+    // thing (floating). Inside the main pass's BeginMode2D, after the background and before the entities.
+    pub fn draw_water(&self, blocks: &[WaterBlock], floating: &[MirrorBand], scene: ReflectionScene, ripples: Option<WaterRipples>, time: f32) {
         let cfg = reflection_config();
-        if blocks.is_empty() || cfg.mirror_depth_px <= 0.0 {
+        if (blocks.is_empty() && floating.is_empty()) || cfg.mirror_depth_px <= 0.0 {
             return;
         }
 
@@ -179,20 +189,10 @@ impl Reflection {
             let x1 = 160.0 + scene.margin;
             for block in blocks {
                 // The band stops at the bottom of the river.
-                let depth = cfg.mirror_depth_px.min(block.height - cfg.mirror_inset_px);
-                if depth <= 0.0 {
-                    continue;
-                }
-                let outer = block.top + cfg.mirror_inset_px;
-                let inner = outer + depth;
-                let inner_t = (255.0 * depth / cfg.mirror_depth_px) as u8;
-
-                band_vertex(x0, outer, normal, 0);
-                band_vertex(x0, inner, normal, inner_t);
-                band_vertex(x1, outer, normal, 0);
-                band_vertex(x1, outer, normal, 0);
-                band_vertex(x0, inner, normal, inner_t);
-                band_vertex(x1, inner, normal, inner_t);
+                band(cfg, x0, x1, block.top, block.height, normal);
+            }
+            for mirror in floating {
+                band(cfg, mirror.x0, mirror.x1, mirror.top, mirror.depth, normal);
             }
 
             raylib_sys::rlEnd();
@@ -205,6 +205,24 @@ impl Reflection {
             unsafe { raylib_sys::EndBlendMode(); }
         }
     }
+}
+
+// A band mirroring about top, from x0 to x1, at most room pixels deep.
+fn band(cfg: &ReflectionConfig, x0: f32, x1: f32, top: f32, room: f32, normal: (f32, f32)) {
+    let depth = cfg.mirror_depth_px.min(room - cfg.mirror_inset_px);
+    if depth <= 0.0 {
+        return;
+    }
+    let outer = top + cfg.mirror_inset_px;
+    let inner = outer + depth;
+    let inner_t = (255.0 * depth / cfg.mirror_depth_px) as u8;
+
+    band_vertex(x0, outer, normal, 0);
+    band_vertex(x0, inner, normal, inner_t);
+    band_vertex(x1, outer, normal, 0);
+    band_vertex(x1, outer, normal, 0);
+    band_vertex(x0, inner, normal, inner_t);
+    band_vertex(x1, inner, normal, inner_t);
 }
 
 // mirror.fs reads the surface normal from the texcoord and the depth fraction from the colour's red channel.

@@ -4,7 +4,7 @@
 // - underwater (mode 0), over the ground: the underwater layer (the river's checker and the fish, drawn by
 //   Client::draw_underwater_prepass) seen through the surface. Each pixel samples it shifted sideways by the
 //   reflection band's wobble (same settings and phase, from the bank) plus the water's slope, faded towards a deep
-//   colour away from the banks, with the far bank's shadow and the near bank's shallow edge.
+//   colour away from the banks, with the near bank's shallow edge.
 // - surface (mode 1), after the reflection band: darker patches drifting with the river's current and pushed by
 //   the ripples, then crests where the surface faces the light (upper left), troughs where it faces away, foam
 //   where it's high.
@@ -47,10 +47,8 @@ uniform int depthSteps;
 // everything under it) sits wallPx lower.
 uniform float wallPx;
 uniform vec4 wallColor;
-// The far (top) bank's shadow, bankShadowPx rows fading out from the bank (alpha is its strength at the bank),
-// and the near (bottom) bank's shallow edge, shallowPx rows.
-uniform vec4 bankShadowColor;
-uniform float bankShadowPx;
+// The near (bottom) bank's shallow edge, shallowPx rows. (The far bank's shadow is drawn over the logs, by
+// Client::draw_floating.)
 uniform vec4 shallowColor;
 uniform float shallowPx;
 
@@ -153,10 +151,6 @@ void main()
         }
         vec3 color = mix(seen.rgb, depthColor.rgb, depthFade * depth);
 
-        if (fromTop < bankShadowPx) {
-            float shadow = bankShadowColor.a * (1.0 - fromTop / bankShadowPx);
-            color = mix(color, bankShadowColor.rgb, shadow);
-        }
         if (fromBottom < shallowPx) {
             color = mix(color, shallowColor.rgb, shallowColor.a);
         }

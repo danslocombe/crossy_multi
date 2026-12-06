@@ -956,13 +956,6 @@ impl IsEntity for Car {
     }
 }
 
-impl Lillipad {
-    // At the water's level: drop pixels below its row (Client::draw_floating).
-    pub fn draw_at_depth(&self, drop: f32) {
-        sprites::draw("log", 0, self.pos.x, self.pos.y + drop);
-    }
-}
-
 impl IsEntity for Lillipad {
     fn create(e: Entity) -> Self {
         Self::new(e.id, e.pos.get_abs())

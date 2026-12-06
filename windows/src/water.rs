@@ -55,8 +55,8 @@ pub struct WaterConfig {
     // everything under it bank_wall_px lower, below them. 0 turns it off.
     pub bank_wall_px: f32,
     pub bank_wall_color: ConfigColor,
-    // The far (top) bank's shadow on the water: bank_shadow_px rows under it, strongest (bank_shadow_opacity)
-    // against the bank. The near (bottom) bank's shallow edge: shallow_px lighter rows above it.
+    // The far (top) bank's shadow on the water and anything floating there (Client::draw_floating):
+    // bank_shadow_px rows under its face, strongest (bank_shadow_opacity) against it. The near (bottom) bank's shallow edge: shallow_px lighter rows above it.
     pub bank_shadow_color: ConfigColor,
     pub bank_shadow_px: f32,
     pub bank_shadow_opacity: f32,
@@ -744,8 +744,6 @@ struct WaterShader {
     loc_depth_steps: i32,
     loc_wall_px: i32,
     loc_wall_color: i32,
-    loc_bank_shadow_color: i32,
-    loc_bank_shadow_px: i32,
     loc_shallow_color: i32,
     loc_shallow_px: i32,
 
@@ -797,8 +795,6 @@ impl WaterShader {
             loc_depth_steps: location(shader, "depthSteps"),
             loc_wall_px: location(shader, "wallPx"),
             loc_wall_color: location(shader, "wallColor"),
-            loc_bank_shadow_color: location(shader, "bankShadowColor"),
-            loc_bank_shadow_px: location(shader, "bankShadowPx"),
             loc_shallow_color: location(shader, "shallowColor"),
             loc_shallow_px: location(shader, "shallowPx"),
 
@@ -857,8 +853,6 @@ impl WaterShader {
         set_int(self.shader, self.loc_depth_steps, cfg.depth_steps.max(0));
         set_float(self.shader, self.loc_wall_px, water.wall_px());
         set_color(self.shader, self.loc_wall_color, *cfg.bank_wall_color);
-        set_color(self.shader, self.loc_bank_shadow_color, crate::sprites::with_opacity(*cfg.bank_shadow_color, cfg.bank_shadow_opacity));
-        set_float(self.shader, self.loc_bank_shadow_px, cfg.bank_shadow_px.max(0.0));
         set_color(self.shader, self.loc_shallow_color, crate::sprites::with_opacity(*cfg.shallow_color, cfg.shallow_opacity));
         set_float(self.shader, self.loc_shallow_px, cfg.shallow_px.max(0.0));
 
