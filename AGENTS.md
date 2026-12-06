@@ -95,6 +95,8 @@ Everything in `core` simulation must be deterministic: the same seed and inputs 
 
 **Bloom** (`windows/src/bloom.rs`, ported from Crunda; `BloomConfig` in `rendering.ini`, on by default, `set bloom off` to compare). `Client::draw_bloom_prepass` draws glowing things into the light target (`scale` times the framebuffer, camera zoomed to match); it's blurred with Crunda's `bloom_lightblur.fs` through a second target and `composite.fs` adds it (`lightTexture`, `bloomBlend`), so it shows only in screen captures (`frame_*.png`). Emitters are `draw_glow` methods on entities (crowns so far), called from the prepass; meant for particles and pickups.
 
+**River water** (`windows/src/water.rs`, `resources/shaders/water.fs`, `WaterConfig` in `effects.ini`). A height grid, one cell per game pixel over 24 rows from the row above the screen, anchored to world rows and shifted as the camera scrolls; a damped wave step runs on water rows only (banks and screen edges are walls) in `Client::tick`. Landings, hops and drownings push it (found by comparing players with last tick), log groups push at their leading and trailing edges (speed from last tick's `get_lillipads`, the lobby raft from `raft_pos`) with random ripples in their wake, and droplets from splashes ripple it where they land. `water.fs` draws crests, troughs and foam from the slope (lit from the upper left) after the reflection band; flat water draws nothing, so a still river is unchanged. `set water_debug` shows raw heights.
+
 ## Config System
 
 Tunable client values live in structs hot-reloaded from `.ini` files in `windows/config/`, ported from Crunda: `config_manager.rs` (parsing, variants, the edit/flush API), `file_watcher.rs` (OS change notifications), `config.rs` (file list, registration, variants) and `config_types.rs` (the parts of Crunda's `primitives` it needs: colour parsing, `V3`, `Adsr`; plus `ConfigColor`). Keep `config_manager.rs` and `file_watcher.rs` close to Crunda's; differences are marked `Road Toads:`. Dev builds read the files from disk and reload them when they change; publish builds embed them (`include_bytes!`). Config is client-only: don't put `core` simulation values in it, since live changes would break determinism.
@@ -116,7 +118,7 @@ To wire one up, put the struct next to the code that reads it, add a `[MySystemC
 
 - `rendering.ini` — `ScreenShaderConfig`, `ReflectionConfig`, `BloomConfig`.
 - `style.ini` — colours: `RowColorsConfig` (the background checkerboard), `OutlineConfig` (sprite outlines: the player/car halo and the sail cutout).
-- `effects.ini` — `VisualEffectsConfig` (whiteout, shake, noise, rumble), `CameraConfig`, `ParticlesConfig` (dust, bubbles, snow, crowns), `RopeConfig` (cloth and wind).
+- `effects.ini` — `VisualEffectsConfig` (whiteout, shake, noise, rumble), `CameraConfig`, `ParticlesConfig` (dust, bubbles, snow, crowns), `RopeConfig` (cloth and wind), `WaterConfig` (river ripples, wakes, droplets).
 - `entities.ini` — `PropsConfig` (foliage, spectators, outfit switcher spawning).
 - `audio.ini` — `MusicConfig`.
 - `ui.ini` — `BigTextConfig` (the winner announcement).

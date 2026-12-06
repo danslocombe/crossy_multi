@@ -61,6 +61,7 @@ mod functional_test;
 mod screen_shader;
 mod reflection;
 mod bloom;
+mod water;
 
 #[cfg(feature = "steam")]
 mod steam;

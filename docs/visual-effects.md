@@ -32,6 +32,8 @@ Several items need the same pieces. Build them with the first item that needs th
 
 ### 1. River ripples and splashes
 
+**Status: prototype on the `river-water` branch** (`water.rs`, `water.fs`): a CPU wave grid over the river rows drawn as crest, trough and foam pixels; landings, hops, drownings, droplets and log wakes push it. Not yet: ripples bending the reflection band, glints.
+
 The river reacts to everything touching it.
 
 - **Ripples**: expanding rings (1px, fading) when a player lands on a log or lily pad, when someone drowns, and where logs meet the water.

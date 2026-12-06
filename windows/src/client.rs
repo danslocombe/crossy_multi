@@ -31,6 +31,7 @@ pub struct Client {
     pub screen_shader: crate::screen_shader::ScreenShader,
     pub reflection: crate::reflection::Reflection,
     pub bloom: crate::bloom::Bloom,
+    pub water: crate::water::Water,
 
     pub big_text_controller: crate::bigtext::BigTextController,
     pub player_input_controller: PlayerInputController,
@@ -159,6 +160,7 @@ impl Client {
             screen_shader: crate::screen_shader::ScreenShader::load(),
             reflection: crate::reflection::Reflection::load(),
             bloom: crate::bloom::Bloom::load(),
+            water: crate::water::Water::load(),
             big_text_controller: Default::default(),
             player_input_controller: PlayerInputController::default(),
             prev_rules: Default::default(),
@@ -395,7 +397,7 @@ impl Client {
         }
 
         let pub_lillies = self.timeline.map.get_lillipads(top.get_round_id(), top.time_us);
-        for pub_lilly in pub_lillies {
+        for pub_lilly in pub_lillies.iter() {
             let lilly_id = self.entities.create_entity(Entity {
                 id: 0,
                 entity_type: entities::EntityType::Lillipad,
@@ -418,6 +420,8 @@ impl Client {
         else {
             self.entities.raft_sails.inner.clear();
         }
+
+        self.water.tick(&self.timeline.map, top.get_round_id(), &top.rules_state.fst, self.camera.y as i32 / 8, &self.entities.players.inner, &pub_lillies);
 
         self.big_text_controller.tick(&self.timeline, &self.entities.players, &transitions, &new_players, self.camera.y);
 
@@ -725,10 +729,11 @@ impl Client {
         let edge_cols = 0;
         self.draw_background(screen_y, ground, edge_cols);
 
+        let blocks = crate::reflection::water_blocks(&self.timeline.map, top.get_round_id(), screen_y);
         if let Some(scene) = reflection {
-            let blocks = crate::reflection::water_blocks(&self.timeline.map, top.get_round_id(), screen_y);
             self.reflection.draw_water(&blocks, scene, self.visual_effects.t as f32);
         }
+        self.water.draw_surface(&blocks);
         self.draw_on_water(screen_y);
 
         if let CrossyRulesetFST::Lobby { raft_pos, .. } = &top.rules_state.fst {
@@ -758,6 +763,7 @@ impl Client {
         self.actor_controller.draw();
 
         self.draw_entities();
+        self.water.draw_droplets();
         self.draw_sail_cutouts();
 
         raylib_sys::EndMode2D();
