@@ -50,7 +50,7 @@ cargo build --manifest-path windows/Cargo.toml --no-default-features      # dev 
 python -m unittest discover -s windows/tests/functional -v                # functional tests
 python windows/tests/functional/rt.py windows/tests/functional/car_death.rtt --map
 windows/target/debug/roadtoads.exe --record tmp/game.rtt --seed rec1 --start lobby
-windows/target/debug/roadtoads.exe --seed rt10 -c "start_round 2" "set water wave" "set look soft"
+windows/target/debug/roadtoads.exe --seed rt10 -c "start_round 2"
 ```
 
 Console (backtick): `help`, `start_round [n]`, `skip_title`, `set <variant> [value]` / `clear <variant>` /

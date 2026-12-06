@@ -936,11 +936,6 @@ impl IsEntity for Car {
     fn draw(&self) {
         let xx = self.pos.x - spr_car_width as f32 * 0.5;
         let image_index = (((100.0 + self.pos.x) / 8.0).floor().abs()) as i32 % car_sprite_count;
-        let outline_cfg = sprites::outline_config();
-        if outline_cfg.halo_cars {
-            let col = sprites::with_opacity(*outline_cfg.halo_color, outline_cfg.halo_opacity);
-            sprites::draw_outline_with_flip("car_flipped", image_index as usize, xx, self.pos.y - spr_car_height as f32 * 0.5, self.flipped, col);
-        }
         sprites::draw_with_flip("car_flipped", image_index as usize, xx, self.pos.y - spr_car_height as f32 * 0.5, self.flipped);
 
         /*

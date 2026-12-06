@@ -463,7 +463,7 @@ fn grow_row(row: i32, wall_width: i32, rand: FroggyRand) -> GrassRow {
                 let angle = across * cfg.fan_spread + (rand.gen_unit("jitter") * 2.0 - 1.0) * cfg.fan_jitter;
                 let dir = V2::new(angle.sin(), -angle.cos());
 
-                let length = crate::river_life::skewed(rand.gen_args("length", cfg.length), cfg.length, cfg.length_skew)
+                let length = skewed(rand.gen_args("length", cfg.length), cfg.length, cfg.length_skew)
                     * (1.0 - cfg.edge_taper.clamp(0.0, 1.0) * edge)
                     * (1.0 - cfg.fan_taper.clamp(0.0, 1.0) * across.abs());
                 if length < 1.0 {
@@ -477,4 +477,15 @@ fn grow_row(row: i32, wall_width: i32, rand: FroggyRand) -> GrassRow {
         }
     }
     grass_row
+}
+
+// A sample of args moved towards its min by skew: where it falls in (min, max) is raised to the power skew, so
+// above 1 most land near min with a tail up to max. For stalk lengths: mostly short with a few long.
+pub fn skewed(value: f32, args: FroggyGenArgs, skew: f32) -> f32 {
+    let span = args.max - args.min;
+    if span <= 0.0 {
+        return args.min;
+    }
+    let t = ((value - args.min) / span).clamp(0.0, 1.0);
+    args.min + t.powf(skew.max(0.01)) * span
 }

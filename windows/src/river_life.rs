@@ -1,12 +1,11 @@
-// Life in the river (water.rs): weeds on the riverbed, fish shadows gliding under the surface, water striders
-// skating on it, and leaves drifting downstream. Each river row gets its weeds, fish and striders when it first
-// comes onto the grid (seeded from the map seed, round and row, so a row always has the same ones); leaves drift
-// in from the upstream edge. Fish and striders scatter from players' splashes; striders and rising fish make
-// small ripples. Weeds are rope stalks (grass.rs) leaning with the current, pushed by the water's slope and
-// splashes.
+// Life in the river (water.rs): weeds on the riverbed, fish shadows gliding under the surface, and water striders
+// skating on it. Each river row gets its weeds, fish and striders when it first comes onto the grid (seeded from the
+// map seed, round and row, so a row always has the same ones). Fish and striders scatter from players' splashes;
+// striders and rising fish make small ripples. Weeds are long ribbons of rope stalks (grass.rs) lying along the
+// current, waving, and pushed by the water's slope and splashes.
 //
 // Visual only: stepped in Client::tick after the water, drawn without changing anything. Weeds and fish draw into
-// the underwater layer (draw_under), striders and leaves on the surface under the logs (draw_on_surface).
+// the underwater layer (draw_under), striders on the surface under the logs (draw_on_surface).
 
 use std::mem::MaybeUninit;
 
@@ -48,12 +47,6 @@ pub struct RiverLifeConfig {
     pub strider_color: ConfigColor,
     pub strider_opacity: f32,
 
-    // Leaves: the chance per river row per tick of one drifting in from upstream, at leaf_drift times the row's
-    // current (its logs' speed).
-    pub leaf_chance: f32,
-    pub leaf_drift: f32,
-    pub leaf_color_0: ConfigColor,
-    pub leaf_color_1: ConfigColor,
 
     // Weeds on the riverbed: long ribbons (rope stalks, grass.rs) in the underwater layer, lying along the current
     // and waving. Up to weed_tufts_per_row clumps per river row, each there with weed_chance, of weed_stalks ribbons
@@ -99,22 +92,11 @@ pub fn river_life_config() -> &'static RiverLifeConfig {
     unsafe { g_river_life_config.assume_init_ref() }
 }
 
-// Which part of the river something lives in: under the surface (fish) or on it (striders, leaves).
+// Which part of the river something lives in: under the surface (fish) or on it (striders).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Layer {
     Under,
     Surface,
-}
-
-// A sample of args moved towards its min by skew: where it falls in (min, max) is raised to the power skew, so
-// above 1 most land near min with a tail up to max.
-pub fn skewed(value: f32, args: FroggyGenArgs, skew: f32) -> f32 {
-    let span = args.max - args.min;
-    if span <= 0.0 {
-        return args.min;
-    }
-    let t = ((value - args.min) / span).clamp(0.0, 1.0);
-    args.min + t.powf(skew.max(0.01)) * span
 }
 
 fn in_layer(water: &Water, layer: Layer, x: f32, y: f32) -> bool {
@@ -138,14 +120,6 @@ struct Strider {
     vel: V2,
 }
 
-struct Leaf {
-    pos: V2,
-    row: i32,
-    // Which of the two leaf colours, and the tick it was spawned (for its tumble).
-    color: u8,
-    born: i32,
-}
-
 // A river row's weeds, with their own rope world so the row's weeds go when it leaves the grid.
 struct WeedRow {
     row: i32,
@@ -159,7 +133,6 @@ pub struct RiverLife {
     populated: Vec<i32>,
     fish: Vec<Fish>,
     striders: Vec<Strider>,
-    leaves: Vec<Leaf>,
     weeds: Vec<WeedRow>,
     t: i32,
 }
@@ -171,7 +144,6 @@ impl RiverLife {
             populated: Vec::new(),
             fish: Vec::new(),
             striders: Vec::new(),
-            leaves: Vec::new(),
             weeds: Vec::new(),
             t: 0,
         }
@@ -187,14 +159,12 @@ impl RiverLife {
             self.populated.clear();
             self.fish.clear();
             self.striders.clear();
-            self.leaves.clear();
             self.weeds.clear();
         }
 
         if !cfg.enabled || !crate::water::water_config().enabled {
             self.fish.clear();
             self.striders.clear();
-            self.leaves.clear();
             self.weeds.clear();
             self.populated.clear();
             return;
@@ -203,7 +173,6 @@ impl RiverLife {
         self.populate(water, map);
         self.tick_fish(water);
         self.tick_striders(water);
-        self.tick_leaves(water);
         self.tick_weeds(water);
     }
 
@@ -307,7 +276,7 @@ impl RiverLife {
                 if !water.is_under_px(root.x, root.y) || root.y - river_top < cfg.weed_min_depth_px {
                     continue;
                 }
-                let length = skewed(rand.gen_args("length", cfg.weed_length), cfg.weed_length, cfg.weed_length_skew).max(0.5);
+                let length = crate::grass::skewed(rand.gen_args("length", cfg.weed_length), cfg.weed_length, cfg.weed_length_skew).max(0.5);
                 let segments = (length / cfg.weed_segment_len.max(0.5)).round().max(1.0);
                 let segment_len = length / segments;
                 let segments = segments as usize;
@@ -473,48 +442,6 @@ impl RiverLife {
         self.striders = kept;
     }
 
-    fn tick_leaves(&mut self, water: &Water) {
-        let cfg = river_life_config();
-
-        for r in 0..GRID_ROWS {
-            let row = water.top_row() + r;
-            if !water.is_water_row(row) {
-                continue;
-            }
-            let flow = water.row_flow(row) * cfg.leaf_drift;
-            if flow == 0.0 {
-                continue;
-            }
-            let rand = FroggyRand::from_hash((self.t, row, 11));
-            if rand.gen_unit("leaf") < cfg.leaf_chance {
-                let x = if flow > 0.0 { -2.0 } else { 161.0 };
-                let y = (row * 8) as f32 + 1.0 + rand.gen_unit("y") * 5.0;
-                // Leaves come in from off screen; the row's surface, below any bank face, is what matters.
-                if water.is_surface_px(80.0, y) {
-                    self.leaves.push(Leaf {
-                        pos: V2::new(x, y),
-                        row,
-                        color: if rand.gen_unit("color") < 0.5 { 0 } else { 1 },
-                        born: self.t,
-                    });
-                }
-            }
-        }
-
-        let mut kept = Vec::with_capacity(self.leaves.len());
-        for mut leaf in self.leaves.drain(..) {
-            if !water.is_water_row(leaf.row) {
-                continue;
-            }
-            leaf.pos.x += water.row_flow(leaf.row) * cfg.leaf_drift;
-            if leaf.pos.x < -4.0 || leaf.pos.x > 164.0 {
-                continue;
-            }
-            kept.push(leaf);
-        }
-        self.leaves = kept;
-    }
-
     // Weeds then fish shadows, into the underwater layer (Client::draw_underwater_prepass). Inside its BeginMode2D.
     pub fn draw_under(&self) {
         let cfg = river_life_config();
@@ -549,7 +476,7 @@ impl RiverLife {
         }
     }
 
-    // Striders and leaves, after the water's surface and before the logs.
+    // Striders, after the water's surface and before the logs.
     pub fn draw_on_surface(&self) {
         let cfg = river_life_config();
         if !cfg.enabled {
@@ -566,23 +493,6 @@ impl RiverLife {
                 raylib_sys::DrawPixel(x + 1, y - 1, legs);
                 raylib_sys::DrawPixel(x - 1, y + 1, legs);
                 raylib_sys::DrawPixel(x + 1, y + 1, legs);
-            }
-        }
-
-        for leaf in self.leaves.iter() {
-            let col = if leaf.color == 0 { *cfg.leaf_color_0 } else { *cfg.leaf_color_1 };
-            let x = leaf.pos.x.floor() as i32;
-            let y = leaf.pos.y.floor() as i32;
-            // Tumbles between lying flat and on the diagonal.
-            let diagonal = ((self.t - leaf.born) / 40) % 2 == 1;
-            unsafe {
-                raylib_sys::DrawPixel(x, y, col);
-                if diagonal {
-                    raylib_sys::DrawPixel(x + 1, y + 1, col);
-                }
-                else {
-                    raylib_sys::DrawPixel(x + 1, y, col);
-                }
             }
         }
     }

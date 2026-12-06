@@ -16,7 +16,7 @@ Modern effects laid over the existing pixel art: the air, water and foliage reac
 - **Water reflections** (`reflection.rs`): a mirrored band under the top edge of each river.
 - **Rope and cloth sim** (`rope.rs`): curtains, flag and sail. `Force` is an enum with only `Constant`.
 - **Particles as entities**: dust, bubbles, snowflakes and crowns in `entities.rs`, ticked in `tick_visuals`.
-- **Sprite outlines** (`sprites.rs`): outline textures for every frame, used for the halo and the sail cutout.
+- **Sprite outlines** (`sprites.rs`): outline textures for every frame, used for the sail cutout.
 
 Bloom is **on by default** (decided December 2026), so glints and glowing bugs can rely on it. They should still read without it; bloom adds the glow.
 
@@ -30,11 +30,11 @@ Several items need the same pieces. Build them with the first item that needs th
 
 ## Priorities
 
-Items 1 and 2 are built on the `river-water` branch; `docs/river-water.md` has where that work is at.
+Items 1 and 2 are built; `docs/river-water.md` has where that work is at.
 
 ### 1. River ripples and splashes
 
-**Status: prototype on the `river-water` branch** (`water.rs`, `water.fs`): a CPU wave grid over the river rows drawn as crest, trough and foam pixels; landings, hops, drownings and log wakes push it. Splashes only when getting on or off a log or the raft. The river is drawn as an underwater layer (checker, fish) seen through the surface: it wobbles sideways with the reflection band, bends with the ripples, and fades towards a deep blue away from the banks, with the far bank's shadow and a lighter shallow edge at the near bank; darker patches drift with the river's current on top. Droplets were tried and removed (pale specks that looked out of place). Not yet: glints.
+**Status: in** (`water.rs`, `water.fs`): a CPU wave grid over the river rows drawn as crest, trough and foam pixels; landings, hops, drownings and log wakes push it. Splashes only when getting on or off a log or the raft. The river is drawn as an underwater layer (checker, weeds, fish) seen through the surface: it wobbles sideways with the reflection band, bends with the ripples, and fades towards a deep blue away from the banks, with the far bank's shadow and a lighter shallow edge at the near bank; darker patches drift with the river's current on top. Droplets were tried and removed (pale specks that looked out of place). Not yet: glints.
 
 The river reacts to everything touching it.
 
@@ -47,7 +47,7 @@ The river reacts to everything touching it.
 
 ### 2. River glints, motes and riverbed life
 
-**Status: riverbed life on the `river-water` branch** (`river_life.rs`): fish shadows that wander, flee splashes and rise; water striders that skate and ripple; leaves drifting with each row's current. Not yet: glints, midges, weeds.
+**Status: riverbed life in** (`river_life.rs`): fish shadows that wander, flee splashes and rise; water striders that skate and ripple; weed ribbons streaming with the current. Not yet: glints, midges.
 
 Make the water feel deep and inhabited.
 

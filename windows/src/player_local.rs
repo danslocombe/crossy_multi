@@ -683,10 +683,6 @@ impl IsEntity for PlayerLocal {
         //if (self.image_index != 0) {
         //    println!("image index {}", self.image_index);
         //}
-        let outline_cfg = sprites::outline_config();
-        if outline_cfg.halo_players {
-            self.draw_outline(sprites::with_opacity(*outline_cfg.halo_color, outline_cfg.halo_opacity));
-        }
         sprites::draw_with_flip(&self.skin.sprite, self.image_index as usize, self.pos.x * 8.0, self.pos.y * 8.0 - 2.0 + self.water_drop, self.x_flip);
 
         //export const hat_offsets = [

@@ -71,16 +71,14 @@ pub struct WaterConfig {
 
     // Patches: darker areas drifting with the river's current (patch_drift times its rows' average), pushed by the ripples
     // (patch_ripple pixels per unit of slope), patch_scale pixels across, changing shape at patch_morph pixels a
-    // tick. Noise above patch_threshold draws patch_color, above patch_deep_threshold patch_deep_color.
+    // tick. Noise above patch_threshold draws patch_color.
     pub patch_scale: f32,
     pub patch_threshold: f32,
-    pub patch_deep_threshold: f32,
     pub patch_drift: f32,
     pub patch_ripple: f32,
     pub patch_morph: f32,
     pub patch_color: ConfigColor,
     pub patch_opacity: f32,
-    pub patch_deep_opacity: f32,
 
     // Drawing (water.fs): the slope towards the upper left (light) above crest_threshold draws crest_color,
     // below -trough_threshold trough_color; height above foam_threshold draws foam_color.
@@ -779,11 +777,9 @@ struct WaterShader {
     loc_row_drift: i32,
     loc_patch_scale: i32,
     loc_patch_threshold: i32,
-    loc_patch_deep_threshold: i32,
     loc_patch_ripple: i32,
     loc_patch_morph: i32,
     loc_patch_color: i32,
-    loc_patch_deep_color: i32,
 }
 
 impl WaterShader {
@@ -831,11 +827,9 @@ impl WaterShader {
             loc_row_drift: location(shader, "rowDrift"),
             loc_patch_scale: location(shader, "patchScale"),
             loc_patch_threshold: location(shader, "patchThreshold"),
-            loc_patch_deep_threshold: location(shader, "patchDeepThreshold"),
             loc_patch_ripple: location(shader, "patchRipple"),
             loc_patch_morph: location(shader, "patchMorph"),
             loc_patch_color: location(shader, "patchColor"),
-            loc_patch_deep_color: location(shader, "patchDeepColor"),
         }
     }
 
@@ -896,11 +890,9 @@ impl WaterShader {
         }
         set_float(self.shader, self.loc_patch_scale, cfg.patch_scale);
         set_float(self.shader, self.loc_patch_threshold, cfg.patch_threshold);
-        set_float(self.shader, self.loc_patch_deep_threshold, cfg.patch_deep_threshold);
         set_float(self.shader, self.loc_patch_ripple, cfg.patch_ripple);
         set_float(self.shader, self.loc_patch_morph, cfg.patch_morph);
         set_color(self.shader, self.loc_patch_color, crate::sprites::with_opacity(*cfg.patch_color, cfg.patch_opacity));
-        set_color(self.shader, self.loc_patch_deep_color, crate::sprites::with_opacity(*cfg.patch_color, cfg.patch_deep_opacity));
 
         unsafe {
             raylib_sys::DrawTexturePro(

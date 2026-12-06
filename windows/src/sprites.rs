@@ -7,15 +7,9 @@ use raylib_sys::Color;
 
 use crate::config_types::ConfigColor;
 
-// Outlines drawn round sprites (draw_outline_with_flip): a halo so players and cars read against the ground, and
-// players behind the raft's sail showing through it.
+// Outlines drawn round sprites (draw_outline_with_flip): players behind the raft's sail showing through it.
 #[derive(Debug, Default, FieldsInspect)]
 pub struct OutlineConfig {
-    pub halo_players: bool,
-    pub halo_cars: bool,
-    pub halo_color: ConfigColor,
-    pub halo_opacity: f32,
-
     pub sail_cutout: bool,
     pub sail_cutout_color: ConfigColor,
     pub sail_cutout_opacity: f32,

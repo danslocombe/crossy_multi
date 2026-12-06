@@ -465,8 +465,9 @@ impl Client {
         self.entities.tick_visuals();
     }
 
-    // What's below the river's surface (its checker and the fish) into the water's underwater target, before the
-    // main pass, which draws it through the surface (Water::draw_underwater). Nothing if there's no water on screen.
+    // What's below the river's surface (its checker, the weeds and fish, the underlogs) into the water's underwater
+    // target, before the main pass, which draws it through the surface (Water::draw_underwater). Nothing if there's
+    // no water on screen.
     pub unsafe fn draw_underwater_prepass(&self) { unsafe {
         let top = self.timeline.top_state();
         let screen_y = self.camera.y as i32 / 8;
@@ -581,49 +582,7 @@ impl Client {
         raylib_sys::EndMode2D();
         raylib_sys::EndTextureMode();
 
-        // What's on the water, alone, for the mirrors under the logs.
-        let floating = match self.reflection.floating_target() {
-            Some(floating) => floating,
-            None => return None,
-        };
-        raylib_sys::BeginTextureMode(floating);
-        raylib_sys::ClearBackground(raylib_sys::Color { r: 0, g: 0, b: 0, a: 0 });
-        raylib_sys::BeginMode2D(camera);
-        self.draw_on_the_water();
-        raylib_sys::EndMode2D();
-        raylib_sys::EndTextureMode();
-
-        Some(ReflectionScene { texture: target.texture, floating: floating.texture, margin: margin as f32 })
-    }}
-
-    // Whether world y (pixels) is in a river row.
-    fn is_over_water(&self, y: f32) -> bool {
-        self.water.is_water_row((y / 8.0).floor() as i32)
-    }
-
-    // What stands or floats on the water: players on logs or the raft, and dust, bubbles and crowns over it. The
-    // mirrors under the logs reflect only these, so they never pick up the bank.
-    unsafe fn draw_on_the_water(&self) { unsafe {
-        for player in self.entities.players.inner.iter() {
-            if player.water_drop > 0.0 {
-                player.draw();
-            }
-        }
-        for dust in self.entities.dust.inner.iter() {
-            if self.is_over_water(dust.pos.y) {
-                dust.draw();
-            }
-        }
-        for bubble in self.entities.bubbles.inner.iter() {
-            if self.is_over_water(bubble.pos.y) {
-                bubble.draw();
-            }
-        }
-        for crown in self.entities.crowns.inner.iter() {
-            if self.is_over_water(crown.pos.y + 8.0) {
-                crown.draw();
-            }
-        }
+        Some(ReflectionScene { texture: target.texture, margin: margin as f32 })
     }}
 
     // Background rows from screen_y down: the checkerboard ground (if ground) and row furniture (trees,
@@ -763,8 +722,6 @@ impl Client {
         }
     }}
 
-    // Row furniture floating on the water (the lobby raft's logs). After the water reflections, so the
-    // reflection band goes under it like it goes under the logs and players (which are entities).
     // Every floating log tile (logs and the lobby raft's): the top left of its row position, in world pixels.
     // Drawn Water::wall_px lower.
     fn floating_logs(&self, screen_y: i32) -> Vec<V2> {
@@ -784,24 +741,6 @@ impl Client {
             }
         }
         logs
-    }
-
-    // A reflection under each floating log, mirroring whoever's on it (players, particles; not the log, which is flat
-    // on the water and isn't in the reflection prepass) into the water below its front edge, down to the river's
-    // bottom.
-    fn floating_mirrors(&self, screen_y: i32, surface_blocks: &[crate::reflection::WaterBlock]) -> Vec<crate::reflection::MirrorBand> {
-        let drop = self.water.wall_px();
-        let mut mirrors = Vec::new();
-        for log in self.floating_logs(screen_y) {
-            let front = log.y + 8.0 + drop;
-            for block in surface_blocks {
-                let bottom = block.top + block.height;
-                if front > block.top && front < bottom {
-                    mirrors.push(crate::reflection::MirrorBand { x0: log.x, x1: log.x + 8.0, top: front, depth: bottom - front });
-                }
-            }
-        }
-        mirrors
     }
 
     // What floats: the logs and the lobby raft's logs, at the water's level (Water::wall_px below their rows, under
@@ -873,9 +812,9 @@ impl Client {
             }
 
             if let Some(bottom) = clip_bottom {
-                raylib_sys::BeginScissorMode(0, 0, 4096, bottom);
+                unsafe { raylib_sys::BeginScissorMode(0, 0, 4096, bottom); }
                 self.entities.draw_entity(e);
-                raylib_sys::EndScissorMode();
+                unsafe { raylib_sys::EndScissorMode(); }
             }
             else {
                 self.entities.draw_entity(e);
@@ -966,8 +905,7 @@ impl Client {
         if let Some(scene) = reflection {
             let camera = self.camera.to_raylib();
             let ripples = self.water.ripples(V2::new(camera.target.x, camera.target.y));
-            let floating = self.floating_mirrors(screen_y, &surface_blocks);
-            self.reflection.draw_water(&surface_blocks, &floating, scene, ripples, self.visual_effects.t as f32);
+            self.reflection.draw_water(&surface_blocks, scene, ripples, self.visual_effects.t as f32);
         }
         self.water.draw_surface(&surface_blocks, self.visual_effects.t as f32);
         self.river_life.draw_on_surface();

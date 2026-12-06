@@ -61,16 +61,14 @@ uniform float foamThreshold;
 uniform vec4 crestColor;
 uniform vec4 troughColor;
 uniform vec4 foamColor;
-// Patches: how far each grid row's water has drifted (pixels), their size, where they start and turn deep (noise
+// Patches: how far each grid row's water has drifted (pixels), their size, where they start (noise
 // 0 to 1), how far ripples push them per unit of slope, how fast their shapes change (pixels per tick).
 uniform float rowDrift[24];
 uniform float patchScale;
 uniform float patchThreshold;
-uniform float patchDeepThreshold;
 uniform float patchRipple;
 uniform float patchMorph;
 uniform vec4 patchColor;
-uniform vec4 patchDeepColor;
 
 out vec4 finalColor;
 
@@ -182,10 +180,6 @@ void main()
     vec2 p = vec2(world.x - rowDrift[row], world.y) + slope * patchRipple;
     float scale = max(patchScale, 1.0);
     float n = 0.65 * valueNoise(p / scale) + 0.35 * valueNoise((p + vec2(time * patchMorph, 37.0)) / (scale * 0.5));
-    if (n > patchDeepThreshold) {
-        finalColor = patchDeepColor;
-        return;
-    }
     if (n > patchThreshold) {
         finalColor = patchColor;
         return;
