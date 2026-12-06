@@ -562,7 +562,7 @@ impl Client {
         let extra_rows = (margin + 7) / 8;
         let ground = false;
         self.draw_background(screen_y - extra_rows, ground, extra_rows);
-        self.grass.draw();
+        self.grass.draw_back();
         // The far bank's face, so the water reflects it (between the waterline and the bank's reflection).
         let water_cfg = crate::water::water_config();
         if self.water.wall_px() > 0.0 {
@@ -837,8 +837,9 @@ impl Client {
         }
     }}
 
-    // Entities in depth order. With occlude (main pass), the near bank hides what of a player on the water reaches
-    // past the river's bottom (their shadow, their feet if the drop is big), as it hides the bottom of the logs.
+    // Entities in depth order, with the grass in front of players (GrassField::front_depths) among them. With
+    // occlude (main pass), the near bank hides what of a player on the water reaches past the river's bottom (their
+    // shadow, their feet if the drop is big), as it hides the bottom of the logs.
     unsafe fn draw_entities(&self, occlude: bool) {
         // @Perf keep some list and insertion sort
         let mut all_entities = Vec::new();
@@ -846,7 +847,15 @@ impl Client {
 
         all_entities.sort_by_key(|(_, depth)| *depth);
 
-        for (e, _) in all_entities {
+        let grass_fronts = self.grass.front_depths();
+        let mut next_grass = 0;
+
+        for (e, depth) in all_entities {
+            while next_grass < grass_fronts.len() && grass_fronts[next_grass].0 < depth {
+                self.grass.draw_front(grass_fronts[next_grass].1);
+                next_grass += 1;
+            }
+
             // Logs float; draw_floating draws them, at the water's level.
             if e.entity_type == entities::EntityType::Lillipad {
                 continue;
@@ -858,6 +867,11 @@ impl Client {
                     unsafe { self.draw_near_bank_over(player); }
                 }
             }
+        }
+
+        while next_grass < grass_fronts.len() {
+            self.grass.draw_front(grass_fronts[next_grass].1);
+            next_grass += 1;
         }
     }
 
@@ -931,7 +945,7 @@ impl Client {
         let ground = true;
         let edge_cols = 0;
         self.draw_background(screen_y, ground, edge_cols);
-        self.grass.draw();
+        self.grass.draw_back();
 
         let blocks = crate::reflection::water_blocks(&self.timeline.map, top.get_round_id(), screen_y);
         if !blocks.is_empty() {

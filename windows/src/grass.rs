@@ -27,6 +27,9 @@ pub struct GrassConfig {
     pub patch_width: FroggyGenArgs,
     pub patch_density: f32,
     pub root_px: FroggyGenArgs,
+    // Stalks rooted this far below their row's top or more draw in front of players on the row (in depth order
+    // with the entities); the rest draw on the ground behind them.
+    pub front_root_px: f32,
     // Stalk length in pixels, skewed towards the short end by length_skew (as the weeds), and shorter towards a
     // patch's edges by edge_taper (0 none, 1 nothing at the edge). In ropes of about segment_len.
     pub length: FroggyGenArgs,
@@ -44,10 +47,11 @@ pub struct GrassConfig {
     pub breeze_amp: f32,
     pub breeze_period: f32,
     pub breeze_wavelength: f32,
-    // Players push stalks within player_radius of their feet away, by player_push at their feet; landing shoves
-    // within land_radius by land_push.
+    // Players push stalks within player_radius of their feet away, by player_push at their feet, and drag them
+    // along as they move, by player_sweep per pixel moved; landing shoves within land_radius by land_push.
     pub player_radius: f32,
     pub player_push: f32,
+    pub player_sweep: f32,
     pub land_radius: f32,
     pub land_push: f32,
     // Cars sweep stalks within car_radius of them along with them, by car_push per pixel a tick they move.
@@ -154,10 +158,11 @@ struct GrassRow {
     stalks: Vec<GrassStalk>,
 }
 
-// A player as the grass saw them last tick, to tell when they land.
+// A player as the grass saw them last tick, to tell when they land and how far they moved.
 struct SeenPlayer {
     entity_id: i32,
     moving: bool,
+    pos: V2,
 }
 
 pub struct GrassField {
@@ -213,24 +218,31 @@ impl GrassField {
             self.prev_cars.push(car.pos);
         }
 
-        // The feet of players on land, and where they landed this tick.
+        // The feet of players on land with how far they moved this tick (pixels), and where they landed.
         let mut feet = Vec::new();
         let mut landings = Vec::new();
         let mut seen = Vec::with_capacity(players.len());
         for player in players.iter() {
             let mut was_moving = player.moving;
+            let mut prev_pos = player.pos;
             for prev in self.seen_players.iter() {
                 if prev.entity_id == player.entity_id {
                     was_moving = prev.moving;
+                    prev_pos = prev.pos;
                 }
             }
-            seen.push(SeenPlayer { entity_id: player.entity_id, moving: player.moving });
+            seen.push(SeenPlayer { entity_id: player.entity_id, moving: player.moving, pos: player.pos });
 
             if !player.is_drawn() || player.water_drop > 0.0 {
                 continue;
             }
             let foot = player.pos * 8.0 + V2::new(4.0, 7.0);
-            feet.push(foot);
+            let mut moved = (player.pos - prev_pos) * 8.0;
+            // More than a hop in a tick is a teleport (a respawn, a new round), not a sweep.
+            if moved.mag() > 4.0 {
+                moved = V2::default();
+            }
+            feet.push((foot, moved));
             if was_moving && !player.moving {
                 landings.push(foot);
             }
@@ -267,8 +279,14 @@ impl GrassField {
                     let reach = (i + 1) as f32 / n;
                     node.pos.x += breeze * reach;
 
-                    for foot in feet.iter() {
-                        push_away(&mut node.pos, *foot, cfg.player_radius, cfg.player_push * reach);
+                    for &(foot, moved) in feet.iter() {
+                        push_away(&mut node.pos, foot, cfg.player_radius, cfg.player_push * reach);
+                        if cfg.player_radius > 0.0 {
+                            let d = node.pos.dist(foot);
+                            if d < cfg.player_radius {
+                                node.pos += moved * (cfg.player_sweep * (1.0 - d / cfg.player_radius) * reach);
+                            }
+                        }
                     }
                     for landing in landings.iter() {
                         push_away(&mut node.pos, *landing, cfg.land_radius, cfg.land_push * reach);
@@ -321,18 +339,53 @@ impl GrassField {
         }
     }
 
-    // On the ground, before the entities; also into the reflection prepass. Inside BeginMode2D.
-    pub fn draw(&self) {
+    // The stalks behind players: on the ground, before the entities. Inside BeginMode2D.
+    pub fn draw_back(&self) {
         let cfg = grass_config();
         if !cfg.enabled {
             return;
         }
         for grass_row in self.rows.iter() {
             for stalk in grass_row.stalks.iter() {
+                if !is_front(stalk, &grass_row.rope_world, grass_row.row) {
+                    stalk.draw(&grass_row.rope_world, *cfg.color, *cfg.tip_color);
+                }
+            }
+        }
+    }
+
+    // Each row's front stalks' depth (as entities' get_depth: world y, a player's is the top of their row), sorted,
+    // with the row's index for draw_front. Client::draw_entities draws them in depth order with the entities, so
+    // they're over players on their row and under those on the row below.
+    pub fn front_depths(&self) -> Vec<(i32, usize)> {
+        let cfg = grass_config();
+        let mut depths = Vec::new();
+        if !cfg.enabled {
+            return depths;
+        }
+        for (i, grass_row) in self.rows.iter().enumerate() {
+            depths.push((grass_row.row * 8 + cfg.front_root_px.floor() as i32, i));
+        }
+        depths.sort();
+        depths
+    }
+
+    // One row's stalks in front of players (front_depths).
+    pub fn draw_front(&self, index: usize) {
+        let cfg = grass_config();
+        let grass_row = &self.rows[index];
+        for stalk in grass_row.stalks.iter() {
+            if is_front(stalk, &grass_row.rope_world, grass_row.row) {
                 stalk.draw(&grass_row.rope_world, *cfg.color, *cfg.tip_color);
             }
         }
     }
+}
+
+// Whether a stalk is rooted far enough down its row (front_root_px or more) to draw in front of players on it.
+fn is_front(stalk: &GrassStalk, rope_world: &RopeWorld, row: i32) -> bool {
+    let offset = stalk.root(rope_world).y.floor() - (row * 8) as f32;
+    offset >= grass_config().front_root_px
 }
 
 fn push_away(pos: &mut V2, from: V2, radius: f32, push: f32) {
