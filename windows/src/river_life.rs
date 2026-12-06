@@ -10,7 +10,7 @@
 
 use std::mem::MaybeUninit;
 
-use crossy_multi_core::math::V2;
+use crossy_multi_core::{map::{Map, RowType}, math::V2};
 use fields_iter::FieldsInspect;
 use froggy_rand::{FroggyGenArgs, FroggyRand};
 
@@ -55,11 +55,12 @@ pub struct RiverLifeConfig {
     pub leaf_color_0: ConfigColor,
     pub leaf_color_1: ConfigColor,
 
-    // Weeds on the riverbed: rope stalks (grass.rs) in the underwater layer, in up to weed_tufts_per_row tufts per
-    // river row, each there with weed_chance, of weed_stalks stalks spread weed_spread pixels. Rooted weed_root_px
-    // (from, to) below the row's top.
-    // Each stalk is weed_length pixels long, skewed towards the short end by weed_length_skew (1 as the range gives,
-    // 3 mostly short with a few long), in ropes of about weed_segment_len.
+    // Weeds on the riverbed: long ribbons (rope stalks, grass.rs) in the underwater layer, lying along the current
+    // and waving. Up to weed_tufts_per_row clumps per river row, each there with weed_chance, of weed_stalks ribbons
+    // spread weed_spread pixels; rooted weed_root_px (from, to) below the row's top, and at least weed_min_depth_px
+    // below the river's top so they keep clear of the reflection band.
+    // Each is weed_length pixels long, skewed towards the short end by weed_length_skew (1 as the range gives, 3
+    // mostly short with a few long), in ropes of about weed_segment_len.
     pub weed_tufts_per_row: i32,
     pub weed_chance: f32,
     pub weed_stalks: FroggyGenArgs,
@@ -68,17 +69,22 @@ pub struct RiverLifeConfig {
     pub weed_length_skew: f32,
     pub weed_segment_len: f32,
     pub weed_root_px: FroggyGenArgs,
-    // Standing up: a push of weed_stand along the rest direction (up the screen, leaning downstream by weed_lean
-    // per pixel a tick of the row's current), weed_stand_falloff times less each node up. Velocity kept per tick.
+    pub weed_min_depth_px: f32,
+    // Rest direction: weed_lie pixels downstream for each pixel up the screen (0 standing, 3 nearly lying along the
+    // current; still water picks a way per row), turned by up to weed_angle_jitter radians per ribbon. Held there by
+    // a push of weed_stand along it, weed_stand_falloff times less each node along. Velocity kept per tick.
+    pub weed_lie: f32,
+    pub weed_angle_jitter: f32,
     pub weed_stand: f32,
     pub weed_stand_falloff: f32,
-    pub weed_lean: f32,
     pub weed_drag: f32,
-    // Moved by the water: pixels a tick per unit of its slope, downhill; a sway of weed_sway_amp pixels a tick
-    // every weed_sway_period ticks so still water moves them; and a shove from splashes within weed_splash_radius.
+    // Moved by the water: pixels a tick per unit of its slope, downhill; a wave travelling root to tip, a sideways
+    // push of weed_wave_amp pixels a tick, every weed_wave_period ticks, weed_wave_length pixels from crest to
+    // crest along the ribbon; and a shove from splashes within weed_splash_radius.
     pub weed_water_push: f32,
-    pub weed_sway_amp: f32,
-    pub weed_sway_period: f32,
+    pub weed_wave_amp: f32,
+    pub weed_wave_period: f32,
+    pub weed_wave_length: f32,
     pub weed_splash_push: f32,
     pub weed_splash_radius: f32,
     pub weed_color: ConfigColor,
@@ -172,7 +178,7 @@ impl RiverLife {
     }
 
     // Once per tick, after the water.
-    pub fn tick(&mut self, water: &mut Water, map_seed: u32) {
+    pub fn tick(&mut self, water: &mut Water, map: &Map) {
         let cfg = river_life_config();
         self.t += 1;
 
@@ -194,7 +200,7 @@ impl RiverLife {
             return;
         }
 
-        self.populate(water, map_seed);
+        self.populate(water, map);
         self.tick_fish(water);
         self.tick_striders(water);
         self.tick_leaves(water);
@@ -202,7 +208,7 @@ impl RiverLife {
     }
 
     // Spawns fish and striders in river rows new to the grid; forgets rows that have left it.
-    fn populate(&mut self, water: &Water, map_seed: u32) {
+    fn populate(&mut self, water: &Water, map: &Map) {
         let cfg = river_life_config();
         let mut still_here = Vec::with_capacity(self.populated.len());
         for &row in self.populated.iter() {
@@ -227,7 +233,7 @@ impl RiverLife {
             }
             self.populated.push(row);
 
-            let rand = FroggyRand::from_hash((map_seed, self.round_id, row));
+            let rand = FroggyRand::from_hash((map.get_seed(), self.round_id, row));
             for i in 0..cfg.fish_max_per_row.max(0) {
                 let rand = rand.subrand(("fish", i));
                 if rand.gen_unit("there") >= cfg.fish_chance {
@@ -259,18 +265,33 @@ impl RiverLife {
                 });
             }
 
-            self.weeds.push(Self::spawn_weeds(water, row, rand.subrand("weeds")));
+            self.weeds.push(Self::spawn_weeds(water, map, self.round_id, row, rand.subrand("weeds")));
         }
     }
 
-    fn spawn_weeds(water: &Water, row: i32, rand: FroggyRand) -> WeedRow {
+    fn spawn_weeds(water: &Water, map: &Map, round_id: u8, row: i32, rand: FroggyRand) -> WeedRow {
         let cfg = river_life_config();
         let mut weed_row = WeedRow {
             row,
             rope_world: RopeWorld::default(),
             stalks: Vec::new(),
         };
-        let up = Self::weed_rest_dir(water.row_flow(row));
+
+        // Downstream: the way the row's logs go (from the map, as the measured current is zero on a round's first
+        // tick). The lobby river is still; pick a way per row.
+        let downstream = match map.get_row(round_id, row).row_type {
+            RowType::River(descr) => if descr.inverted { -1.0 } else { 1.0 },
+            _ => if rand.gen_unit("still_way") < 0.5 { -1.0 } else { 1.0 },
+        };
+        let lie = V2::new(downstream * cfg.weed_lie, -1.0).norm();
+
+        // The river's top (world pixels), for keeping roots below the reflection band.
+        let mut top_row = row;
+        while crate::reflection::is_water(&map.get_row(round_id, top_row - 1).row_type) {
+            top_row -= 1;
+        }
+        let river_top = (top_row * 8) as f32;
+
         for i in 0..cfg.weed_tufts_per_row.max(0) {
             let rand = rand.subrand(i);
             if rand.gen_unit("there") >= cfg.weed_chance {
@@ -283,53 +304,55 @@ impl RiverLife {
                 let root = V2::new(
                     (center_x + (rand.gen_unit("dx") * 2.0 - 1.0) * cfg.weed_spread).floor() + 0.5,
                     (row * 8) as f32 + rand.gen_args("y", cfg.weed_root_px).floor() + 0.5);
-                if !water.is_under_px(root.x, root.y) {
+                if !water.is_under_px(root.x, root.y) || root.y - river_top < cfg.weed_min_depth_px {
                     continue;
                 }
                 let length = skewed(rand.gen_args("length", cfg.weed_length), cfg.weed_length, cfg.weed_length_skew).max(0.5);
                 let segments = (length / cfg.weed_segment_len.max(0.5)).round().max(1.0);
                 let segment_len = length / segments;
                 let segments = segments as usize;
-                // Each stalk splays a little from the tuft's middle.
-                let splay = V2::new((root.x - center_x) * 0.15, 0.0);
-                let dir = (up + splay).norm();
+                let turn = (rand.gen_unit("turn") * 2.0 - 1.0) * cfg.weed_angle_jitter;
+                let (sin, cos) = turn.sin_cos();
+                let dir = V2::new(lie.x * cos - lie.y * sin, lie.x * sin + lie.y * cos);
                 weed_row.stalks.push(GrassStalk::create(&mut weed_row.rope_world, root, dir, segments, segment_len));
             }
         }
         weed_row
     }
 
-    // Up the screen, leaning downstream with the current.
-    fn weed_rest_dir(flow: f32) -> V2 {
-        V2::new(flow * river_life_config().weed_lean, -1.0).norm()
-    }
-
     fn tick_weeds(&mut self, water: &Water) {
         let cfg = river_life_config();
         let splashes = water.splashes();
-        let sway_phase = if cfg.weed_sway_period > 0.0 {
-            self.t as f32 / cfg.weed_sway_period * std::f32::consts::TAU
+        let wave_phase = if cfg.weed_wave_period > 0.0 {
+            self.t as f32 / cfg.weed_wave_period * std::f32::consts::TAU
         }
         else {
             0.0
         };
+        let wave_k = if cfg.weed_wave_length > 0.0 { std::f32::consts::TAU / cfg.weed_wave_length } else { 0.0 };
 
         for weed_row in self.weeds.iter_mut() {
-            let dir = Self::weed_rest_dir(water.row_flow(weed_row.row));
             let rope_world = &mut weed_row.rope_world;
             for stalk in weed_row.stalks.iter() {
-                stalk.stand(rope_world, dir, cfg.weed_stand, cfg.weed_stand_falloff);
+                stalk.stand(rope_world, stalk.rest_dir, cfg.weed_stand, cfg.weed_stand_falloff);
 
                 let root = stalk.root(rope_world);
-                // Neighbouring stalks sway a little out of step.
-                let sway = (sway_phase + root.x * 0.35).sin() * cfg.weed_sway_amp;
+                // Sideways to the ribbon. Neighbouring ribbons wave out of step.
+                let across = V2::new(-stalk.rest_dir.y, stalk.rest_dir.x);
+                let offset = root.x * 0.7 + root.y * 1.3;
+                let n = stalk.child_ids.len() as f32;
+                let mut along = 0.0;
+                let mut prev = root;
                 for (i, &id) in stalk.child_ids.iter().enumerate() {
                     let node = &mut rope_world.nodes[id];
-                    // Higher up the stalk is in more of the flow.
-                    let reach = (i + 1) as f32 / stalk.child_ids.len() as f32;
+                    along += node.pos.dist(prev);
+                    prev = node.pos;
+                    // Further along the ribbon is in more of the flow.
+                    let reach = (i + 1) as f32 / n;
                     let slope = water.slope_at(node.pos.x, node.pos.y);
                     node.pos += slope * (-cfg.weed_water_push * reach);
-                    node.pos.x += sway * reach;
+                    let wave = (wave_phase - along * wave_k + offset).sin() * cfg.weed_wave_amp;
+                    node.pos += across * (wave * reach);
 
                     for splash in splashes.iter() {
                         let away = node.pos - *splash;

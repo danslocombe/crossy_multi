@@ -20,12 +20,19 @@ use crate::{config_types::ConfigColor, entities::Car, player_local::PlayerLocal,
 pub struct GrassConfig {
     pub enabled: bool,
 
-    // Up to patches_per_row patches on each path row, each there with patch_chance, patch_width pixels across,
-    // with patch_density stalks per pixel of width, bunched towards the middle. Rooted root_px below the row's top.
+    // Up to patches_per_row patches on each path row, each there with patch_chance, patch_width pixels across. A
+    // patch is bushes: fan_density per pixel of width, bunched towards the middle, rooted root_px below the row's
+    // top. Each bush is fan_stalks stalks from one root, fanned evenly across fan_spread radians either side of
+    // straight up (each turned by up to fan_jitter), the outer ones shorter by fan_taper (0 none, 1 nothing at the
+    // edge).
     pub patches_per_row: i32,
     pub patch_chance: f32,
     pub patch_width: FroggyGenArgs,
-    pub patch_density: f32,
+    pub fan_density: f32,
+    pub fan_stalks: FroggyGenArgs,
+    pub fan_spread: f32,
+    pub fan_jitter: f32,
+    pub fan_taper: f32,
     pub root_px: FroggyGenArgs,
     // Stalks rooted this far below their row's top or more draw in front of players on the row (in depth order
     // with the entities); the rest draw on the ground behind them.
@@ -60,7 +67,7 @@ pub struct GrassConfig {
     pub car_radius: f32,
     pub car_push: f32,
 
-    // Each stalk is colour a or (with color_b_chance) b, shading from its base to its tip colour, like the ground's
+    // Each bush is colour a or (with color_b_chance) b, shading from its base to its tip colour, like the ground's
     // two checker colours.
     pub color_a: ConfigColor,
     pub tip_color_a: ConfigColor,
@@ -436,28 +443,37 @@ fn grow_row(row: i32, wall_width: i32, rand: FroggyRand) -> GrassRow {
         }
         let center = min_x + rand.gen_unit("x") * (max_x - min_x);
         let half = (rand.gen_args("width", cfg.patch_width) * 0.5).max(0.5);
-        let count = (half * 2.0 * cfg.patch_density).round().max(1.0) as i32;
-        for s in 0..count {
-            let rand = rand.subrand(("stalk", s));
-            // Two samples, so stalks bunch towards the patch's middle.
+        let bushes = (half * 2.0 * cfg.fan_density).round().max(1.0) as i32;
+        for b in 0..bushes {
+            let rand = rand.subrand(("bush", b));
+            // Two samples, so bushes bunch towards the patch's middle.
             let x = rand.gen_froggy("x", center - half, center + half, 2).floor() + 0.5;
             if x < min_x || x >= max_x {
                 continue;
             }
-            let y = (row * 8) as f32 + rand.gen_args("y", cfg.root_px).floor() + 0.5;
-
+            let root = V2::new(x, (row * 8) as f32 + rand.gen_args("y", cfg.root_px).floor() + 0.5);
             let edge = ((x - center).abs() / half).min(1.0);
-            let length = crate::river_life::skewed(rand.gen_args("length", cfg.length), cfg.length, cfg.length_skew)
-                * (1.0 - cfg.edge_taper.clamp(0.0, 1.0) * edge);
-            if length < 1.0 {
-                continue;
+            let color_b = rand.gen_unit("color") < cfg.color_b_chance;
+
+            let stalks = rand.gen_args("stalks", cfg.fan_stalks).round().max(1.0) as i32;
+            for s in 0..stalks {
+                let rand = rand.subrand(("stalk", s));
+                // Evenly across the fan, -1 at the left edge to 1 at the right.
+                let across = if stalks > 1 { s as f32 / (stalks - 1) as f32 * 2.0 - 1.0 } else { 0.0 };
+                let angle = across * cfg.fan_spread + (rand.gen_unit("jitter") * 2.0 - 1.0) * cfg.fan_jitter;
+                let dir = V2::new(angle.sin(), -angle.cos());
+
+                let length = crate::river_life::skewed(rand.gen_args("length", cfg.length), cfg.length, cfg.length_skew)
+                    * (1.0 - cfg.edge_taper.clamp(0.0, 1.0) * edge)
+                    * (1.0 - cfg.fan_taper.clamp(0.0, 1.0) * across.abs());
+                if length < 1.0 {
+                    continue;
+                }
+                let segments = (length / cfg.segment_len.max(0.5)).round().max(1.0);
+                let segment_len = length / segments;
+                grass_row.stalks.push(GrassStalk::create(&mut grass_row.rope_world, root, dir, segments as usize, segment_len));
+                grass_row.color_b.push(color_b);
             }
-            let segments = (length / cfg.segment_len.max(0.5)).round().max(1.0);
-            let segment_len = length / segments;
-            // A little lean either way, so a patch isn't a row of soldiers.
-            let dir = V2::new((rand.gen_unit("lean") * 2.0 - 1.0) * 0.3, -1.0).norm();
-            grass_row.stalks.push(GrassStalk::create(&mut grass_row.rope_world, V2::new(x, y), dir, segments as usize, segment_len));
-            grass_row.color_b.push(rand.gen_unit("color") < cfg.color_b_chance);
         }
     }
     grass_row

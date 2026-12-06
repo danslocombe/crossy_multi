@@ -79,12 +79,16 @@ with a small ripple; they keep to where they show after the bank shift (`Water::
 skate with a ripple, and flee splashes; they keep below the bank face (`Water::is_surface_px`). Leaves drift with
 the current but are off (`leaf_chance = 0`).
 
-Weeds are tufts of rope stalks rooted on the riverbed (`grass.rs`, a port of Crunda's grass stalks; each river row
-has its own `RopeWorld`, dropped with the row). Each tick a stalk is pushed along its rest direction (up the screen,
-leaning downstream with the row's current; Crunda's `up_force`, weaker up the stalk), pushed downhill by the water's
-slope (`Water::slope_at`, so ripples and log wakes sway them), swayed slowly so still water moves them, and shoved
-away from splashes; `RopeNode::damp` adds water drag on top of `RopeConfig`'s friction. Drawn as pixel lines, base
-to tip colour, into the underwater layer, so they wobble and fade with depth like the fish.
+Weeds are long ribbons of rope stalks rooted on the riverbed (`grass.rs`, a port of Crunda's grass stalks; each river
+row has its own `RopeWorld`, dropped with the row), so they read differently from the land grass (short bushes) and
+its reflection. They lie along the current: the rest direction is mostly downstream, the way the row's logs go (from
+the map's `inverted`, not the measured current, which is zero on a round's first tick; the lobby river picks a way
+per row). Each tick a ribbon is pushed along its rest direction (Crunda's `up_force`, here nearly as strong at the
+tip, as the current's drag), pushed downhill by the water's slope (`Water::slope_at`, so ripples and log wakes move
+them), waved by a sideways push whose phase travels from root to tip, and shoved away from splashes;
+`RopeNode::damp` adds water drag on top of `RopeConfig`'s friction. Roots keep `weed_min_depth_px` below the river's
+top, clear of the reflection band. Drawn as pixel lines, base to tip colour, at `weed_opacity`, into the underwater
+layer, so they wobble and fade with depth like the fish.
 
 ## Tuning
 
@@ -108,8 +112,9 @@ Everything is live-reloaded from `windows/config`. Current values are Dan's.
 0.08 are also the underwater wobble (shared on purpose so the two move together); `mirror_inset_px` 2 is how far
 above the water's edge the mirror line sits; `mirror_depth_px`, `mirror_strength`, `mirror_tint` for the bands.
 
-`[RiverLifeConfig]` in `effects.ini`: weeds (`weed_tufts_per_row` 3, `weed_chance` 0.6, stalk shape, `weed_stand`,
-`weed_lean`, `weed_drag`, `weed_water_push`, sway, splash push, colours), fish (`fish_chance` 0.8, up to 2 per row, speeds, flee, rising, colour
+`[RiverLifeConfig]` in `effects.ini`: weeds (clumps, ribbon length, `weed_min_depth_px`, `weed_lie` for how flat
+they lie along the current, `weed_stand`, `weed_drag`, `weed_water_push`, the wave `weed_wave_*`, splash push,
+colours, `weed_opacity`), fish (`fish_chance` 0.8, up to 2 per row, speeds, flee, rising, colour
 `2a2a80` at 0.35), striders (`strider_chance` 0.6, skating, colour `1a1a40` at 0.45), leaves (`leaf_chance` 0).
 
 ## Looking at it
