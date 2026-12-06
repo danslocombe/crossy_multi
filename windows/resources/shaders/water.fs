@@ -3,8 +3,8 @@
 // River water (src/water.rs). texture0 is the water's height grid, one texel per game pixel. Two passes:
 // - underwater (mode 0), over the ground: the underwater layer (the river's checker and the fish, drawn by
 //   Client::draw_underwater_prepass) seen through the surface. Each pixel samples it shifted sideways by the
-//   reflection band's wobble (same settings and phase, from the bank) plus the water's slope, and darkened towards
-//   the middle of the river for depth.
+//   reflection band's wobble (same settings and phase, from the bank) plus the water's slope, faded towards a deep
+//   colour away from the banks, with the far bank's shadow and the near bank's shallow edge.
 // - surface (mode 1), after the reflection band: darker patches drifting with the river's current and pushed by
 //   the ripples, then crests where the surface faces the light (upper left), troughs where it faces away, foam
 //   where it's high.
@@ -38,8 +38,17 @@ uniform float rippleSpeed;
 uniform float time;
 // Pixels of sideways shift per unit of slope.
 uniform float refraction;
-// How much darker the middle of the river is than its banks.
-uniform float depthDarkening;
+// Depth: towards depthColor by up to depthFade at depthPx from the nearest bank, in depthSteps bands (0 smooth).
+uniform vec4 depthColor;
+uniform float depthFade;
+uniform float depthPx;
+uniform int depthSteps;
+// The far (top) bank's shadow, bankShadowPx rows fading out from the bank (alpha is its strength at the bank),
+// and the near (bottom) bank's shallow edge, shallowPx rows.
+uniform vec4 bankShadowColor;
+uniform float bankShadowPx;
+uniform vec4 shallowColor;
+uniform float shallowPx;
 
 // Surface.
 uniform float crestThreshold;
@@ -121,8 +130,25 @@ void main()
         }
         if (seen.a < 0.01) discard;
 
-        float depth = clamp(min(d, blockHeight - d) / max(blockHeight * 0.5, 1.0), 0.0, 1.0);
-        finalColor = vec4(seen.rgb * (1.0 - depthDarkening * depth), 1.0);
+        // Rows from each bank: 0 is the row against it.
+        float fromTop = world.y - blockTopY;
+        float fromBottom = blockTopY + blockHeight - 1.0 - world.y;
+
+        float depth = clamp(min(fromTop, fromBottom) / depthPx, 0.0, 1.0);
+        if (depthSteps > 0) {
+            depth = floor(depth * float(depthSteps) + 0.5) / float(depthSteps);
+        }
+        vec3 color = mix(seen.rgb, depthColor.rgb, depthFade * depth);
+
+        if (fromTop < bankShadowPx) {
+            float shadow = bankShadowColor.a * (1.0 - fromTop / bankShadowPx);
+            color = mix(color, bankShadowColor.rgb, shadow);
+        }
+        if (fromBottom < shallowPx) {
+            color = mix(color, shallowColor.rgb, shallowColor.a);
+        }
+
+        finalColor = vec4(color, 1.0);
         return;
     }
 
