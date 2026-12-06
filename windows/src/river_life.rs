@@ -83,6 +83,8 @@ pub struct RiverLifeConfig {
     pub weed_splash_radius: f32,
     pub weed_color: ConfigColor,
     pub weed_tip_color: ConfigColor,
+    // Blended over the riverbed at this opacity (overlapping stalks build up).
+    pub weed_opacity: f32,
 }
 
 pub static mut g_river_life_config: MaybeUninit<RiverLifeConfig> = MaybeUninit::uninit();
@@ -496,9 +498,11 @@ impl RiverLife {
         if !cfg.enabled {
             return;
         }
+        let weed_base = crate::sprites::with_opacity(*cfg.weed_color, cfg.weed_opacity);
+        let weed_tip = crate::sprites::with_opacity(*cfg.weed_tip_color, cfg.weed_opacity);
         for weed_row in self.weeds.iter() {
             for stalk in weed_row.stalks.iter() {
-                stalk.draw(&weed_row.rope_world, *cfg.weed_color, *cfg.weed_tip_color);
+                stalk.draw(&weed_row.rope_world, weed_base, weed_tip);
             }
         }
 
