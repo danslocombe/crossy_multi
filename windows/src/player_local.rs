@@ -21,6 +21,9 @@ pub struct PlayerLocal {
     pub controller_id: Option<i32>,
     pub steam_controller_id: Option<u64>,
     pub alive_state: AliveState,
+    // Pixels lower than the grid while on the water (logs, the raft), which sits below the far bank's face. Set by
+    // Client::tick from the water.
+    pub water_drop: f32,
 }
 
 const MOVE_T : i32 = 7 * (1000 * 1000 / 60);
@@ -386,13 +389,13 @@ impl PlayerLocal {
 
     // The outline of the player's sprite as draw draws it.
     pub fn draw_outline(&self, col: raylib_sys::Color) {
-        sprites::draw_outline_with_flip(&self.skin.sprite, self.image_index as usize, self.pos.x * 8.0, self.pos.y * 8.0 - 2.0, self.x_flip, col);
+        sprites::draw_outline_with_flip(&self.skin.sprite, self.image_index as usize, self.pos.x * 8.0, self.pos.y * 8.0 - 2.0 + self.water_drop, self.x_flip, col);
     }
 
     // Where draw draws the sprite: top left and size, in pixels.
     pub fn sprite_rect(&self) -> (V2, V2) {
         let sprite = sprites::get_sprite(self.skin.sprite)[self.image_index as usize];
-        (V2::new(self.pos.x * 8.0, self.pos.y * 8.0 - 2.0), V2::new(sprite.width as f32, sprite.height as f32))
+        (V2::new(self.pos.x * 8.0, self.pos.y * 8.0 - 2.0 + self.water_drop), V2::new(sprite.width as f32, sprite.height as f32))
     }
 
     pub fn new(entity_id: i32, pos: V2,) -> Self {
@@ -412,6 +415,7 @@ impl PlayerLocal {
             controller_id: None,
             steam_controller_id: None,
             alive_state: AliveState::NotInGame,
+            water_drop: 0.0,
         }
     }
 
@@ -590,7 +594,7 @@ impl PlayerLocal {
                 1.0
             };
 
-            crown.pos = self.pos * 8.0 + V2::new(x_off, -8.0 * crown.offset_i as f32 - 7.0);
+            crown.pos = self.pos * 8.0 + V2::new(x_off, -8.0 * crown.offset_i as f32 - 7.0 + self.water_drop);
         }
 
         self.pos.x = x;
@@ -675,7 +679,7 @@ impl IsEntity for PlayerLocal {
             return;
         }
 
-        sprites::draw("shadow", 0, self.pos.x * 8.0, self.pos.y * 8.0);
+        sprites::draw("shadow", 0, self.pos.x * 8.0, self.pos.y * 8.0 + self.water_drop);
         //if (self.image_index != 0) {
         //    println!("image index {}", self.image_index);
         //}
@@ -683,7 +687,7 @@ impl IsEntity for PlayerLocal {
         if outline_cfg.halo_players {
             self.draw_outline(sprites::with_opacity(*outline_cfg.halo_color, outline_cfg.halo_opacity));
         }
-        sprites::draw_with_flip(&self.skin.sprite, self.image_index as usize, self.pos.x * 8.0, self.pos.y * 8.0 - 2.0, self.x_flip);
+        sprites::draw_with_flip(&self.skin.sprite, self.image_index as usize, self.pos.x * 8.0, self.pos.y * 8.0 - 2.0 + self.water_drop, self.x_flip);
 
         //export const hat_offsets = [
         //    [3, 4, 2, 1, 2, 2],

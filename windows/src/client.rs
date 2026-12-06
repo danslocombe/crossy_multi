@@ -409,7 +409,8 @@ impl Client {
         }
 
         if let CrossyRulesetFST::Lobby { raft_pos, .. } = &top.rules_state.fst {
-            let pos = V2::new(*raft_pos, 10.0) * 8.0;
+            // The raft floats at the water's level, below the far bank's face.
+            let pos = V2::new(*raft_pos, 10.0) * 8.0 + V2::new(0.0, self.water.wall_px());
 
             if self.entities.raft_sails.inner.is_empty() {
                 let raft = self.entities.raft_sails.create(Pos::Absolute(pos));
@@ -425,6 +426,16 @@ impl Client {
 
         self.water.tick(&self.timeline.map, top.get_round_id(), &top.rules_state.fst, self.camera.y as i32 / 8, &self.entities.players.inner, &pub_lillies);
         self.river_life.tick(&mut self.water, self.timeline.map.get_seed());
+
+        // Players on the water (logs, the raft) sit at its level: wall_px lower, blended across a hop on or off.
+        let drop = self.water.wall_px();
+        for player in self.entities.players.inner.iter_mut() {
+            let row = player.pos.y.floor();
+            let f = player.pos.y - row;
+            let here = if self.water.is_water_row(row as i32) { 1.0 } else { 0.0 };
+            let next = if self.water.is_water_row(row as i32 + 1) { 1.0 } else { 0.0 };
+            player.water_drop = drop * (here * (1.0 - f) + next * f);
+        }
 
         self.big_text_controller.tick(&self.timeline, &self.entities.players, &transitions, &new_players, self.camera.y);
 
@@ -538,7 +549,7 @@ impl Client {
         let extra_rows = (margin + 7) / 8;
         let ground = false;
         self.draw_background(screen_y - extra_rows, ground, extra_rows);
-        self.draw_on_water(screen_y - extra_rows);
+        self.draw_floating(screen_y - extra_rows, margin as f32);
         self.actor_controller.draw();
         self.draw_entities();
 
@@ -687,21 +698,46 @@ impl Client {
 
     // Row furniture floating on the water (the lobby raft's logs). After the water reflections, so the
     // reflection band goes under it like it goes under the logs and players (which are entities).
-    unsafe fn draw_on_water(&self, screen_y: i32) {
+    // What floats: the logs and the lobby raft's logs, at the water's level (Water::wall_px below their rows, under
+    // the far bank's face), clipped to the water's surface so the near bank hides what's below its edge.
+    // target_offset is where the camera puts screen pixel (0, 0) in the bound target (the reflection prepass's
+    // margin, 0 in the main pass).
+    unsafe fn draw_floating(&self, screen_y: i32, target_offset: f32) { unsafe {
         let top = self.timeline.top_state();
-        let CrossyRulesetFST::Lobby { raft_pos, .. } = &top.rules_state.fst else {
+        let blocks = crate::reflection::water_blocks(&self.timeline.map, top.get_round_id(), screen_y);
+        if blocks.is_empty() {
             return;
-        };
+        }
+        let surface = self.water.surface_blocks(&blocks);
+        let drop = self.water.wall_px();
+        let camera_y = self.camera.to_raylib().target.y;
 
-        let rows = self.timeline.map.get_row_view(top.get_round_id(), screen_y);
-        for row_with_y in rows {
-            if let RowType::LobbyRiver = &row_with_y.row.row_type {
-                for i in 0..4 {
-                    sprites::draw("log", 0, (*raft_pos as f32 + i as f32) * 8.0, row_with_y.y as f32 * 8.0);
+        let mut raft_rows = Vec::new();
+        if let CrossyRulesetFST::Lobby { raft_pos, .. } = &top.rules_state.fst {
+            let rows = self.timeline.map.get_row_view(top.get_round_id(), screen_y);
+            for row_with_y in rows {
+                if let RowType::LobbyRiver = &row_with_y.row.row_type {
+                    raft_rows.push((*raft_pos, row_with_y.y));
                 }
             }
         }
-    }
+
+        for block in surface.iter() {
+            let clip_top = (block.top - camera_y + target_offset).floor() as i32;
+            raylib_sys::BeginScissorMode(0, clip_top, 4096, block.height as i32);
+
+            for &(raft_pos, y) in raft_rows.iter() {
+                for i in 0..4 {
+                    sprites::draw("log", 0, (raft_pos + i as f32) * 8.0, y as f32 * 8.0 + drop);
+                }
+            }
+            for log in self.entities.lillipads.inner.iter() {
+                log.draw_at_depth(drop);
+            }
+
+            raylib_sys::EndScissorMode();
+        }
+    }}
 
     // Entities in depth order.
     unsafe fn draw_entities(&self) {
@@ -712,6 +748,10 @@ impl Client {
         all_entities.sort_by_key(|(_, depth)| *depth);
 
         for (e, _) in all_entities {
+            // Logs float; draw_floating draws them, at the water's level.
+            if e.entity_type == entities::EntityType::Lillipad {
+                continue;
+            }
             self.entities.draw_entity(e);
         }
     }
@@ -780,7 +820,7 @@ impl Client {
         }
         self.water.draw_surface(&surface_blocks, self.visual_effects.t as f32);
         self.river_life.draw_on_surface();
-        self.draw_on_water(screen_y);
+        self.draw_floating(screen_y, 0.0);
 
         if let CrossyRulesetFST::Lobby { raft_pos, .. } = &top.rules_state.fst {
             let players_in_ready_zone = top.player_states.iter().filter(|(_, x)| crossy_multi_core::crossy_ruleset::player_in_lobby_ready_zone(x)).count();
