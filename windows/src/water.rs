@@ -51,6 +51,10 @@ pub struct WaterConfig {
     pub depth_fade: f32,
     pub depth_px: f32,
     pub depth_steps: i32,
+    // The far (top) bank's face: bank_wall_px opaque rows at the top of each river, with the water's surface and
+    // everything under it bank_wall_px lower, below them. 0 turns it off.
+    pub bank_wall_px: f32,
+    pub bank_wall_color: ConfigColor,
     // The far (top) bank's shadow on the water: bank_shadow_px rows under it, strongest (bank_shadow_opacity)
     // against the bank. The near (bottom) bank's shallow edge: shallow_px lighter rows above it.
     pub bank_shadow_color: ConfigColor,
@@ -346,6 +350,35 @@ impl Water {
 
     pub fn is_water_px(&self, x: f32, y: f32) -> bool {
         self.water_cell(x, y).is_some()
+    }
+
+    // Rows the far bank's face covers at the top of each river; the surface and what's under it sit this much lower.
+    pub fn wall_px(&self) -> f32 {
+        water_config().bank_wall_px.max(0.0).floor()
+    }
+
+    // On the surface, below the far bank's face: where striders and leaves can be.
+    pub fn is_surface_px(&self, x: f32, y: f32) -> bool {
+        self.is_water_px(x, y) && self.is_water_px(x, y - self.wall_px())
+    }
+
+    // Under the surface, somewhere that shows: the underwater layer draws wall_px lower, so y + wall_px must still
+    // be river. Where fish can be.
+    pub fn is_under_px(&self, x: f32, y: f32) -> bool {
+        self.is_water_px(x, y) && self.is_water_px(x, y + self.wall_px())
+    }
+
+    // The rivers as their surface: each block below the far bank's face. For the reflection band and the surface
+    // pass.
+    pub fn surface_blocks(&self, blocks: &[WaterBlock]) -> Vec<WaterBlock> {
+        let wall = self.wall_px();
+        let mut out = Vec::with_capacity(blocks.len());
+        for block in blocks.iter() {
+            if block.height > wall {
+                out.push(WaterBlock { top: block.top + wall, height: block.height - wall });
+            }
+        }
+        out
     }
 
     pub fn splashes(&self) -> &[V2] {
@@ -709,6 +742,8 @@ struct WaterShader {
     loc_depth_fade: i32,
     loc_depth_px: i32,
     loc_depth_steps: i32,
+    loc_wall_px: i32,
+    loc_wall_color: i32,
     loc_bank_shadow_color: i32,
     loc_bank_shadow_px: i32,
     loc_shallow_color: i32,
@@ -760,6 +795,8 @@ impl WaterShader {
             loc_depth_fade: location(shader, "depthFade"),
             loc_depth_px: location(shader, "depthPx"),
             loc_depth_steps: location(shader, "depthSteps"),
+            loc_wall_px: location(shader, "wallPx"),
+            loc_wall_color: location(shader, "wallColor"),
             loc_bank_shadow_color: location(shader, "bankShadowColor"),
             loc_bank_shadow_px: location(shader, "bankShadowPx"),
             loc_shallow_color: location(shader, "shallowColor"),
@@ -818,6 +855,8 @@ impl WaterShader {
         set_float(self.shader, self.loc_depth_fade, cfg.depth_fade.clamp(0.0, 1.0));
         set_float(self.shader, self.loc_depth_px, cfg.depth_px.max(1.0));
         set_int(self.shader, self.loc_depth_steps, cfg.depth_steps.max(0));
+        set_float(self.shader, self.loc_wall_px, water.wall_px());
+        set_color(self.shader, self.loc_wall_color, *cfg.bank_wall_color);
         set_color(self.shader, self.loc_bank_shadow_color, crate::sprites::with_opacity(*cfg.bank_shadow_color, cfg.bank_shadow_opacity));
         set_float(self.shader, self.loc_bank_shadow_px, cfg.bank_shadow_px.max(0.0));
         set_color(self.shader, self.loc_shallow_color, crate::sprites::with_opacity(*cfg.shallow_color, cfg.shallow_opacity));

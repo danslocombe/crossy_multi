@@ -60,6 +60,20 @@ pub fn river_life_config() -> &'static RiverLifeConfig {
     unsafe { g_river_life_config.assume_init_ref() }
 }
 
+// Which part of the river something lives in: under the surface (fish) or on it (striders, leaves).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Layer {
+    Under,
+    Surface,
+}
+
+fn in_layer(water: &Water, layer: Layer, x: f32, y: f32) -> bool {
+    match layer {
+        Layer::Under => water.is_under_px(x, y),
+        Layer::Surface => water.is_surface_px(x, y),
+    }
+}
+
 struct Fish {
     pos: V2,
     heading: f32,
@@ -155,8 +169,12 @@ impl RiverLife {
                 if rand.gen_unit("there") >= cfg.fish_chance {
                     continue;
                 }
+                let pos = V2::new(4.0 + rand.gen_unit("x") * 152.0, (row * 8) as f32 + 2.0 + rand.gen_unit("y") * 4.0);
+                if !water.is_under_px(pos.x, pos.y) {
+                    continue;
+                }
                 self.fish.push(Fish {
-                    pos: V2::new(4.0 + rand.gen_unit("x") * 152.0, (row * 8) as f32 + 2.0 + rand.gen_unit("y") * 4.0),
+                    pos,
                     heading: if rand.gen_unit("dir") < 0.5 { 0.0 } else { std::f32::consts::PI },
                     flee: V2::default(),
                     size: if rand.gen_unit("size") < 0.3 { 1 } else { 0 },
@@ -167,8 +185,12 @@ impl RiverLife {
                 if rand.gen_unit("there") >= cfg.strider_chance {
                     continue;
                 }
+                let pos = V2::new(4.0 + rand.gen_unit("x") * 152.0, (row * 8) as f32 + 1.0 + rand.gen_unit("y") * 6.0);
+                if !water.is_surface_px(pos.x, pos.y) {
+                    continue;
+                }
                 self.striders.push(Strider {
-                    pos: V2::new(4.0 + rand.gen_unit("x") * 152.0, (row * 8) as f32 + 1.0 + rand.gen_unit("y") * 6.0),
+                    pos,
                     vel: V2::default(),
                 });
             }
@@ -177,14 +199,14 @@ impl RiverLife {
 
     // Moves p by step, unless that leaves the water: then the move is cancelled and the return says which axes
     // bounced (x, y).
-    fn move_in_water(water: &Water, pos: &mut V2, step: V2) -> (bool, bool) {
+    fn move_in_water(water: &Water, layer: Layer, pos: &mut V2, step: V2) -> (bool, bool) {
         let target = *pos + step;
-        if water.is_water_px(target.x, target.y) {
+        if in_layer(water, layer, target.x, target.y) {
             *pos = target;
             return (false, false);
         }
-        let x_ok = water.is_water_px(target.x, pos.y);
-        let y_ok = water.is_water_px(pos.x, target.y);
+        let x_ok = in_layer(water, layer, target.x, pos.y);
+        let y_ok = in_layer(water, layer, pos.x, target.y);
         if x_ok {
             pos.x = target.x;
         }
@@ -221,7 +243,7 @@ impl RiverLife {
 
             let step = V2::norm_from_angle(fish.heading) * cfg.fish_speed + fish.flee;
             fish.flee = fish.flee * cfg.fish_flee_decay.clamp(0.0, 1.0);
-            let (bounce_x, bounce_y) = Self::move_in_water(water, &mut fish.pos, step);
+            let (bounce_x, bounce_y) = Self::move_in_water(water, Layer::Under, &mut fish.pos, step);
             if bounce_x {
                 fish.heading = std::f32::consts::PI - fish.heading;
                 fish.flee.x = -fish.flee.x;
@@ -266,7 +288,7 @@ impl RiverLife {
                 water.impulse(strider.pos, cfg.strider_skate_impulse, 1.5);
             }
 
-            let (bounce_x, bounce_y) = Self::move_in_water(water, &mut strider.pos, strider.vel);
+            let (bounce_x, bounce_y) = Self::move_in_water(water, Layer::Surface, &mut strider.pos, strider.vel);
             if bounce_x {
                 strider.vel.x = -strider.vel.x;
             }
@@ -294,12 +316,16 @@ impl RiverLife {
             let rand = FroggyRand::from_hash((self.t, row, 11));
             if rand.gen_unit("leaf") < cfg.leaf_chance {
                 let x = if flow > 0.0 { -2.0 } else { 161.0 };
-                self.leaves.push(Leaf {
-                    pos: V2::new(x, (row * 8) as f32 + 1.0 + rand.gen_unit("y") * 5.0),
-                    row,
-                    color: if rand.gen_unit("color") < 0.5 { 0 } else { 1 },
-                    born: self.t,
-                });
+                let y = (row * 8) as f32 + 1.0 + rand.gen_unit("y") * 5.0;
+                // Leaves come in from off screen; the row's surface, below any bank face, is what matters.
+                if water.is_surface_px(80.0, y) {
+                    self.leaves.push(Leaf {
+                        pos: V2::new(x, y),
+                        row,
+                        color: if rand.gen_unit("color") < 0.5 { 0 } else { 1 },
+                        born: self.t,
+                    });
+                }
             }
         }
 

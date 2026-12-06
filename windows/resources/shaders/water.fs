@@ -43,6 +43,10 @@ uniform vec4 depthColor;
 uniform float depthFade;
 uniform float depthPx;
 uniform int depthSteps;
+// The far (top) bank's face: wallPx opaque rows at the top of the river; below it the water (the surface and
+// everything under it) sits wallPx lower.
+uniform float wallPx;
+uniform vec4 wallColor;
 // The far (top) bank's shadow, bankShadowPx rows fading out from the bank (alpha is its strength at the bank),
 // and the near (bottom) bank's shallow edge, shallowPx rows.
 uniform vec4 bankShadowColor;
@@ -116,22 +120,31 @@ void main()
     }
 
     if (mode == 0) {
-        // Depth below the bank, as the reflection band measures it, so the two wobble together.
-        float d = world.y - blockTopY + 0.5;
+        float fromBank = world.y - blockTopY;
+        if (fromBank < wallPx) {
+            finalColor = vec4(wallColor.rgb, 1.0);
+            return;
+        }
+
+        // The waterline is wallPx below the bank, and the reflection band starts there too (it's given the
+        // lowered river), so depth from it wobbles in step with the band.
+        float waterline = blockTopY + wallPx;
+        float d = world.y - waterline + 0.5;
         float slopeX = 0.5 * (right - left);
         float shift = rippleAmp * sin(d * rippleFreq - time * rippleSpeed) + slopeX * refraction;
 
         vec2 s = vec2(gl_FragCoord.x, framebufferSize.y - gl_FragCoord.y);
         float sx = clamp(floor(s.x) + 0.5 + floor(shift + 0.5), 0.5, framebufferSize.x - 0.5);
-        // Render textures are stored bottom-up.
-        vec4 seen = texture(underwater, vec2(sx / framebufferSize.x, 1.0 - s.y / framebufferSize.y));
+        // What's under the water shows wallPx lower. Render textures are stored bottom-up.
+        float sy = 1.0 - (s.y - wallPx) / framebufferSize.y;
+        vec4 seen = texture(underwater, vec2(sx / framebufferSize.x, sy));
         if (seen.a < 0.01) {
-            seen = texture(underwater, vec2(s.x / framebufferSize.x, 1.0 - s.y / framebufferSize.y));
+            seen = texture(underwater, vec2(s.x / framebufferSize.x, sy));
         }
         if (seen.a < 0.01) discard;
 
-        // Rows from each bank: 0 is the row against it.
-        float fromTop = world.y - blockTopY;
+        // Rows from the waterline and the near bank: 0 is the row against it.
+        float fromTop = world.y - waterline;
         float fromBottom = blockTopY + blockHeight - 1.0 - world.y;
 
         float depth = clamp(min(fromTop, fromBottom) / depthPx, 0.0, 1.0);

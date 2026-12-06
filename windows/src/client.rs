@@ -769,13 +769,16 @@ impl Client {
         if !blocks.is_empty() {
             self.water.upload();
         }
+        // The far bank's face and what's under the water over the whole river; the reflection band and the surface
+        // from the waterline, below the face.
         self.water.draw_underwater(&blocks, self.visual_effects.t as f32);
+        let surface_blocks = self.water.surface_blocks(&blocks);
         if let Some(scene) = reflection {
             let camera = self.camera.to_raylib();
             let ripples = self.water.ripples(V2::new(camera.target.x, camera.target.y));
-            self.reflection.draw_water(&blocks, scene, ripples, self.visual_effects.t as f32);
+            self.reflection.draw_water(&surface_blocks, scene, ripples, self.visual_effects.t as f32);
         }
-        self.water.draw_surface(&blocks, self.visual_effects.t as f32);
+        self.water.draw_surface(&surface_blocks, self.visual_effects.t as f32);
         self.river_life.draw_on_surface();
         self.draw_on_water(screen_y);
 
