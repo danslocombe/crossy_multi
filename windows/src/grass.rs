@@ -47,8 +47,10 @@ pub struct GrassConfig {
     pub breeze_amp: f32,
     pub breeze_period: f32,
     pub breeze_wavelength: f32,
-    // Players push stalks within player_radius of their feet away, by player_push at their feet, and drag them
-    // along as they move, by player_sweep per pixel moved; landing shoves within land_radius by land_push.
+    // Players push stalks within player_radius of a point player_offset from their top left away, by player_push
+    // at the point, and drag them along as they move, by player_sweep per pixel moved; landing shoves within
+    // land_radius by land_push. A point above the player catches only the stalks' tips, for a gentler push.
+    pub player_offset: V2,
     pub player_radius: f32,
     pub player_push: f32,
     pub player_sweep: f32,
@@ -58,8 +60,13 @@ pub struct GrassConfig {
     pub car_radius: f32,
     pub car_push: f32,
 
-    pub color: ConfigColor,
-    pub tip_color: ConfigColor,
+    // Each stalk is colour a or (with color_b_chance) b, shading from its base to its tip colour, like the ground's
+    // two checker colours.
+    pub color_a: ConfigColor,
+    pub tip_color_a: ConfigColor,
+    pub color_b: ConfigColor,
+    pub tip_color_b: ConfigColor,
+    pub color_b_chance: f32,
 }
 
 pub static mut g_grass_config: MaybeUninit<GrassConfig> = MaybeUninit::uninit();
@@ -156,6 +163,8 @@ struct GrassRow {
     row: i32,
     rope_world: RopeWorld,
     stalks: Vec<GrassStalk>,
+    // Per stalk: whether it's colour b.
+    color_b: Vec<bool>,
 }
 
 // A player as the grass saw them last tick, to tell when they land and how far they moved.
@@ -236,7 +245,7 @@ impl GrassField {
             if !player.is_drawn() || player.water_drop > 0.0 {
                 continue;
             }
-            let foot = player.pos * 8.0 + V2::new(4.0, 7.0);
+            let foot = player.pos * 8.0 + cfg.player_offset;
             let mut moved = (player.pos - prev_pos) * 8.0;
             // More than a hop in a tick is a teleport (a respawn, a new round), not a sweep.
             if moved.mag() > 4.0 {
@@ -346,9 +355,9 @@ impl GrassField {
             return;
         }
         for grass_row in self.rows.iter() {
-            for stalk in grass_row.stalks.iter() {
+            for (i, stalk) in grass_row.stalks.iter().enumerate() {
                 if !is_front(stalk, &grass_row.rope_world, grass_row.row) {
-                    stalk.draw(&grass_row.rope_world, *cfg.color, *cfg.tip_color);
+                    draw_stalk(grass_row, i);
                 }
             }
         }
@@ -372,14 +381,19 @@ impl GrassField {
 
     // One row's stalks in front of players (front_depths).
     pub fn draw_front(&self, index: usize) {
-        let cfg = grass_config();
         let grass_row = &self.rows[index];
-        for stalk in grass_row.stalks.iter() {
+        for (i, stalk) in grass_row.stalks.iter().enumerate() {
             if is_front(stalk, &grass_row.rope_world, grass_row.row) {
-                stalk.draw(&grass_row.rope_world, *cfg.color, *cfg.tip_color);
+                draw_stalk(grass_row, i);
             }
         }
     }
+}
+
+fn draw_stalk(grass_row: &GrassRow, i: usize) {
+    let cfg = grass_config();
+    let (base, tip) = if grass_row.color_b[i] { (*cfg.color_b, *cfg.tip_color_b) } else { (*cfg.color_a, *cfg.tip_color_a) };
+    grass_row.stalks[i].draw(&grass_row.rope_world, base, tip);
 }
 
 // Whether a stalk is rooted far enough down its row (front_root_px or more) to draw in front of players on it.
@@ -405,6 +419,7 @@ fn grow_row(row: i32, wall_width: i32, rand: FroggyRand) -> GrassRow {
         row,
         rope_world: RopeWorld::default(),
         stalks: Vec::new(),
+        color_b: Vec::new(),
     };
 
     // Between the walls of trees.
@@ -442,6 +457,7 @@ fn grow_row(row: i32, wall_width: i32, rand: FroggyRand) -> GrassRow {
             // A little lean either way, so a patch isn't a row of soldiers.
             let dir = V2::new((rand.gen_unit("lean") * 2.0 - 1.0) * 0.3, -1.0).norm();
             grass_row.stalks.push(GrassStalk::create(&mut grass_row.rope_world, V2::new(x, y), dir, segments as usize, segment_len));
+            grass_row.color_b.push(rand.gen_unit("color") < cfg.color_b_chance);
         }
     }
     grass_row
