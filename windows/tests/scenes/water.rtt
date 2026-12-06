@@ -1,0 +1,6 @@
+# A river straight above the start line (goto water).
+seed rt10
+ticks 600
+controllers 2
+start round
+mark go 1

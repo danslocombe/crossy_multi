@@ -1,14 +1,15 @@
-"""Functional test helpers: run the game on a .rtt input file and query the JSON it writes.
+"""Functional test helpers: run the game on a scene (.rtt) and query the JSON it writes.
 
-See docs/functional-tests-spec.md. Standard library only.
+See docs/functional-tests-spec.md and docs/scenes.md. Scenes live in windows/tests/scenes and are found by name.
+Standard library only.
 
     import rt
-    run = rt.run("car_death.rtt")
+    run = rt.run("car_death")
     death = run.first("death", controller=1)
 
-From the command line, print what happens in an input file (for writing tests):
+From the command line, print what happens in a scene (for writing tests):
 
-    python windows/tests/functional/rt.py windows/tests/functional/car_death.rtt
+    python windows/tests/functional/rt.py car_death
 """
 
 import json
@@ -18,6 +19,8 @@ import sys
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 REPO = os.path.normpath(os.path.join(HERE, "..", "..", ".."))
+# Scene files (.rtt), shared with goto/play and the visual runner. See docs/scenes.md.
+SCENES = os.path.normpath(os.path.join(HERE, "..", "scenes"))
 OUT_ROOT = os.path.join(REPO, "tmp", "functional")
 
 
@@ -32,10 +35,12 @@ def binary():
 
 
 def resolve(path):
-    """An input file path: as given if it exists, otherwise relative to this directory."""
+    """A scene path: as given if it exists, otherwise a scene in windows/tests/scenes (with or without .rtt)."""
     if os.path.exists(path):
         return os.path.abspath(path)
-    return os.path.join(HERE, path)
+    if not path.endswith(".rtt"):
+        path = path + ".rtt"
+    return os.path.join(SCENES, path)
 
 
 class RunFailed(AssertionError):
@@ -231,8 +236,8 @@ def main():
     print(r.format())
     if args.map:
         print(format_map(r.data))
-    for c in r.data["captures"]:
-        print("capture t=%d %s" % (c["tick"], c["path"]))
+    for name, tick in r.data["marks"].items():
+        print("mark %s: %s" % (name, "never" if tick is None else "t=%d" % tick))
     print("json: %s" % os.path.join(r.out_dir, "out.json"))
 
 

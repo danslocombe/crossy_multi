@@ -60,6 +60,7 @@ mod file_watcher;
 mod functional_test;
 mod screen_shader;
 mod reflection;
+mod scene;
 mod bloom;
 mod water;
 mod river_life;
@@ -123,12 +124,22 @@ fn main() {
     config::init_config_watcher();
 
     let mut test_script = None;
+    let mut test_captures = Vec::new();
     if let Some(path) = launch_args.test_file.as_ref() {
         match functional_test::load(path) {
             Ok(script) => test_script = Some(script),
             Err(e) => {
                 err!("{}", e);
                 std::process::exit(2);
+            }
+        }
+        if let (Some(list), Some(script)) = (launch_args.capture.as_ref(), test_script.as_ref()) {
+            match scene::parse_capture_list(list, &script.marks) {
+                Ok(specs) => test_captures = specs,
+                Err(e) => {
+                    err!("--capture: {}", e);
+                    std::process::exit(2);
+                }
             }
         }
     }
@@ -151,18 +162,6 @@ fn main() {
         }
         if let Some(n) = launch_args.controllers {
             record_controllers = n as usize;
-        }
-    }
-
-    if let Some(path) = launch_args.input_file.as_ref() {
-        match scripted_input::load(path) {
-            Ok(count) => {
-                info!("Loaded {} scripted presses from {}", count, path);
-            },
-            Err(e) => {
-                err!("{}", e);
-                std::process::exit(1);
-            }
         }
     }
 
@@ -251,8 +250,9 @@ fn main() {
                 Some(n) => n,
                 None => 1,
             };
+            let capture_class = if launch_args.capture_screen { functional_test::CaptureClass::Screen } else { functional_test::CaptureClass::Pixel };
             // Before setup, so a panic in setup still writes the JSON.
-            functional_test::begin(script, &json_path, launch_args.ticks_per_frame(), state_every);
+            functional_test::begin(script, test_captures.clone(), capture_class, launch_args.capture_region, &json_path, launch_args.ticks_per_frame(), state_every);
 
             functional_test::setup(&mut client, script.start, script.controllers);
             for command in script.commands.iter() {
@@ -270,6 +270,9 @@ fn main() {
 
         // Recordings must see every tick's real input, so they run one tick per frame.
         let ticks_per_frame = if recording { 1 } else { launch_args.ticks_per_frame() };
+
+        // Where --screen captures are drawn, made on first use.
+        let mut screen_capture_target: Option<raylib_sys::RenderTexture2D> = None;
 
         let mut frame: i64 = 0;
         let mut tick: i64 = 0;
@@ -301,14 +304,25 @@ fn main() {
                 scripted_input::set_tick(tick);
                 client.tick();
 
+                if scene::playing() {
+                    scene::after_tick(tick, &mut client);
+                }
+
                 if functional_test::running() {
                     functional_test::after_tick(tick, &client);
 
-                    if functional_test::wants_capture(tick) {
+                    let due = functional_test::captures_due(tick);
+                    if !due.is_empty() {
                         draw_game(&mut client, &framebuffer);
-                        let path = functional_test::capture_path(tick);
-                        save_framebuffer(&path, &framebuffer);
-                        functional_test::add_capture(tick, &path);
+                        let region = functional_test::capture_region();
+                        for spec in due.iter() {
+                            let path = functional_test::capture_path(spec);
+                            match functional_test::capture_class() {
+                                functional_test::CaptureClass::Pixel => save_framebuffer_region(&path, &framebuffer, region),
+                                functional_test::CaptureClass::Screen => save_screen(&path, &client, &framebuffer, &mut screen_capture_target, region),
+                            }
+                            functional_test::add_capture(spec, tick, &path);
+                        }
                     }
 
                     if functional_test::finished(tick) {
@@ -319,7 +333,9 @@ fn main() {
                 }
             }
 
-            if launch_args::real_input() && key_pressed(raylib_sys::KeyboardKey::KEY_GRAVE) {
+            // The console is dev only, and not in test runs. It stays usable while a scene plays (for stop).
+            let console_allowed = !launch_args::PUBLISH && !functional_test::running();
+            if console_allowed && key_pressed(raylib_sys::KeyboardKey::KEY_GRAVE) {
                 console::toggle_open();
             };
 
@@ -344,7 +360,7 @@ fn main() {
                 }
             }
 
-            if launch_args::real_input() {
+            if console_allowed {
                 console::tick(&mut client);
             }
             config::tick();
@@ -438,9 +454,53 @@ unsafe fn draw_game(client: &mut Client, framebuffer: &raylib_sys::RenderTexture
 
 // The raw 160x160 game framebuffer, before the screen shader.
 unsafe fn save_framebuffer(path: &str, framebuffer: &raylib_sys::RenderTexture2D) { unsafe {
+    save_framebuffer_region(path, framebuffer, None);
+}}
+
+// The framebuffer, cropped to region (x, y, w, h in framebuffer pixels) if given.
+unsafe fn save_framebuffer_region(path: &str, framebuffer: &raylib_sys::RenderTexture2D, region: Option<(i32, i32, i32, i32)>) { unsafe {
     let mut image = raylib_sys::LoadImageFromTexture(framebuffer.texture);
     // Render textures are stored bottom-up.
     raylib_sys::ImageFlipVertical(&mut image);
+    if let Some((x, y, w, h)) = region {
+        raylib_sys::ImageCrop(&mut image, raylib_sys::Rectangle { x: x as f32, y: y as f32, width: w as f32, height: h as f32 });
+    }
+    raylib_sys::ExportImage(image, c_str_temp(path));
+    raylib_sys::UnloadImage(image);
+    info!("Saved {}", path);
+}}
+
+// The size --screen captures are drawn at, like the capture window.
+const SCREEN_CAPTURE_WIDTH: i32 = 1000;
+const SCREEN_CAPTURE_HEIGHT: i32 = 800;
+
+// The framebuffer through the screen shader (as the window shows it, without the pause menu or console),
+// drawn offscreen at SCREEN_CAPTURE_WIDTH x SCREEN_CAPTURE_HEIGHT so it doesn't depend on the window.
+// region is in framebuffer pixels and maps to where the framebuffer lands.
+unsafe fn save_screen(path: &str, client: &Client, framebuffer: &raylib_sys::RenderTexture2D, target: &mut Option<raylib_sys::RenderTexture2D>, region: Option<(i32, i32, i32, i32)>) { unsafe {
+    if target.is_none() {
+        *target = Some(raylib_sys::LoadRenderTexture(SCREEN_CAPTURE_WIDTH, SCREEN_CAPTURE_HEIGHT));
+    }
+    let screen = target.unwrap();
+
+    let mapping = FrameBufferToScreenInfo::compute_for_size(&framebuffer.texture, SCREEN_CAPTURE_WIDTH as f32, SCREEN_CAPTURE_HEIGHT as f32);
+    raylib_sys::BeginTextureMode(screen);
+    raylib_sys::ClearBackground(BLACK);
+    let (bloom_texture, bloom_blend) = client.bloom.light();
+    client.screen_shader.draw_framebuffer(client.visual_effects.t, client.visual_effects.noise, framebuffer.texture, bloom_texture, bloom_blend, &mapping);
+    raylib_sys::EndTextureMode();
+
+    let mut image = raylib_sys::LoadImageFromTexture(screen.texture);
+    raylib_sys::ImageFlipVertical(&mut image);
+    if let Some((x, y, w, h)) = region {
+        let scale = mapping.destination.width / screen_width_f;
+        raylib_sys::ImageCrop(&mut image, raylib_sys::Rectangle {
+            x: mapping.destination.x + x as f32 * scale,
+            y: mapping.destination.y + y as f32 * scale,
+            width: w as f32 * scale,
+            height: h as f32 * scale,
+        });
+    }
     raylib_sys::ExportImage(image, c_str_temp(path));
     raylib_sys::UnloadImage(image);
     info!("Saved {}", path);
@@ -537,8 +597,13 @@ pub struct FrameBufferToScreenInfo {
 
 impl FrameBufferToScreenInfo {
     pub unsafe fn compute(framebuffer: &raylib_sys::Texture) -> Self { unsafe {
-        let rl_screen_width_f = raylib_sys::GetScreenWidth() as f32;
-        let rl_screen_height_f = raylib_sys::GetScreenHeight() as f32;
+        let width = raylib_sys::GetScreenWidth() as f32;
+        let height = raylib_sys::GetScreenHeight() as f32;
+        Self::compute_for_size(framebuffer, width, height)
+    }}
+
+    // For a target of this size (the window, or an offscreen capture).
+    pub unsafe fn compute_for_size(framebuffer: &raylib_sys::Texture, rl_screen_width_f: f32, rl_screen_height_f: f32) -> Self { unsafe {
         let screen_scale = (rl_screen_width_f / screen_width_f).min(rl_screen_height_f / screen_height_f);
 
         let source_width = framebuffer.width as f32;

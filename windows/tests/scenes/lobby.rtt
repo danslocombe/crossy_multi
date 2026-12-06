@@ -1,0 +1,6 @@
+# The lobby with nobody joined: the river, the raft, the spectators (goto lobby).
+seed rope1
+ticks 300
+controllers 1
+start lobby
+mark go 1

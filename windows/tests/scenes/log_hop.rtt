@@ -1,0 +1,9 @@
+# Round: p1 hops up to the river above the start, onto a log (onto_log), then onto the next row's (next_log).
+# Hop timings from scenes.py find-crossing rt10.
+seed rt10
+ticks 340
+controllers 3
+start round
+mark onto_log on hop p1 5
+mark next_log on hop p1 6
+p1 9w8w8w8w224w32w

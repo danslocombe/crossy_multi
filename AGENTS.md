@@ -10,7 +10,7 @@ This file is the shared guidance for every coding agent. `CLAUDE.md` only import
 - `/windows` (`roadtoads`) — the native game client: raylib rendering, audio, input, menus, console. The shipping game.
 - `/web-client`, `/web-server` — the older browser multiplayer client (wasm) and its server. Not actively maintained; see `docs/multiplayer-reassessment/` for the multiplayer investigation.
 - `/map_benchmark` — map generation benchmark.
-- `/docs` — design notes and plans (`docs/multiplayer-reassessment`).
+- `/docs` — design notes and plans (`docs/multiplayer-reassessment`, `docs/scenes.md`).
 - `/sprs` — Aseprite sources. Exported PNGs live in `windows/resources/sprites/`.
 - `/storepage`, `/gifs` — marketing material.
 - `/tmp` — scratch output (screenshots etc.), ignored by git.
@@ -37,9 +37,9 @@ Arguments (parsed in `windows/src/launch_args.rs`; everything but `--debug` is i
 
 - `--debug` — show console log lines on screen.
 - `--seed <seed>` — fixed map seed (otherwise random per launch).
-- `--screenshot <ticks>`, `--screenshot-interval <n>`, `--screenshot-dir <dir>`, `--screenshot-framebuffer` — capture then exit. See `.github/skills/screenshot/SKILL.md`.
-- `--input-file <path>` — scripted presses (`windows/src/scripted_input.rs`): `press <device> <dir> <tick>`, `repeat <device> <dir> <first_tick> <every> <count>`; devices `arrows`, `wasd`, `pad0`..`pad3`.
-- `--test <file.rtt> [--json <out>] [--ticks-per-frame <n>] [--state-every <n>]` — run a functional test, see Functional Tests.
+- `--screenshot <ticks>`, `--screenshot-interval <n>`, `--screenshot-dir <dir>`, `--screenshot-framebuffer` — live capture of the window then exit. See `.github/skills/screenshot/SKILL.md`.
+- `--test <file.rtt> [--json <out>] [--ticks-per-frame <n>] [--state-every <n>]` — play a scene in test mode, see Functional Tests and Scenes.
+- `--capture <mark>[+N],...` (or `all`), `--screen`, `--region x,y,w,h` — with `--test`, save captures at marks: the 160x160 framebuffer (pixel), or after the screen shader at 1000x800 (`--screen`), cropped to a framebuffer region.
 - `--record <file.rtt> --seed <seed> [--start title|lobby|round] [--controllers <n>]` — play normally and save every press as a test input file on exit.
 - `--ticks-per-frame <n>` — simulation ticks per window update (default 1; 16 for `--test`).
 - `-c <command> <command> ...` — console commands run before the first tick, one per argument. Must be last.
@@ -48,8 +48,8 @@ Ticks are `Client::tick`s (60 a second), numbered from 1 after setup; with one t
 
 The in-game console opens with backtick. It's ported from Crunda's `client_lib/console_lib.rs` into `windows/src/console_lib.rs`; keep that file close to Crunda's so later changes port across. It has cursor editing, history (Up/Down, saved to `console.history`), Tab argument autocomplete (`AutocompleteHandler`), and appends everything it prints to `log.txt`; both live in the settings storage folder (`%APPDATA%/crossy`, `~/.crossy` on Linux). Commands are registered in `init_console` in `windows/src/console.rs` as `fn do_x(args: &[&str], client: &mut Client)`; `help` lists them. Useful ones:
 
+- `goto` / `goto <scene> [<mark>[+N]]` — list the scenes / restart on a scene; with a mark, replay its inputs as fast as possible to that moment, then you have control. `play <scene>` plays its inputs at real speed then hands over; `stop` ends that early. See Scenes.
 - `start_round [players]` — leave the title screen, join players bound to arrows, wasd, pad0.. and run the simulation (lobby bypassed, no inputs) until the round starts. Lowers `min_players` if fewer players are requested.
-- `goto <place> [players]` — restart on a known seed and start round 1 there (skipping title, lobby and countdown): `water` (a river straight above the start), `rivers` (two rivers), `road`, `ice`. `goto` lists them. Places and seeds are `GOTO_PLACES` in `console.rs`; `console/tests.rs` checks each seed still starts with its feature, so a map generation change that moves one fails a test.
 - `skip_title`, `lobby [seed]`, `restart`, `new [seed]`, `win [player]`, `min_players <n>`, `add_player`, `skin [player] <skin>`, `debug`, `trailer_mode`.
 - `start_recording <name>` / `stop_recording` — dump framebuffer PNG frames to `gifs/<name>/`.
 - `get` / `set <key> [value]` / `clear <key>` — config variants (see Config System). `panic [message]` crashes on purpose.
@@ -61,16 +61,24 @@ Spec: `docs/functional-tests-spec.md`. The game plays a `.rtt` input file throug
 ```
 cargo build --manifest-path windows/Cargo.toml --no-default-features
 python -m unittest discover -s windows/tests/functional -v
-python windows/tests/functional/rt.py windows/tests/functional/car_death.rtt --map   # print what happens
+python windows/tests/functional/rt.py car_death --map   # print what happens
 ```
 
-- **Input files** (`windows/tests/functional/*.rtt`): `seed`, `ticks`, `controllers`, `start title|lobby|round`, optional `command` and `capture <tick>` lines, then a track per controller, e.g. `p1 9w8w8w`. A track is `<buttons><wait>` tokens from tick 1: `w a s d` (up, left, down, right) and `x` (action) pressed on the current tick, then `<wait>` idle ticks; a bare number is a wait. `pN` is the Nth device in join order (arrows, wasd, pad0..pad3). Parsing is in `windows/src/functional_test.rs` (`parse_track`, with unit tests).
+- **Input files** (scenes, `windows/tests/scenes/*.rtt`, found by name): `seed`, `ticks`, `controllers`, `start title|lobby|round`, optional `command` and `capture <tick>` lines, then a track per controller, e.g. `p1 9w8w8w`. A track is `<buttons><wait>` tokens from tick 1: `w a s d` (up, left, down, right) and `x` (action) pressed on the current tick, then `<wait>` idle ticks; a bare number is a wait. `pN` is the Nth device in join order (arrows, wasd, pad0..pad3). Parsing is in `windows/src/functional_test.rs` (`parse_track`, with unit tests).
 - **Test mode** (`--test`): only the file's presses reach the game (no real keyboard or pads), default settings, no user files written, muted, hidden window, no frame cap, 16 ticks per frame. Runs are deterministic and identical at any ticks per frame (drawing doesn't change state); `test_harness.py` checks both.
 - **JSON**: `events` (state, join, leave, hop, push, death with cause road/river/screen/log/other and `moving_to`, round_won, game_won, skin, title_left), `states` (the state after every tick, players keyed by controller), `map` (row types seen on screen per round, 0 is the lobby), `panic` (set if the game panicked; the JSON is still written). Exit code 0, 2 for a bad input file, 101 for a panic.
 - **Python** (`rt.py`): `rt.run(file)` returns a `Run` with `events(type, **fields)`, `first`, `last`, `state_at(tick)`, `player_at(tick, controller)`, `rows(round)`; `rt.assert_same(file)` and `rt.assert_deterministic(file)`. Outputs go to `tmp/functional/<name>/`.
 - **Writing a test**: pick a seed whose layout fits (a 1-tick `start round` run's `rows(1)` shows the first screen), write rough tracks, run `rt.py` to see the events, adjust, then freeze the file and assert. Seeds are fixed on purpose: tests are coupled to map generation, so a generation change shows up as failures to check and re-record.
-- **Visual scenes** (`windows/tests/visual/shots.py`): named scenes (seed, scripted presses, capture ticks, crop) played in test mode into contact sheets, for checking visual work: `run [scene] [--tag t] [--set key=value]` writes `tmp/shots/<tag>/<scene>.png`, `compare <tagA> <tagB>` shows what changed (magenta), `find-crossing <seed>` searches hop timings onto logs. Add a scene when a case is worth seeing again.
 - **Recording** (`--record`): for anything that needs skilled play. Recording runs one tick per frame with the deterministic clock and writes the presses the game read from real devices, so playing the file back reproduces the game. A recording of a bug is its repro.
+
+## Scenes
+
+Spec and intent: `docs/scenes.md`. A scene is a `.rtt` file in `windows/tests/scenes/`: seed, start, controllers, input tracks, and **marks** (`mark drown on death p1`, `mark go 1`): named moments. Functional tests, `goto` places (`water`, `rivers`, `road`, `ice`, `lobby`) and visual checks are all scenes.
+
+- **Look at a moment**: `python windows/tests/scenes/scenes.py run <scene> --capture drown,drown+8 [--screen] [--region x,y,w,h] [--sheet]` saves captures to `tmp/scenes/<tag>/<scene>/` and prints when each mark landed. Pixel captures (160x160) are cheap; use `--screen` only for shader and bloom work.
+- **Check a change**: `run ... --tag before`, change, `run ... --tag after`, `compare before after` prints changed pixel counts and boxes per capture; `--sheet` makes an image of only what changed. Read the text first and open images only when it surprises you.
+- **In the game**: `goto <scene> <mark>` to jump to a moment and play from there; `play <scene>` to watch it.
+- Add a scene for any case worth seeing again; prefer event marks over tick marks. Place scenes are checked by `windows/src/scene/tests.rs`.
 
 ## Architecture
 
@@ -83,9 +91,9 @@ python windows/tests/functional/rt.py windows/tests/functional/car_death.rtt --m
 Everything in `core` simulation must be deterministic: the same seed and inputs must give the same states, which any replay or networking work relies on.
 
 - Use `FroggyRand` (input hashing), seeded from simulation state; never `rand`, `std::time` or system entropy inside the simulation.
-- Client-side visual randomness should also come from `FroggyRand` keyed off ticks/positions, so screenshot runs with a fixed `--seed` and `--input-file` are repeatable frame for frame.
+- Client-side visual randomness should also come from `FroggyRand` keyed off ticks/positions, so scene captures are repeatable frame for frame.
 - `core` uses froggy-rand 0.2.1 from crates.io (`gen_unit` returns `f64`); the client uses the git version Crunda uses (`f32` `gen_unit`, `FroggyGenArgs`, a different hasher). They are separate crates to Cargo and no `FroggyRand` crosses between them. Don't move `core` to the git version: its output differs, which would change every seed's map and break replays.
-- Check that a run with a fixed `--seed`, `--input-file` and `--screenshot-framebuffer` still gives identical framebuffer captures before and after a change that shouldn't affect gameplay.
+- Check that scene captures (`scenes.py run ... --tag before` / `--tag after`, then `compare`) are identical before and after a change that shouldn't affect what's drawn.
 
 ## Rendering Principles
 

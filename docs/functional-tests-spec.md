@@ -1,6 +1,8 @@
 # Functional tests: spec
 
-Status: implemented (`windows/src/functional_test.rs`, `windows/tests/functional/`). `AGENTS.md` has the
+Status: implemented (`windows/src/functional_test.rs`, `windows/tests/functional/`). Input files are scenes
+(`windows/tests/scenes/`, shared with `goto`/`play` and visual captures; see `docs/scenes.md`), which added marks
+and `--capture` and replaced the `capture <tick>` directive and `--input-file`. `AGENTS.md` has the
 short version; this is the design.
 
 ## Goal
@@ -28,6 +30,7 @@ testing, menus and the pause screen, CI (tests run locally; they need a GPU cont
 |---|---|
 | Input file (`.rtt`, UTF-8) | Metadata and one input track per controller. Nothing else: no assertions. |
 | `roadtoads --test <file.rtt> --json <out.json>` | Plays the file in test mode, writes the JSON, exits. |
+| `windows/tests/scenes/*.rtt` | The input files (scenes), found by name. |
 | `windows/tests/functional/rt.py` | Python helpers: build/locate the binary, run a file, load the JSON, query it. |
 | `windows/tests/functional/test_*.py` | The tests, plain `unittest`. |
 
@@ -60,7 +63,7 @@ p2
 | `controllers <n>` | Required, 1 to 6. Track `pN` is the Nth device in join order: arrows, wasd, pad0..pad3. |
 | `start title` / `start lobby` / `start round` | Where tick 1 begins. `title`: the real title screen (an `x` press moves on). `lobby`: title skipped; each controller joins with its first press, as in real play. `round`: every controller joined (`start_round`), tick 1 is the first tick of round 1. |
 | `command <console command...>` | Optional, run before tick 1 after `start`, e.g. `set <variant> <value>`. |
-| `capture <tick>` | Optional. Save the framebuffer at that tick (`framebuffer_<tick>.png` next to the JSON), for looking at. |
+| `mark <name> <tick>` / `mark <name> on <event> [p<N>] [<n>]` | Optional. A named moment: a tick, or the nth (default first) event of a type (for a controller). The JSON reports each mark's tick; `--capture <mark>[+N],...` saves captures there. See `docs/scenes.md`. |
 | `p<N> <track>` | Controller N's presses. A missing or empty track presses nothing. |
 
 Tracks are a sequence of `<buttons><wait>` tokens starting at tick 1: the buttons are pressed on the current
@@ -101,8 +104,7 @@ test can show what led up to it.
 ### Ticks and fast-forward
 
 Everything is numbered in ticks: one `Client::tick`, one 60hz simulation step. Tick 1 is the first tick after
-setup. At one tick per frame (normal play, captures) ticks and frames are the same, so `--input-file` scripts
-and capture names keep their meaning.
+setup. At one tick per frame (normal play, captures) ticks and frames are the same.
 
 `--ticks-per-frame N` (default 16 in test mode, 1 otherwise) runs N ticks per window update and draws once:
 
@@ -173,7 +175,9 @@ startup.
 
 - `states` is the state after every tick (`--state-every K` thins it for long runs). It's there for anything
   the events don't cover; most tests should only need events.
-- `capture` ticks add `"captures": [{"tick": 120, "path": "..."}]`.
+- `"marks": {"drown": 54, "never": null}`: each mark's tick, null if it never happened.
+- `--capture` adds `"captures": [{"capture": "drown+8", "tick": 62, "class": "pixel", "path": "..."}]` and
+  `"missing_captures"` (asked for, but the mark never happened or fell after the last tick).
 
 ## Python side
 
@@ -184,7 +188,7 @@ import rt
 
 class CarDeath(unittest.TestCase):
     def test_p1_dies_on_the_road(self):
-        run = rt.run("car_death.rtt")            # runs the binary at 16 ticks per frame, loads the JSON
+        run = rt.run("car_death")                # runs the binary at 16 ticks per frame, loads the JSON
 
         death = run.first("death", controller=1)
         self.assertEqual(death["cause"], "road")
@@ -213,7 +217,7 @@ with `--test` reproduces the game, so recordings are how skilled play and bug re
 - `Run.events(type=None, **fields)`, `Run.first(...)`, `Run.last(...)`, `Run.state_at(tick)`,
   `Run.player_at(tick, controller)`, `Run.rows(round)`.
 - `rt.assert_same(path)` runs at N=1 and N=16 and compares; `rt.assert_deterministic(path)` runs twice.
-- `python rt.py <file.rtt> [--map]` prints the events (and rows) in a readable form, for writing tests:
+- `python rt.py <scene> [--map]` prints the events (and rows, and marks) in a readable form, for writing tests:
 
 ```
 t=1     state Round (round 1)
@@ -221,7 +225,7 @@ t=10    p1 hop (7,8)->(7,7)
 t=118   p1 death road (7,3)
 ```
 
-Writing a test: write the input file, run `python rt.py file.rtt` (and `capture` ticks to look), read off what
+Writing a test: write the scene, run `python rt.py <scene>` (and `scenes.py run <scene> --capture ...` to look), read off what
 happens, then write assertions, with some slack (`assertLessEqual`) where a tick or two wouldn't be a bug.
 
 ## First tests

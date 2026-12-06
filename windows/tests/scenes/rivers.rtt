@@ -1,0 +1,6 @@
+# Two rivers full of logs on the first screen, a path between (goto rivers).
+seed r8
+ticks 600
+controllers 2
+start round
+mark go 1

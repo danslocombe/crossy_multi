@@ -8,10 +8,14 @@
 //   --screenshot-interval <n>  Capture every n ticks.
 //   --screenshot-dir <dir>     Where captures go (created if missing), default '.'.
 //   --screenshot-framebuffer   Also save the raw 160x160 framebuffer (before the screen shader).
-//   --input-file <path>        Scripted presses, see scripted_input.rs.
-//   --test <file.rtt>          Functional test: play the input file in test mode and write --json, see
+//   --test <file.rtt>          Play a scene (scene.rs, docs/scenes.md) in test mode and write --json, see
 //                              functional_test.rs and docs/functional-tests-spec.md.
 //   --json <path>              Where --test writes its results (default <file>.json).
+//   --capture <marks>          --test captures at these marks, comma separated, each optionally +<ticks>
+//                              (drown,drown+8), or 'all'. Saved next to the JSON as <mark>.<class>.png.
+//   --screen                   Captures are the screen after the shaders (1000x800) instead of the 160x160
+//                              framebuffer (pixel).
+//   --region <x,y,w,h>         Crop captures to this framebuffer rectangle.
 //   --state-every <n>          --test records the full state every n ticks (default 1).
 //   --ticks-per-frame <n>      Ticks per window update (default 16 for --test, otherwise 1).
 //   --record <file.rtt>        Record every press read from real devices into an input file, written on exit.
@@ -67,9 +71,11 @@ pub struct LaunchArgs {
     pub screenshot_interval: Option<i64>,
     pub screenshot_dir: String,
     pub screenshot_framebuffer: bool,
-    pub input_file: Option<String>,
     pub test_file: Option<String>,
     pub json_path: Option<String>,
+    pub capture: Option<String>,
+    pub capture_screen: bool,
+    pub capture_region: Option<(i32, i32, i32, i32)>,
     pub state_every: Option<i64>,
     pub ticks_per_frame: Option<i64>,
     pub record_file: Option<String>,
@@ -121,8 +127,15 @@ impl LaunchArgs {
                 parsed.screenshot_dir = next.unwrap().clone();
                 i += 1;
             }
-            else if arg.eq_ignore_ascii_case("--input-file") && next.is_some() {
-                parsed.input_file = Some(next.unwrap().clone());
+            else if arg.eq_ignore_ascii_case("--capture") && next.is_some() {
+                parsed.capture = Some(next.unwrap().clone());
+                i += 1;
+            }
+            else if arg.eq_ignore_ascii_case("--screen") {
+                parsed.capture_screen = true;
+            }
+            else if arg.eq_ignore_ascii_case("--region") && next.is_some() {
+                parsed.capture_region = parse_region(next.unwrap());
                 i += 1;
             }
             else if arg.eq_ignore_ascii_case("--test") && next.is_some() {
@@ -193,6 +206,25 @@ impl LaunchArgs {
             None => false,
         }
     }
+}
+
+// x,y,w,h with w and h positive.
+fn parse_region(value: &str) -> Option<(i32, i32, i32, i32)> {
+    let mut numbers = Vec::new();
+    for part in value.split(',') {
+        match part.trim().parse::<i32>() {
+            Ok(n) => numbers.push(n),
+            Err(_) => {
+                println!("Expected --region x,y,w,h, got '{}'", value);
+                return None;
+            }
+        }
+    }
+    if numbers.len() != 4 || numbers[2] <= 0 || numbers[3] <= 0 {
+        println!("Expected --region x,y,w,h with a positive size, got '{}'", value);
+        return None;
+    }
+    Some((numbers[0], numbers[1], numbers[2], numbers[3]))
 }
 
 fn parse_positive(flag: &str, value: &str) -> Option<i64> {

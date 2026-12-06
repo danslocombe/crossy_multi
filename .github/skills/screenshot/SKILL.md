@@ -5,55 +5,51 @@ description: Capture and inspect Road Toads screenshots for visual iteration on 
 
 # Road Toads screenshots
 
-Use the game's built-in capture, not a desktop screenshot. It captures the rendered game including the screen shader, then exits automatically. Capture runs are always windowed (1000x800) and muted.
+Read `AGENTS.md` and `docs/scenes.md` first. Run from the repository root. Build the current source first so
+captures don't come from a stale exe: `cargo build --manifest-path windows\Cargo.toml --no-default-features`. Don't
+launch another copy if a running game would block the rebuild; report that instead of killing the user's game.
 
-For repeatable before/after checks of known cases (river splashes, the lobby raft, log crossings), prefer the scene harness: `python windows/tests/visual/shots.py run --tag before`, make the change, `run --tag after`, then `compare before after`. It plays scripted test-mode runs (framebuffer only, no screen shader). See `shots.py list`.
+## Scenes (the default)
 
-## Capture
+A scene (`windows\tests\scenes\<name>.rtt`) is a seed, a start, scripted input and named **marks** (moments).
+`python windows\tests\scenes\scenes.py list` shows them and their marks.
 
-1. Read `AGENTS.md`. Run from the repository root.
-2. Build the current source first so captures don't come from a stale exe: `cargo build --manifest-path windows\Cargo.toml --no-default-features`. Don't launch another copy if a running game would block the rebuild; report that instead of killing the user's game.
-3. Use a fresh output directory under `tmp\screenshots\`.
+```powershell
+python windows\tests\scenes\scenes.py run drown_splash --capture drown,drown+8,drown+30 --tag before
+python windows\tests\scenes\scenes.py run drown_splash --capture drown+8 --screen        # after the screen shader
+python windows\tests\scenes\scenes.py run log_hop --region 0,56,160,48 --sheet           # cropped, plus a contact sheet
+python windows\tests\scenes\scenes.py compare before after [--sheet]
+```
+
+- Captures go to `tmp\scenes\<tag>\<scene>\<mark>[_N].<class>.png`. `run` prints when each mark landed and any mark
+  that never happened.
+- **pixel** (default): the 160x160 framebuffer. Judge pixel art, reflections, anything drawn in the game. Cheap.
+- **screen** (`--screen`): after the CRT/composite shader and bloom, 1000x800 with default settings. Only for shader
+  and bloom work; it costs much more to look at.
+- Crop with `--region x,y,w,h` (framebuffer pixels) to the part you care about.
+- `--set key=value` turns on a config variant for the run (e.g. `--set water=dither`).
+
+**Text first.** `compare` prints, per capture, how many pixels changed and the bounding box. Open an image only when
+the numbers surprise you, and then prefer `compare --sheet` (only the changed captures, cropped to the change) or a
+`--region` crop over full frames.
+
+If no scene shows what you need, write one: copy a close scene, change the seed or presses, add marks (prefer event
+marks: `mark x on death p1`, `mark y on hop p1 3`). `python windows\tests\functional\rt.py <scene>` prints what
+happens (hops, deaths, marks) so you can place them. `scenes.py find-crossing <seed>` finds hop timings that land on
+logs. Places to start from: `water`, `rivers`, `road`, `ice`, `lobby`.
+
+## Live window captures
+
+For things test mode can't show (the pause menu, window scaling, real-time behaviour), capture the running window:
 
 ```powershell
 $outputDir = Join-Path $PWD.Path ("tmp\screenshots\" + [guid]::NewGuid().ToString("N"))
-windows\target\debug\roadtoads.exe --seed shot1 --screenshot 120 --screenshot-interval 30 --screenshot-dir $outputDir --screenshot-framebuffer -c "start_round 2"
+windows\target\debug\roadtoads.exe --screenshot 120 --screenshot-interval 30 --screenshot-dir $outputDir --screenshot-framebuffer -c "goto water"
 ```
 
-- `--screenshot <frames>` runs that many frames then exits, capturing the last one; `--screenshot-interval <n>` also captures every n frames. Always pass a positive frame count.
-- Output: `frame_000030.png` (the window, after the screen shader) and, with `--screenshot-framebuffer`, `framebuffer_000030.png` (the raw 160x160 game framebuffer, before the screen shader). Use the framebuffer images to judge pixel art, reflections and anything drawn in the game; use the frame images to judge the CRT/screen shader.
-- Always pass `--seed`: without it the map is random each launch.
-- Console commands run before the first frame: everything after `-c` is one command per argument, so put `-c` last.
-  - `-c "start_round 2"` — skip the title, lobby and countdown and start a round with 2 players (arrows and wasd). Frame 1 is the first frame of the round. Up to 6 players (then pad0..pad3).
-  - `-c skip_title` — start in the lobby.
-  - No `-c` — the title screen.
-- Allow for compilation and startup. If the command keeps running in the background, keep its process ID and read its completion rather than launching it again.
-
-## Driving players
-
-Script presses with `--input-file <path>`. One per line, frames count main loop frames from 1 (the same numbering as the screenshot names):
-
-```
-# arrows player hops up every 8 frames, 12 times, starting at frame 10
-repeat arrows up 10 8 12
-press wasd left 20
-```
-
-- `press <device> <dir> <frame>`, `repeat <device> <dir> <first_frame> <every> <count>`; devices `arrows`, `wasd`, `pad0`..`pad3`; dirs `up`, `down`, `left`, `right`.
-- With `start_round`, players are bound to devices in the order arrows, wasd, pad0, pad1, ...
-- Presses go through the normal input path, so a press on an unbound device during the lobby joins a new player.
-- A player can only hop every few frames. A press during the move cooldown is buffered in a single slot (a later press replaces it) and applied when the player can move. Space presses 8+ frames apart for one hop each.
-- Put scripts in `tmp\` next to the output, not in the repo.
-
-The same seed, input file, commands and frame numbers give pixel-identical captures, so before/after comparisons are reliable.
-
-## Inspect and compare
-
-1. Check the exit status and confirm the expected PNGs exist in the fresh directory. If capture fails, report the error; do not substitute old screenshots.
-2. Open the images with the available image-viewing tool.
-3. For before/after comparisons, keep the seed, inputs, commands, frame numbers and flags identical, and save each run to its own directory. `cmp` on two framebuffer PNGs is a quick check that nothing changed.
-4. Report the image paths and concrete visual observations. A still shows appearance; use a denser sequence when judging motion.
+- `--screenshot <ticks>` runs that many ticks then exits, capturing the last; `--screenshot-interval <n>` also every
+  n. Output: `frame_<tick>.png` (the window) and, with `--screenshot-framebuffer`, `framebuffer_<tick>.png`.
+- Commands after `-c` (one per argument, `-c` last) run before the first tick: `goto <scene> [<mark>[+N]]` to start
+  at a scene or a moment in it, `play <scene>` to play its inputs, `start_round 2`, `skip_title`.
 
 Don't change rendering, settings or save data just to capture an image. Don't commit captures unless asked.
-
-The flags live in `windows\src\launch_args.rs`, the capture in `capture_frame` in `windows\src\main.rs`, scripted input in `windows\src\scripted_input.rs`.

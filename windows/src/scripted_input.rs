@@ -1,15 +1,9 @@
-// Buttons pressed per device per tick, for functional tests (--test), recordings (--record) and
-// agent captures (--input-file). Presses are injected where devices are read (input.rs), so joining and
-// input buffering behave exactly as with a real keyboard or pad.
+// Buttons pressed per device per tick, for scenes played in test mode (--test) or the live game (goto, play)
+// and recordings (--record). Presses are injected where devices are read (input.rs), so joining and input
+// buffering behave exactly as with a real keyboard or pad.
 //
 // A device is an index into input::JOIN_ORDER (arrows, wasd, pad0..pad3), which is also the controller
-// number - 1 in test files.
-//
-// --input-file format, one per line, ticks start at 1:
-//   press <device> <dir> <tick>
-//   repeat <device> <dir> <first_tick> <every> <count>
-// devices: arrows, wasd, pad0..pad3   dirs: up, down, left, right
-// '#' starts a comment line.
+// number - 1 in scene files.
 
 use crossy_multi_core::Input;
 
@@ -54,6 +48,13 @@ pub fn add_buttons(device: usize, tick: i64, buttons: u8) {
     unsafe {
         let table = &mut *std::ptr::addr_of_mut!(g_buttons);
         add_to_table(table, device, tick, buttons);
+    }
+}
+
+// Forgets every scripted press.
+pub fn clear() {
+    unsafe {
+        (*std::ptr::addr_of_mut!(g_buttons)).clear();
     }
 }
 
@@ -150,68 +151,3 @@ pub fn recorded(device: usize) -> Vec<u8> {
     out
 }
 
-// Loads an --input-file.
-pub fn load(path: &str) -> Result<usize, String> {
-    let contents = match std::fs::read_to_string(path) {
-        Ok(contents) => contents,
-        Err(e) => return Err(format!("Could not read input script '{}': {}", path, e)),
-    };
-
-    let mut count = 0;
-    for (line_index, raw_line) in contents.lines().enumerate() {
-        let line = raw_line.trim();
-        if line.is_empty() || line.starts_with('#') {
-            continue;
-        }
-
-        let parts: Vec<&str> = line.split_whitespace().collect();
-        let ok = match parts.as_slice() {
-            ["press", device, dir, tick] => {
-                match (InputDevice::parse(device), parse_dir(dir), tick.parse::<i64>()) {
-                    (Some(device), Some(button), Ok(tick)) if tick >= 1 => {
-                        add_buttons(device_index(device), tick, button);
-                        count += 1;
-                        true
-                    },
-                    _ => false,
-                }
-            },
-            ["repeat", device, dir, first, every, repeat_count] => {
-                match (InputDevice::parse(device), parse_dir(dir), first.parse::<i64>(), every.parse::<i64>(), repeat_count.parse::<i64>()) {
-                    (Some(device), Some(button), Ok(first), Ok(every), Ok(repeat_count)) if every > 0 && first >= 1 => {
-                        for i in 0..repeat_count {
-                            add_buttons(device_index(device), first + i * every, button);
-                            count += 1;
-                        }
-                        true
-                    },
-                    _ => false,
-                }
-            },
-            _ => false,
-        };
-
-        if !ok {
-            return Err(format!("{}:{}: could not parse '{}'", path, line_index + 1, line));
-        }
-    }
-
-    Ok(count)
-}
-
-fn parse_dir(s: &str) -> Option<u8> {
-    if s.eq_ignore_ascii_case("up") {
-        return Some(BUTTON_UP);
-    }
-    if s.eq_ignore_ascii_case("down") {
-        return Some(BUTTON_DOWN);
-    }
-    if s.eq_ignore_ascii_case("left") {
-        return Some(BUTTON_LEFT);
-    }
-    if s.eq_ignore_ascii_case("right") {
-        return Some(BUTTON_RIGHT);
-    }
-
-    None
-}

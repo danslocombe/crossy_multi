@@ -1,15 +1,18 @@
-// Functional tests (--test) and input recording (--record). See docs/functional-tests-spec.md.
+// Functional tests (--test) and input recording (--record). See docs/functional-tests-spec.md and
+// docs/scenes.md.
 //
-// A test file (.rtt) is metadata plus one input track per controller. The game plays it in test mode and
-// writes what happened as JSON: events (state changes, joins, hops, pushes, deaths, wins...) and the state
-// after every tick. Tests are Python scripts (windows/tests/functional) that assert on the JSON.
+// A test plays a scene (scene.rs: a .rtt file of metadata, marks and one input track per controller) in test
+// mode and writes what happened as JSON: events (state changes, joins, hops, pushes, deaths, wins...), the
+// state after every tick, when each mark landed, and the captures asked for with --capture. Tests are Python
+// scripts (windows/tests/functional) that assert on the JSON. EventWatcher (the events) is shared with scene
+// playback in the live game, so marks land on the same ticks everywhere.
 
 use std::collections::BTreeMap;
 
 use crossy_multi_core::{crossy_ruleset::{AliveState, CrossyRulesetFST}, map::RowType, player::MoveState, PlayerId, Pos};
 use serde_json::{json, Value};
 
-use crate::{client::Client, input::JOIN_ORDER, scripted_input};
+use crate::{client::Client, input::JOIN_ORDER, scene::{self, CaptureSpec, Mark, MarkTracker, Scene}, scripted_input};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum StartMode {
@@ -41,134 +44,11 @@ impl StartMode {
     }
 }
 
-pub struct TestScript {
-    pub path: String,
-    pub seed: String,
-    pub ticks: i64,
-    pub controllers: usize,
-    pub start: StartMode,
-    pub commands: Vec<String>,
-    pub captures: Vec<i64>,
-}
-
-// Parses a test file and loads its tracks into scripted_input.
-pub fn load(path: &str) -> Result<TestScript, String> {
-    let contents = match std::fs::read_to_string(path) {
-        Ok(contents) => contents,
-        Err(e) => return Err(format!("Could not read test file '{}': {}", path, e)),
-    };
-
-    let mut seed = None;
-    let mut ticks = None;
-    let mut controllers = None;
-    let mut start = StartMode::Lobby;
-    let mut commands = Vec::new();
-    let mut captures = Vec::new();
-    // (line number, controller, track text)
-    let mut tracks: Vec<(usize, usize, String)> = Vec::new();
-
-    for (line_index, raw_line) in contents.lines().enumerate() {
-        let line_number = line_index + 1;
-        let line = match raw_line.split_once('#') {
-            Some((before, _)) => before.trim(),
-            None => raw_line.trim(),
-        };
-        if line.is_empty() {
-            continue;
-        }
-
-        let (key, rest) = match line.split_once(char::is_whitespace) {
-            Some((key, rest)) => (key, rest.trim()),
-            None => (line, ""),
-        };
-
-        if key == "seed" && !rest.is_empty() {
-            seed = Some(rest.to_owned());
-        }
-        else if key == "ticks" {
-            match rest.parse::<i64>() {
-                Ok(n) if n >= 1 => ticks = Some(n),
-                _ => return Err(line_error(path, line_number, line, "expected a positive tick count")),
-            }
-        }
-        else if key == "controllers" {
-            match rest.parse::<usize>() {
-                Ok(n) if n >= 1 && n <= JOIN_ORDER.len() => controllers = Some(n),
-                _ => return Err(line_error(path, line_number, line, &format!("expected 1 to {} controllers", JOIN_ORDER.len()))),
-            }
-        }
-        else if key == "start" {
-            match StartMode::parse(rest) {
-                Some(mode) => start = mode,
-                None => return Err(line_error(path, line_number, line, "expected title, lobby or round")),
-            }
-        }
-        else if key == "command" && !rest.is_empty() {
-            commands.push(rest.to_owned());
-        }
-        else if key == "capture" {
-            match rest.parse::<i64>() {
-                Ok(n) if n >= 1 => captures.push(n),
-                _ => return Err(line_error(path, line_number, line, "expected a positive tick")),
-            }
-        }
-        else if key.len() > 1 && key.starts_with('p') {
-            match key[1..].parse::<usize>() {
-                Ok(n) if n >= 1 => tracks.push((line_number, n, rest.to_owned())),
-                _ => return Err(line_error(path, line_number, line, "unknown directive")),
-            }
-        }
-        else {
-            return Err(line_error(path, line_number, line, "unknown directive"));
-        }
-    }
-
-    let Some(seed) = seed else {
-        return Err(format!("{}: missing 'seed'", path));
-    };
-    let Some(ticks) = ticks else {
-        return Err(format!("{}: missing 'ticks'", path));
-    };
-    let Some(controllers) = controllers else {
-        return Err(format!("{}: missing 'controllers'", path));
-    };
-
-    let mut seen = vec![false; controllers + 1];
-    for (line_number, controller, text) in tracks.iter() {
-        if *controller > controllers {
-            return Err(format!("{}:{}: track p{} but only {} controllers", path, line_number, controller, controllers));
-        }
-        if seen[*controller] {
-            return Err(format!("{}:{}: second track for p{}", path, line_number, controller));
-        }
-        seen[*controller] = true;
-
-        let presses = match parse_track(text) {
-            Ok(presses) => presses,
-            Err(e) => return Err(format!("{}:{}: {}", path, line_number, e)),
-        };
-
-        for (tick, buttons) in presses {
-            if tick > ticks {
-                return Err(format!("{}:{}: p{} presses on tick {}, after the last tick {}", path, line_number, controller, tick, ticks));
-            }
-            scripted_input::add_buttons(controller - 1, tick, buttons);
-        }
-    }
-
-    Ok(TestScript {
-        path: path.to_owned(),
-        seed,
-        ticks,
-        controllers,
-        start,
-        commands,
-        captures,
-    })
-}
-
-fn line_error(path: &str, line_number: usize, line: &str, message: &str) -> String {
-    format!("{}:{}: {} ('{}')", path, line_number, message, line)
+// Loads a scene for a test run and puts its tracks into scripted_input.
+pub fn load(path: &str) -> Result<Scene, String> {
+    let scene = scene::load(path)?;
+    scene::load_inputs(&scene, 0);
+    Ok(scene)
 }
 
 // A track is `<buttons><wait>` tokens from tick 1: the buttons (w a s d x) are pressed on the current tick,
@@ -307,19 +187,74 @@ struct Snapshot {
     crowns: usize,
 }
 
+// Which framebuffer a capture saves: the 160x160 game (pixel) or the window's image after the screen shader
+// (screen, rendered offscreen at a fixed size).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum CaptureClass {
+    Pixel,
+    Screen,
+}
+
+impl CaptureClass {
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::Pixel => "pixel",
+            Self::Screen => "screen",
+        }
+    }
+}
+
+// A --capture: the mark it's on (index into the scene's marks), and its tick once the mark has landed.
+struct CaptureRequest {
+    spec: CaptureSpec,
+    mark: usize,
+    tick: Option<i64>,
+    done: bool,
+}
+
+// The events between one tick and the next, from snapshots of the client. Call step after every Client::tick.
+pub struct EventWatcher {
+    controllers: usize,
+    prev: Option<Snapshot>,
+}
+
+impl EventWatcher {
+    pub fn new(controllers: usize) -> Self {
+        Self { controllers, prev: None }
+    }
+
+    // This tick's events (JSON, as in the test output).
+    pub fn step(&mut self, tick: i64, client: &Client) -> Vec<Value> {
+        let (events, _) = self.step_snapshot(tick, client);
+        events
+    }
+
+    fn step_snapshot(&mut self, tick: i64, client: &Client) -> (Vec<Value>, Snapshot) {
+        let now = take_snapshot(client, self.controllers);
+        let events = record_events(self.prev.as_ref(), tick, client, &now);
+        self.prev = Some(now.clone());
+        (events, now)
+    }
+}
+
 pub struct TestRun {
     input: String,
     seed: String,
     ticks: i64,
     controllers: usize,
     start: StartMode,
-    captures_wanted: Vec<i64>,
+    marks: Vec<Mark>,
+    tracker: MarkTracker,
+    capture_requests: Vec<CaptureRequest>,
+    capture_class: CaptureClass,
+    // In framebuffer pixels: x, y, w, h.
+    capture_region: Option<(i32, i32, i32, i32)>,
     json_path: String,
     ticks_per_frame: i64,
     state_every: i64,
 
     last_tick: i64,
-    prev: Option<Snapshot>,
+    watcher: EventWatcher,
     events: Vec<Value>,
     states: Vec<Value>,
     captures: Vec<Value>,
@@ -329,19 +264,43 @@ pub struct TestRun {
 
 static mut g_run: Option<TestRun> = None;
 
-pub fn begin(script: &TestScript, json_path: &str, ticks_per_frame: i64, state_every: i64) {
+pub fn begin(scene: &Scene, captures: Vec<CaptureSpec>, capture_class: CaptureClass, capture_region: Option<(i32, i32, i32, i32)>, json_path: &str, ticks_per_frame: i64, state_every: i64) {
+    // Captures are saved next to the JSON before it's written.
+    if let Some(parent) = std::path::Path::new(json_path).parent() {
+        if !parent.as_os_str().is_empty() {
+            _ = std::fs::create_dir_all(parent);
+        }
+    }
+
+    let tracker = MarkTracker::new(&scene.marks);
+    let mut capture_requests = Vec::new();
+    for spec in captures {
+        let Some(mark) = scene::mark_index(&scene.marks, &spec.mark) else {
+            continue;
+        };
+        let mut tick = None;
+        if let Some(t) = tracker.ticks[mark] {
+            tick = Some(t + spec.offset);
+        }
+        capture_requests.push(CaptureRequest { spec, mark, tick, done: false });
+    }
+
     let run = TestRun {
-        input: script.path.clone(),
-        seed: script.seed.clone(),
-        ticks: script.ticks,
-        controllers: script.controllers,
-        start: script.start,
-        captures_wanted: script.captures.clone(),
+        input: scene.path.clone(),
+        seed: scene.seed.clone(),
+        ticks: scene.ticks,
+        controllers: scene.controllers,
+        start: scene.start,
+        marks: scene.marks.clone(),
+        tracker,
+        capture_requests,
+        capture_class,
+        capture_region,
         json_path: json_path.to_owned(),
         ticks_per_frame,
         state_every,
         last_tick: 0,
-        prev: None,
+        watcher: EventWatcher::new(scene.controllers),
         events: Vec::new(),
         states: Vec::new(),
         captures: Vec::new(),
@@ -383,37 +342,68 @@ pub fn finished(tick: i64) -> bool {
     tick >= run_mut().ticks
 }
 
-pub fn wants_capture(tick: i64) -> bool {
-    run_mut().captures_wanted.contains(&tick)
+// The --capture specs due at this tick (after after_tick), as their text.
+pub fn captures_due(tick: i64) -> Vec<String> {
+    let mut due = Vec::new();
+    for request in run_mut().capture_requests.iter() {
+        if !request.done && request.tick == Some(tick) {
+            due.push(request.spec.text.clone());
+        }
+    }
+    due
 }
 
-// Where a capture at this tick goes: next to the JSON.
-pub fn capture_path(tick: i64) -> String {
+pub fn capture_class() -> CaptureClass {
+    run_mut().capture_class
+}
+
+pub fn capture_region() -> Option<(i32, i32, i32, i32)> {
+    run_mut().capture_region
+}
+
+// Where a capture goes: next to the JSON, as <mark>.<class>.png or <mark>_<offset>.<class>.png (no '+' in file
+// names, some tools choke on it).
+pub fn capture_path(spec: &str) -> String {
     let run = run_mut();
     let dir = match std::path::Path::new(&run.json_path).parent() {
         Some(dir) if !dir.as_os_str().is_empty() => dir.to_string_lossy().into_owned(),
         _ => ".".to_owned(),
     };
-    format!("{}/framebuffer_{:06}.png", dir, tick)
+    format!("{}/{}.{}.png", dir, spec.replace('+', "_"), run.capture_class.name())
 }
 
-pub fn add_capture(tick: i64, path: &str) {
-    run_mut().captures.push(json!({ "tick": tick, "path": path }));
+pub fn add_capture(spec: &str, tick: i64, path: &str) {
+    let run = run_mut();
+    for request in run.capture_requests.iter_mut() {
+        if request.spec.text == spec {
+            request.done = true;
+        }
+    }
+    let class = run.capture_class.name();
+    run.captures.push(json!({ "capture": spec, "tick": tick, "class": class, "path": path }));
 }
 
 // Called after every Client::tick.
 pub fn after_tick(tick: i64, client: &Client) {
     let run = run_mut();
-    let snapshot = take_snapshot(client, run.controllers);
+    let (events, snapshot) = run.watcher.step_snapshot(tick, client);
 
     record_map_rows(run, client, &snapshot);
-    record_events(run, tick, client, &snapshot);
+
+    run.tracker.on_events(&run.marks, &events);
+    for request in run.capture_requests.iter_mut() {
+        if request.tick.is_none() {
+            if let Some(t) = run.tracker.ticks[request.mark] {
+                request.tick = Some(t + request.spec.offset);
+            }
+        }
+    }
+    run.events.extend(events);
 
     if (tick - 1) % run.state_every == 0 {
         run.states.push(snapshot_json(tick, &snapshot));
     }
 
-    run.prev = Some(snapshot);
     run.last_tick = tick;
 }
 
@@ -575,9 +565,9 @@ fn pos_json(pos: Option<(i32, i32)>) -> Value {
     }
 }
 
-fn record_events(run: &mut TestRun, tick: i64, client: &Client, now: &Snapshot) {
-    let events = &mut run.events;
-    let prev = run.prev.as_ref();
+// The events between prev and now.
+fn record_events(prev: Option<&Snapshot>, tick: i64, client: &Client, now: &Snapshot) -> Vec<Value> {
+    let mut events = Vec::new();
 
     let state_changed = match prev {
         Some(p) => p.state != now.state || p.round != now.round,
@@ -671,6 +661,8 @@ fn record_events(run: &mut TestRun, tick: i64, client: &Client, now: &Snapshot) 
             events.push(json!({ "tick": tick, "type": "game_won", "controller": w }));
         }
     }
+
+    events
 }
 
 fn snapshot_json(tick: i64, s: &Snapshot) -> Value {
@@ -726,8 +718,20 @@ pub fn write(completed: bool, panic: Option<String>) {
         map.insert(format!("{}", round), Value::Array(row_list));
     }
 
+    let mut marks = serde_json::Map::new();
+    for (i, mark) in run.marks.iter().enumerate() {
+        marks.insert(mark.name.clone(), json!(run.tracker.ticks[i]));
+    }
+
+    let mut missing_captures = Vec::new();
+    for request in run.capture_requests.iter() {
+        if !request.done {
+            missing_captures.push(json!(request.spec.text));
+        }
+    }
+
     let output = json!({
-        "version": 1,
+        "version": 2,
         "input": run.input,
         "seed": run.seed,
         "start": run.start.name(),
@@ -740,7 +744,9 @@ pub fn write(completed: bool, panic: Option<String>) {
         "controllers": controllers,
         "events": run.events,
         "states": run.states,
+        "marks": marks,
         "captures": run.captures,
+        "missing_captures": missing_captures,
         "map": map,
     });
 

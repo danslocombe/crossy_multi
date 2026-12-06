@@ -1,0 +1,6 @@
+# A road straight above the start line (goto road).
+seed r2
+ticks 600
+controllers 2
+start round
+mark go 1

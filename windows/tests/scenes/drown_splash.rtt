@@ -1,0 +1,7 @@
+# Round: p1 hops straight up into the river above the start and drowns; 3 players so the round goes on.
+seed rt10
+ticks 200
+controllers 3
+start round
+mark drown on death p1
+p1 9w8w8w8w8w8w

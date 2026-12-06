@@ -30,24 +30,6 @@ pub const JOIN_ORDER: [InputDevice; 6] = [
     InputDevice::Pad(3),
 ];
 
-impl InputDevice {
-    pub fn parse(s: &str) -> Option<Self> {
-        if s.eq_ignore_ascii_case("arrows") {
-            return Some(Self::Arrows);
-        }
-        if s.eq_ignore_ascii_case("wasd") {
-            return Some(Self::Wasd);
-        }
-        for i in 0..4 {
-            if s.eq_ignore_ascii_case(&format!("pad{}", i)) {
-                return Some(Self::Pad(i));
-            }
-        }
-
-        None
-    }
-}
-
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum MenuInput {
     None,

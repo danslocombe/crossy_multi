@@ -1,0 +1,6 @@
+# Ice just above the start line (goto ice).
+seed r3
+ticks 600
+controllers 2
+start round
+mark go 1
