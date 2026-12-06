@@ -5,7 +5,7 @@
 //   Client::draw_underwater_prepass) seen through the surface. Each pixel samples it shifted sideways by the
 //   reflection band's wobble (same settings and phase, from the bank) plus the water's slope, and darkened towards
 //   the middle of the river for depth.
-// - surface (mode 1), after the reflection band: darker patches drifting with each row's current and pushed by
+// - surface (mode 1), after the reflection band: darker patches drifting with the river's current and pushed by
 //   the ripples, then crests where the surface faces the light (upper left), troughs where it faces away, foam
 //   where it's high.
 
