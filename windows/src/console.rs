@@ -37,6 +37,9 @@ fn write(line: String, line_type: LineType) {
     }
 }
 
+#[cfg(test)]
+mod tests;
+
 static mut g_console: MaybeUninit<Console<Client>> = MaybeUninit::uninit();
 static mut g_console_initialized: bool = false;
 
@@ -61,6 +64,7 @@ pub fn init_console() {
         Command::new("dump_controllers", Box::new(do_dump_controllers)),
         Command::new("skip_title", Box::new(do_skip_title)),
         Command::new("start_round", Box::new(do_start_round)),
+        Command::new("goto", Box::new(do_goto)),
         Command::new("get", Box::new(do_get)),
         Command::new("set", Box::new(do_set)),
         Command::new("clear", Box::new(do_clear)),
@@ -73,6 +77,10 @@ pub fn init_console() {
             AutocompleteHandler {
                 name: "skin".to_owned(),
                 lambda: autocomplete_skin,
+            },
+            AutocompleteHandler {
+                name: "goto".to_owned(),
+                lambda: autocomplete_goto,
             },
         ],
     };
@@ -392,6 +400,17 @@ fn do_skip_title(args: &[&str], client: &mut Client) {
     client.title_screen = None;
 }
 
+// A player count 1..=JOIN_ORDER.len(), or an error logged.
+fn parse_player_count(arg: &str) -> Option<usize> {
+    match arg.parse::<usize>() {
+        Ok(count) if count >= 1 && count <= crate::input::JOIN_ORDER.len() => Some(count),
+        _ => {
+            err!("Could not parse '{}' as a player count 1..={}", arg, crate::input::JOIN_ORDER.len());
+            None
+        }
+    }
+}
+
 // Joins players bound to arrows, wasd, pad0.. then runs the simulation with no inputs
 // (lobby bypassed) until the round starts. Skips the title, lobby and countdown.
 fn do_start_round(args: &[&str], client: &mut Client) {
@@ -402,15 +421,16 @@ fn do_start_round(args: &[&str], client: &mut Client) {
 
     let mut player_count = 2;
     if args.len() == 1 {
-        match args[0].parse::<usize>() {
-            Ok(count) if count >= 1 && count <= crate::input::JOIN_ORDER.len() => player_count = count,
-            _ => {
-                err!("Could not parse '{}' as a player count 1..={}", args[0], crate::input::JOIN_ORDER.len());
-                return;
-            }
+        match parse_player_count(args[0]) {
+            Some(count) => player_count = count,
+            None => return,
         }
     }
 
+    start_round(client, player_count);
+}
+
+fn start_round(client: &mut Client, player_count: usize) {
     client.title_screen = None;
     client.pause = None;
 
@@ -450,6 +470,71 @@ fn do_start_round(args: &[&str], client: &mut Client) {
 
     client.timeline.top_state_mut_unsafe().rules_state.config.bypass_lobby = prev_bypass_lobby;
     info!("start_round: {} players, round started after {} ticks", joined, ticks);
+}
+
+// A place `goto` can take you: a seed whose round 1 starts with it, going up from the start line.
+pub struct GotoPlace {
+    pub name: &'static str,
+    pub seed: &'static str,
+    pub about: &'static str,
+}
+
+// Checked by console/tests.rs. A map generation change can move what a seed starts with; pick a new one by looking
+// at round 1's rows (`python windows/tests/functional/rt.py` on a 1-tick `start round` file shows them).
+pub const GOTO_PLACES: [GotoPlace; 4] = [
+    GotoPlace { name: "water", seed: "rt10", about: "a river straight above the start line" },
+    GotoPlace { name: "rivers", seed: "r8", about: "two rivers full of logs on the first screen" },
+    GotoPlace { name: "road", seed: "r2", about: "a road straight above the start line" },
+    GotoPlace { name: "ice", seed: "r3", about: "ice just above the start line" },
+];
+
+// goto <place> [players]: restarts on the place's seed and starts round 1, skipping the title, lobby and countdown.
+fn do_goto(args: &[&str], client: &mut Client) {
+    if args.is_empty() || args.len() > 2 {
+        info("Usage: goto <place> [player_count]");
+        for place in GOTO_PLACES.iter() {
+            info!("  {} ({}): {}", place.name, place.seed, place.about);
+        }
+        return;
+    }
+
+    let mut found = None;
+    for place in GOTO_PLACES.iter() {
+        if place.name.eq_ignore_ascii_case(args[0]) {
+            found = Some(place);
+        }
+    }
+    let Some(place) = found else {
+        err!("No goto place '{}'; 'goto' lists them", args[0]);
+        return;
+    };
+
+    let mut player_count = 2;
+    if args.len() == 2 {
+        match parse_player_count(args[1]) {
+            Some(count) => player_count = count,
+            None => return,
+        }
+    }
+
+    big!("Goto {}: seed '{}'", place.name, place.seed);
+    client.title_screen = None;
+    client.goto_loby_seed(place.seed, Some(false));
+    start_round(client, player_count);
+}
+
+fn autocomplete_goto(args: &[&str]) -> Vec<String> {
+    let Some(last) = args.last() else {
+        return Vec::new();
+    };
+
+    let mut completions = Vec::new();
+    for place in GOTO_PLACES.iter() {
+        if place.name.contains(&last.to_lowercase()) {
+            completions.push(place.name.to_owned());
+        }
+    }
+    completions
 }
 
 fn do_start_recording(args: &[&str], client: &mut Client) {
