@@ -73,6 +73,29 @@ pub fn row_colors_config() -> &'static RowColorsConfig {
     unsafe { g_row_colors_config.assume_init_ref() }
 }
 
+// Road markings, painted on the road's checker: a line along each outer edge of a road, and a dashed line where
+// the traffic changes direction.
+#[derive(Debug, Default, FieldsInspect)]
+pub struct RoadMarkingsConfig {
+    pub enabled: bool,
+    // edge_px pixels wide, edge_inset_px in from the road's top and bottom edges.
+    pub edge_color: ConfigColor,
+    pub edge_px: i32,
+    pub edge_inset_px: i32,
+    // centre_px pixels wide, on the upper of the two rows where the direction changes: dashes centre_dash pixels
+    // long with centre_gap pixel gaps.
+    pub centre_color: ConfigColor,
+    pub centre_px: i32,
+    pub centre_dash: i32,
+    pub centre_gap: i32,
+}
+
+pub static mut g_road_markings_config: MaybeUninit<RoadMarkingsConfig> = MaybeUninit::uninit();
+
+pub fn road_markings_config() -> &'static RoadMarkingsConfig {
+    unsafe { g_road_markings_config.assume_init_ref() }
+}
+
 #[derive(Debug, Default, FieldsInspect)]
 pub struct CameraConfig {
     // Follow smoothing, dan_lerp k (higher is slower).
@@ -640,6 +663,10 @@ impl Client {
 
                     raylib_sys::DrawRectangle(x * 8, y * 8, 8, 8, col);
                 }
+
+                if let RowType::Road(descr) = &row.row_type {
+                    self.draw_road_markings(round_id, y, descr.inverted);
+                }
             }
 
             if let RowType::Bushes(bush_descr) = &row.row_type {
@@ -717,6 +744,39 @@ impl Client {
                     for i in 7..(20-7) {
                         sprites::draw("barrier", 0, i as f32 * 8.0, y as f32 * 8.0);
                     }
+                }
+            }
+        }
+    }}
+
+    // A road row's markings (RoadMarkingsConfig): the edge line where the row above or below isn't road, and the
+    // dashed centre line where the row below goes the other way. inverted is the row's direction.
+    unsafe fn draw_road_markings(&self, round_id: u8, y: i32, inverted: bool) { unsafe {
+        let cfg = road_markings_config();
+        if !cfg.enabled {
+            return;
+        }
+        let above = road_direction(&self.timeline.map, round_id, y - 1);
+        let below = road_direction(&self.timeline.map, round_id, y + 1);
+        let top = y * 8;
+        let bottom = top + 8;
+
+        let inset = cfg.edge_inset_px.max(0);
+        if above.is_none() && cfg.edge_px > 0 {
+            raylib_sys::DrawRectangle(0, top + inset, 160, cfg.edge_px, *cfg.edge_color);
+        }
+        if below.is_none() && cfg.edge_px > 0 {
+            raylib_sys::DrawRectangle(0, bottom - inset - cfg.edge_px, 160, cfg.edge_px, *cfg.edge_color);
+        }
+
+        if let Some(below_inverted) = below {
+            if below_inverted != inverted && cfg.centre_px > 0 && cfg.centre_dash > 0 {
+                let period = cfg.centre_dash + cfg.centre_gap.max(0);
+                // A gap's half at the left edge, so the dashes sit evenly across the screen.
+                let mut x = cfg.centre_gap.max(0) / 2;
+                while x < 160 {
+                    raylib_sys::DrawRectangle(x, bottom - cfg.centre_px, cfg.centre_dash, cfg.centre_px, *cfg.centre_color);
+                    x += period;
                 }
             }
         }
@@ -1400,3 +1460,15 @@ unsafe extern "C" fn rl_low_pass(buffer_void: *mut ::std::os::raw::c_void, frame
         buffer[index + 1] = LP_DATA[1];
     }
 }}
+
+// A road row's direction (its inverted), None if row y isn't road. Never asks the map below the bottom of the
+// level (row 20), which generates forever.
+fn road_direction(map: &crossy_multi_core::map::Map, round_id: u8, y: i32) -> Option<bool> {
+    if y >= 20 {
+        return None;
+    }
+    match map.get_row(round_id, y).row_type {
+        RowType::Road(descr) => Some(descr.inverted),
+        _ => None,
+    }
+}
