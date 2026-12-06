@@ -567,14 +567,56 @@ impl Client {
                 raylib_sys::DrawRectangle(-64, block.top as i32, 320, self.water.wall_px() as i32, *water_cfg.bank_wall_color);
             }
         }
-        // No floating logs: they're flat on the water. The mirror under each reflects whoever stands on it.
+        // No floating logs: they're flat on the water.
         self.actor_controller.draw();
         self.draw_entities(false);
 
         raylib_sys::EndMode2D();
         raylib_sys::EndTextureMode();
 
-        Some(ReflectionScene { texture: target.texture, margin: margin as f32 })
+        // What's on the water, alone, for the mirrors under the logs.
+        let floating = match self.reflection.floating_target() {
+            Some(floating) => floating,
+            None => return None,
+        };
+        raylib_sys::BeginTextureMode(floating);
+        raylib_sys::ClearBackground(raylib_sys::Color { r: 0, g: 0, b: 0, a: 0 });
+        raylib_sys::BeginMode2D(camera);
+        self.draw_on_the_water();
+        raylib_sys::EndMode2D();
+        raylib_sys::EndTextureMode();
+
+        Some(ReflectionScene { texture: target.texture, floating: floating.texture, margin: margin as f32 })
+    }}
+
+    // Whether world y (pixels) is in a river row.
+    fn is_over_water(&self, y: f32) -> bool {
+        self.water.is_water_row((y / 8.0).floor() as i32)
+    }
+
+    // What stands or floats on the water: players on logs or the raft, and dust, bubbles and crowns over it. The
+    // mirrors under the logs reflect only these, so they never pick up the bank.
+    unsafe fn draw_on_the_water(&self) { unsafe {
+        for player in self.entities.players.inner.iter() {
+            if player.water_drop > 0.0 {
+                player.draw();
+            }
+        }
+        for dust in self.entities.dust.inner.iter() {
+            if self.is_over_water(dust.pos.y) {
+                dust.draw();
+            }
+        }
+        for bubble in self.entities.bubbles.inner.iter() {
+            if self.is_over_water(bubble.pos.y) {
+                bubble.draw();
+            }
+        }
+        for crown in self.entities.crowns.inner.iter() {
+            if self.is_over_water(crown.pos.y + 8.0) {
+                crown.draw();
+            }
+        }
     }}
 
     // Background rows from screen_y down: the checkerboard ground (if ground) and row furniture (trees,

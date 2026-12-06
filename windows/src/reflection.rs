@@ -74,6 +74,9 @@ pub struct MirrorBand {
 #[derive(Debug, Clone, Copy)]
 pub struct ReflectionScene {
     pub texture: raylib_sys::Texture2D,
+    // Only what stands or floats on the water (players on logs, particles over the water), for the mirrors under
+    // the logs, so they never reflect the bank. Same size and margin.
+    pub floating: raylib_sys::Texture2D,
     // Main pass screen position s is at s + margin in the texture.
     pub margin: f32,
 }
@@ -128,6 +131,7 @@ pub fn water_blocks(map: &Map, round_id: u8, screen_y: i32) -> Vec<WaterBlock> {
 pub struct Reflection {
     shader: MirrorShader,
     target: Option<raylib_sys::RenderTexture2D>,
+    floating_target: Option<raylib_sys::RenderTexture2D>,
     margin: i32,
 }
 
@@ -136,6 +140,7 @@ impl Reflection {
         Self {
             shader: MirrorShader::load(),
             target: None,
+            floating_target: None,
             margin: -1,
         }
     }
@@ -148,16 +153,25 @@ impl Reflection {
         }
 
         unsafe {
+            // Queued draws may still read the old targets.
+            raylib_sys::rlDrawRenderBatchActive();
             if let Some(old) = self.target.take() {
-                // Queued draws may still read the old target.
-                raylib_sys::rlDrawRenderBatchActive();
+                raylib_sys::UnloadRenderTexture(old);
+            }
+            if let Some(old) = self.floating_target.take() {
                 raylib_sys::UnloadRenderTexture(old);
             }
 
             let size = 160 + 2 * margin;
             self.target = Some(raylib_sys::LoadRenderTexture(size, size));
+            self.floating_target = Some(raylib_sys::LoadRenderTexture(size, size));
         }
         self.margin = margin;
+    }
+
+    // Where the floating prepass goes (ReflectionScene::floating).
+    pub fn floating_target(&self) -> Option<raylib_sys::RenderTexture2D> {
+        self.floating_target
     }
 
     pub fn target(&self) -> Option<(raylib_sys::RenderTexture2D, i32)> {
@@ -167,9 +181,16 @@ impl Reflection {
         }
     }
 
-    // Draws the mirror band under the top of each river (blocks, from their waterline), and one under each floating
-    // thing (floating). Inside the main pass's BeginMode2D, after the background and before the entities.
+    // Draws the mirror band under the top of each river (blocks, from their waterline) from the prepass, and one
+    // under each floating log (floating) from the floating prepass. Inside the main pass's BeginMode2D, after the
+    // background and before the entities.
     pub fn draw_water(&self, blocks: &[WaterBlock], floating: &[MirrorBand], scene: ReflectionScene, ripples: Option<WaterRipples>, time: f32) {
+        self.draw_bands(blocks, &[], scene, ripples, time);
+        let floating_scene = ReflectionScene { texture: scene.floating, floating: scene.floating, margin: scene.margin };
+        self.draw_bands(&[], floating, floating_scene, ripples, time);
+    }
+
+    fn draw_bands(&self, blocks: &[WaterBlock], floating: &[MirrorBand], scene: ReflectionScene, ripples: Option<WaterRipples>, time: f32) {
         let cfg = reflection_config();
         if (blocks.is_empty() && floating.is_empty()) || cfg.mirror_depth_px <= 0.0 {
             return;
