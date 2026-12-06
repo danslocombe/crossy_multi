@@ -48,6 +48,16 @@ pub fn reflection_margin_px(cfg: &ReflectionConfig) -> i32 {
     (cfg.margin.max(0) + 15) / 16 * 16
 }
 
+// The river's ripples (water.rs), to bend the band with: the height grid, its top left in screen pixels, its
+// size, and pixels of shift per unit of slope.
+#[derive(Debug, Clone, Copy)]
+pub struct WaterRipples {
+    pub texture: raylib_sys::Texture2D,
+    pub origin: crossy_multi_core::math::V2,
+    pub size: crossy_multi_core::math::V2,
+    pub refraction: f32,
+}
+
 // This frame's prepass.
 #[derive(Debug, Clone, Copy)]
 pub struct ReflectionScene {
@@ -147,7 +157,7 @@ impl Reflection {
 
     // Draws the mirror band under the top of each river. Inside the main pass's BeginMode2D, after the
     // background and before the entities.
-    pub fn draw_water(&self, blocks: &[WaterBlock], scene: ReflectionScene, time: f32) {
+    pub fn draw_water(&self, blocks: &[WaterBlock], scene: ReflectionScene, ripples: Option<WaterRipples>, time: f32) {
         let cfg = reflection_config();
         if blocks.is_empty() || cfg.mirror_depth_px <= 0.0 {
             return;
@@ -157,7 +167,7 @@ impl Reflection {
             unsafe { raylib_sys::BeginBlendMode(raylib_sys::BlendMode::BLEND_ADDITIVE as i32); }
         }
 
-        self.shader.begin(cfg, time, scene);
+        self.shader.begin(cfg, time, scene, ripples);
         unsafe {
             raylib_sys::rlDisableBackfaceCulling();
             raylib_sys::rlSetTexture(0);
@@ -224,6 +234,11 @@ pub struct MirrorShader {
     ripple_speed_loc: i32,
     time_loc: i32,
     dither_loc: i32,
+    water_height_loc: i32,
+    water_valid_loc: i32,
+    water_origin_loc: i32,
+    water_size_loc: i32,
+    water_refraction_loc: i32,
 }
 
 impl MirrorShader {
@@ -250,15 +265,37 @@ impl MirrorShader {
             ripple_speed_loc: location(shader, "ripple_speed"),
             time_loc: location(shader, "time"),
             dither_loc: location(shader, "dither"),
+            water_height_loc: location(shader, "water_height"),
+            water_valid_loc: location(shader, "water_valid"),
+            water_origin_loc: location(shader, "water_origin"),
+            water_size_loc: location(shader, "water_size"),
+            water_refraction_loc: location(shader, "water_refraction"),
         }
     }
 
     // Begins the shader; draw the band, then EndShaderMode.
-    pub fn begin(&self, cfg: &ReflectionConfig, time: f32, scene: ReflectionScene) {
+    pub fn begin(&self, cfg: &ReflectionConfig, time: f32, scene: ReflectionScene, ripples: Option<WaterRipples>) {
         unsafe {
             raylib_sys::BeginShaderMode(self.shader);
             // After BeginShaderMode: raylib forgets bound samplers whenever it flushes a batch.
             raylib_sys::SetShaderValueTexture(self.shader, self.scene_loc, scene.texture);
+            // Road Toads: the ripples. Something must be bound to the sampler either way.
+            let water_texture = match ripples {
+                Some(r) => r.texture,
+                None => scene.texture,
+            };
+            raylib_sys::SetShaderValueTexture(self.shader, self.water_height_loc, water_texture);
+        }
+        match ripples {
+            Some(r) => {
+                set_int(self.shader, self.water_valid_loc, 1);
+                set_vec2(self.shader, self.water_origin_loc, r.origin.x, r.origin.y);
+                set_vec2(self.shader, self.water_size_loc, r.size.x, r.size.y);
+                set_float(self.shader, self.water_refraction_loc, r.refraction);
+            }
+            None => {
+                set_int(self.shader, self.water_valid_loc, 0);
+            }
         }
         set_int(self.shader, self.valid_loc, 1);
         set_float(self.shader, self.margin_loc, scene.margin);

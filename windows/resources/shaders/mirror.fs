@@ -26,6 +26,15 @@ uniform float ripple_speed;
 uniform float time;
 uniform int dither;
 
+// Road Toads: the river's ripples (src/water.rs) bend the reflection. water_height is the height grid (one texel
+// per game pixel), its top left at water_origin in screen pixels; the sample moves by its slope times
+// water_refraction.
+uniform sampler2D water_height;
+uniform int water_valid;
+uniform vec2 water_origin;
+uniform vec2 water_size;
+uniform float water_refraction;
+
 out vec4 finalColor;
 
 const float bayer[16] = float[16](
@@ -58,6 +67,20 @@ vec4 sample_reflection(vec2 s)
     return vec4(scene.rgb, scene.a * fade);
 }
 
+// Road Toads: the water's slope (towards +x, +y) at screen position s, or zero off the grid.
+vec2 water_slope(vec2 s)
+{
+    if (water_valid == 0) return vec2(0.0);
+    ivec2 g = ivec2(floor(s - water_origin));
+    ivec2 size = ivec2(water_size);
+    if (g.x < 1 || g.y < 1 || g.x >= size.x - 1 || g.y >= size.y - 1) return vec2(0.0);
+    float l = texelFetch(water_height, g + ivec2(-1, 0), 0).r;
+    float r = texelFetch(water_height, g + ivec2(1, 0), 0).r;
+    float u = texelFetch(water_height, g + ivec2(0, -1), 0).r;
+    float d = texelFetch(water_height, g + ivec2(0, 1), 0).r;
+    return 0.5 * vec2(r - l, d - u);
+}
+
 void main()
 {
     vec2 s = vec2(gl_FragCoord.x, screen_size.y - gl_FragCoord.y);
@@ -68,6 +91,8 @@ void main()
 
     vec2 source = s + n * (2.0 * d);
     source += tangent * ripple_px * sin(d * ripple_freq - time * ripple_speed);
+    // Road Toads: bent by the river's ripples.
+    source += water_slope(s) * water_refraction;
     vec4 reflected = sample_reflection(source);
 
     float amount = strength * pow(1.0 - t, max(fade_power, 0.01)) * reflected.a;

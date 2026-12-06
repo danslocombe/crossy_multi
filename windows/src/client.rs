@@ -730,8 +730,14 @@ impl Client {
         self.draw_background(screen_y, ground, edge_cols);
 
         let blocks = crate::reflection::water_blocks(&self.timeline.map, top.get_round_id(), screen_y);
+        if !blocks.is_empty() {
+            self.water.upload();
+        }
+        self.water.draw_bed(&blocks);
         if let Some(scene) = reflection {
-            self.reflection.draw_water(&blocks, scene, self.visual_effects.t as f32);
+            let camera = self.camera.to_raylib();
+            let ripples = self.water.ripples(V2::new(camera.target.x, camera.target.y));
+            self.reflection.draw_water(&blocks, scene, ripples, self.visual_effects.t as f32);
         }
         self.water.draw_surface(&blocks);
         self.draw_on_water(screen_y);

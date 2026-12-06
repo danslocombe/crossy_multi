@@ -1,5 +1,6 @@
 // River water: a height grid over the river rows on screen, stepped as a damped wave each tick and drawn by
-// resources/shaders/water.fs as crests, troughs and foam over the river (flat water draws nothing). Getting on
+// resources/shaders/water.fs: the checker underneath shifted by the slope (the bed pass) and crests, troughs and
+// foam over it (the surface pass); flat water draws nothing. The reflection band bends with it too (mirror.fs). Getting on
 // or off a log or the raft and drowning push it, and the leading and trailing edges of moving logs make wakes. Droplets thrown up
 // by splashes arc through the air and ripple the water where they come down.
 //
@@ -16,7 +17,7 @@ use crossy_multi_core::{crossy_ruleset::CrossyRulesetFST, map::{obstacle_row::Ob
 use fields_iter::FieldsInspect;
 use froggy_rand::{FroggyGenArgs, FroggyRand};
 
-use crate::{c_str_leaky, config_types::ConfigColor, player_local::PlayerLocal, reflection::WaterBlock};
+use crate::{c_str_leaky, config_types::ConfigColor, player_local::PlayerLocal, reflection::{WaterBlock, WaterRipples}};
 
 #[derive(Debug, Default, FieldsInspect)]
 pub struct WaterConfig {
@@ -61,6 +62,9 @@ pub struct WaterConfig {
     pub foam_opacity: f32,
     // Shows the raw heights instead (red up, blue down).
     pub debug_view: bool,
+    // Pixels the riverbed's checker and the reflection band shift per unit of slope.
+    pub bed_refraction: f32,
+    pub reflection_refraction: f32,
 
     // Droplets thrown up by splashes: how many, sideways speed (pixels per tick), upward speed, gravity, and the
     // impulse each makes where it lands.
@@ -552,16 +556,28 @@ impl Water {
         }
     }
 
-    // The surface over each river block, after the water's reflection band and before the logs and players.
-    // Inside the main pass's BeginMode2D.
+    // Copies the heights to the texture the passes read. Once per drawn frame, before draw_bed.
+    pub fn upload(&self) {
+        unsafe {
+            raylib_sys::UpdateTexture(self.texture, self.height.as_ptr().cast());
+        }
+    }
+
+    // The riverbed seen through the ripples, over the ground and before the reflection band. Inside the main
+    // pass's BeginMode2D.
+    pub fn draw_bed(&self, blocks: &[WaterBlock]) {
+        self.draw_pass(blocks, WaterPass::Bed);
+    }
+
+    // Crests, troughs and foam, after the reflection band and before the logs and players. Inside BeginMode2D.
     pub fn draw_surface(&self, blocks: &[WaterBlock]) {
+        self.draw_pass(blocks, WaterPass::Surface);
+    }
+
+    fn draw_pass(&self, blocks: &[WaterBlock], pass: WaterPass) {
         let cfg = water_config();
         if !cfg.enabled || blocks.is_empty() {
             return;
-        }
-
-        unsafe {
-            raylib_sys::UpdateTexture(self.texture, self.height.as_ptr().cast());
         }
 
         let grid_top_px = (self.top_row * 8) as f32;
@@ -571,8 +587,23 @@ impl Water {
             if src_h <= 0.0 {
                 continue;
             }
-            self.shader.draw_block(self.texture, src_y, src_h, block.top);
+            self.shader.draw_block(self.texture, src_y, src_h, block.top, grid_top_px, pass);
         }
+    }
+
+    // What the reflection band needs to bend with the ripples. camera_target is the main pass camera's target
+    // (screen pixel (0, 0) in the world).
+    pub fn ripples(&self, camera_target: V2) -> Option<WaterRipples> {
+        let cfg = water_config();
+        if !cfg.enabled {
+            return None;
+        }
+        Some(WaterRipples {
+            texture: self.texture,
+            origin: V2::new(0.0, (self.top_row * 8) as f32) - camera_target,
+            size: V2::new(GRID_W as f32, GRID_H as f32),
+            refraction: cfg.reflection_refraction,
+        })
     }
 
     // Droplets in the air, after the entities.
@@ -589,8 +620,19 @@ impl Water {
     }
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum WaterPass {
+    Bed,
+    Surface,
+}
+
 struct WaterShader {
     shader: raylib_sys::Shader,
+    loc_mode: i32,
+    loc_refraction: i32,
+    loc_river_color_0: i32,
+    loc_river_color_1: i32,
+    loc_grid_top_y: i32,
     loc_texel: i32,
     loc_uv_min_y: i32,
     loc_uv_max_y: i32,
@@ -613,6 +655,11 @@ impl WaterShader {
 
         Self {
             shader,
+            loc_mode: location(shader, "mode"),
+            loc_refraction: location(shader, "refraction"),
+            loc_river_color_0: location(shader, "riverColor0"),
+            loc_river_color_1: location(shader, "riverColor1"),
+            loc_grid_top_y: location(shader, "gridTopY"),
             loc_texel: location(shader, "texel"),
             loc_uv_min_y: location(shader, "uvMinY"),
             loc_uv_max_y: location(shader, "uvMaxY"),
@@ -626,9 +673,16 @@ impl WaterShader {
         }
     }
 
-    // Draws grid rows src_y .. src_y + src_h (pixels) at world y dest_y, full width.
-    fn draw_block(&self, texture: raylib_sys::Texture2D, src_y: f32, src_h: f32, dest_y: f32) {
+    // Draws grid rows src_y .. src_y + src_h (pixels) at world y dest_y, full width. grid_top_y is the world y of
+    // the grid's first row.
+    fn draw_block(&self, texture: raylib_sys::Texture2D, src_y: f32, src_h: f32, dest_y: f32, grid_top_y: f32, pass: WaterPass) {
         let cfg = water_config();
+        let colors = crate::client::row_colors_config();
+        set_int(self.shader, self.loc_mode, if pass == WaterPass::Bed { 0 } else { 1 });
+        set_float(self.shader, self.loc_refraction, cfg.bed_refraction);
+        set_color(self.shader, self.loc_river_color_0, *colors.river_0);
+        set_color(self.shader, self.loc_river_color_1, *colors.river_1);
+        set_float(self.shader, self.loc_grid_top_y, grid_top_y);
         let tex_h = texture.height as f32;
         // Neighbour samples clamp to the block, so its edges (banks) have no slope.
         let uv_min_y = (src_y + 0.5) / tex_h;
