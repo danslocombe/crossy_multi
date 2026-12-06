@@ -1,11 +1,13 @@
-# Round warmup: p1 hops back and forth over the same few tiles in the start area, wearing the ground: one landing
-# (one), a few on the same tiles (few), a worn route (many), then hops away so it shows (away).
+# Round warmup: p1 loops round a 2x2 block of tiles in the start area (loop1, loop3, loop6), then hops left and back
+# along a row a few times (route), then away so it all shows (away). The 2x2 should wear into one patch, not four
+# blobs with an island.
 seed r8
-ticks 320
+ticks 480
 controllers 2
 start round
-mark one on hop p1 1
-mark few on hop p1 6
-mark many on hop p1 20
-mark away on hop p1 22
-p1 9w9s9w9s9w9s9w9s9a9a9d9d9a9a9d9d9w9s9w9s9a9a9a9a
+mark loop1 on hop p1 4
+mark loop3 on hop p1 12
+mark loop6 on hop p1 24
+mark route on hop p1 36
+mark away on hop p1 37
+p1 9w9a9s9d9w9a9s9d9w9a9s9d9w9a9s9d9w9a9s9d9w9a9s9d9a9a9a9d9d9d9a9a9a9d9d9d9s9s

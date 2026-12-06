@@ -1,17 +1,18 @@
-// Wear: where players go leaves marks on the ground. A grid of how worn each game pixel is, over the rows on screen
-// (anchored to world rows, shifted as the camera scrolls, cleared each round). Each landing adds two foot dabs across
-// the hop, jittered a pixel so repeat landings spread; each push-off adds a short scuff behind. Wear only adds up
-// (capped at 1), and drawing maps the total to a few crisp levels: a faint print, bare earth, and a darker rim round
-// the bare ground. One landing leaves two small prints; a few on the same spot wear a bare patch; a route everyone
-// takes becomes a path.
+// Wear: where players go wears paths into the ground. Each move between neighbouring tiles (a hop, or being pushed,
+// which wears more) adds to that edge's count; each used edge draws as a capsule between the two tiles' foot points,
+// wider the more it's used, and the worn ground is the union of them: bare earth, a darker rim, and a dithered fringe
+// of darker specks fading out into the clean ground, with fixed per-pixel noise so the edges are ragged. So a route
+// wears a path, and a busy 2x2 of tiles wears a whole patch (the capsules round it close over the middle once they're
+// half a tile wide) instead of separate blobs.
 //
-// Grass-coloured ground only for now. Stepped in Client::tick; drawn after the background, under the grass.
+// Edge counts are kept over the rows on screen (anchored to world rows, shifted as the camera scrolls, cleared each
+// round). Grass-coloured ground only. Stepped in Client::tick, which works out each pixel's level when the edges
+// change; drawn after the background, under the grass.
 
 use std::mem::MaybeUninit;
 
-use crossy_multi_core::{map::{Map, RowType}, math::V2};
+use crossy_multi_core::{game::GameState, map::{Map, RowType}, math::V2, player::MoveState};
 use fields_iter::FieldsInspect;
-use froggy_rand::FroggyRand;
 
 use crate::{config_types::ConfigColor, player_local::PlayerLocal};
 
@@ -19,28 +20,24 @@ use crate::{config_types::ConfigColor, player_local::PlayerLocal};
 pub struct WearConfig {
     pub enabled: bool,
 
-    // Feet: foot_y pixels below the top of the player's tile, foot_spacing pixels apart across the hop. Each foot
-    // adds dab at its pixel and the one behind it (along the hop) and dab * dab_edge at the pixels round those, moved
-    // up to jitter_px pixels either way.
+    // Where in a tile its edges meet: foot_y pixels below its top, in the middle across.
     pub foot_y: f32,
-    pub foot_spacing: f32,
-    pub dab: f32,
-    pub dab_edge: f32,
-    pub jitter_px: i32,
-    // Pushing off: scuff_len pixels behind where the hop started, scuff at the start fading along it.
-    pub scuff: f32,
-    pub scuff_len: i32,
-
-    // Drawing: wear from print_threshold draws print_color, from bare_threshold bare_color; ground next to bare
-    // ground that isn't itself bare draws rim_color. Each blended over the ground at its opacity.
-    pub print_threshold: f32,
-    pub bare_threshold: f32,
-    pub print_color: ConfigColor,
-    pub print_opacity: f32,
+    // Added to an edge per move along it: a hop, and a move where the player was pushed.
+    pub hop_wear: f32,
+    pub push_wear: f32,
+    // An edge's capsule radius: radius_per_use per unit of wear, less radius_start, up to radius_max (at most a tile).
+    pub radius_per_use: f32,
+    pub radius_start: f32,
+    pub radius_max: f32,
+    // The capsule's outer rim_px pixels draw edge_color; then a fringe_px band of edge_color specks thinning out
+    // (ordered dither). Inside the rim draws bare_color. Edges are moved in or out by up to edge_noise_px per pixel.
+    pub rim_px: f32,
+    pub fringe_px: f32,
+    pub edge_noise_px: f32,
     pub bare_color: ConfigColor,
     pub bare_opacity: f32,
-    pub rim_color: ConfigColor,
-    pub rim_opacity: f32,
+    pub edge_color: ConfigColor,
+    pub edge_opacity: f32,
 }
 
 pub static mut g_wear_config: MaybeUninit<WearConfig> = MaybeUninit::uninit();
@@ -49,6 +46,7 @@ pub fn wear_config() -> &'static WearConfig {
     unsafe { g_wear_config.assume_init_ref() }
 }
 
+const COLS: i32 = 20;
 const GRID_W: usize = 160;
 // Rows of 8 pixels, from the row above the screen to past its bottom.
 const GRID_ROWS: i32 = 24;
@@ -57,13 +55,24 @@ const GRID_H: usize = GRID_ROWS as usize * 8;
 // The bottom of the level: rows from here down are never ground (and the map must not be asked for them).
 const LEVEL_BOTTOM_ROW: i32 = 20;
 
+const LEVEL_NONE: u8 = 0;
+const LEVEL_EDGE: u8 = 1;
+const LEVEL_BARE: u8 = 2;
+
+const BAYER_4X4: [f32; 16] = [
+    0.0, 8.0, 2.0, 10.0,
+    12.0, 4.0, 14.0, 6.0,
+    3.0, 11.0, 1.0, 9.0,
+    15.0, 7.0, 13.0, 5.0,
+];
+
 // A player as the wear saw them last tick.
 struct SeenPlayer {
     entity_id: i32,
     moving: bool,
-    // Where the current (or last) hop started, in tiles, and whether its push-off has been stamped.
-    hop_from: V2,
-    departure_done: bool,
+    // Where the current (or last) move started, in tiles, and whether they've been pushed during it.
+    move_from: V2,
+    pushed: bool,
 }
 
 pub struct Wear {
@@ -73,21 +82,18 @@ pub struct Wear {
     // Per grid row of 8 pixels: is it ground that wears.
     worn_rows: [bool; GRID_ROWS as usize],
     rows_valid: bool,
-    wear: Vec<f32>,
-    // What each pixel draws as, from wear: LEVEL_NONE, LEVEL_PRINT, LEVEL_RIM or LEVEL_BARE. Worked out in tick when
-    // wear changed (levels_valid false), so drawing only reads it.
+    // Per grid row and column: how worn the edge from tile (x, row) to (x + 1, row) is (right), and to (x, row + 1)
+    // (down).
+    right_edges: Vec<f32>,
+    down_edges: Vec<f32>,
+    // What each pixel draws as (LEVEL_*), worked out in tick when the edges or the settings change, so drawing only
+    // reads it.
     levels: Vec<u8>,
     levels_valid: bool,
-    // The thresholds levels were worked out with.
-    levels_valid_for: (f32, f32),
+    // The settings levels were worked out with.
+    levels_settings: [f32; 8],
     seen_players: Vec<SeenPlayer>,
-    t: i32,
 }
-
-const LEVEL_NONE: u8 = 0;
-const LEVEL_PRINT: u8 = 1;
-const LEVEL_RIM: u8 = 2;
-const LEVEL_BARE: u8 = 3;
 
 // Ground that wears: rows drawn with the grass checker.
 fn is_worn_ground(row_type: &RowType) -> bool {
@@ -104,23 +110,25 @@ impl Wear {
             top_row: 0,
             worn_rows: [false; GRID_ROWS as usize],
             rows_valid: false,
-            wear: vec![0.0; GRID_W * GRID_H],
+            right_edges: vec![0.0; (GRID_ROWS * COLS) as usize],
+            down_edges: vec![0.0; (GRID_ROWS * COLS) as usize],
             levels: vec![LEVEL_NONE; GRID_W * GRID_H],
             levels_valid: false,
-            levels_valid_for: (0.0, 0.0),
+            levels_settings: [0.0; 8],
             seen_players: Vec::new(),
-            t: 0,
         }
     }
 
-    // Once per tick after the players and camera. screen_y is the top row on screen.
-    pub fn tick(&mut self, map: &Map, round_id: u8, screen_y: i32, players: &[PlayerLocal]) {
+    // Once per tick after the players and camera. screen_y is the top row on screen; state is the simulation's top
+    // state, for who's being pushed.
+    pub fn tick(&mut self, map: &Map, state: &GameState, screen_y: i32, players: &[PlayerLocal]) {
         let cfg = wear_config();
-        self.t += 1;
+        let round_id = state.get_round_id();
 
         if round_id != self.round_id {
             self.round_id = round_id;
-            self.wear.fill(0.0);
+            self.right_edges.fill(0.0);
+            self.down_edges.fill(0.0);
             self.rows_valid = false;
             self.levels_valid = false;
         }
@@ -139,90 +147,58 @@ impl Wear {
             self.rows_valid = true;
         }
 
-        if !cfg.enabled {
-            self.seen_players.clear();
-            return;
-        }
-
-        // Thresholds are config, so a live edit redraws too.
-        if self.levels_valid_for != (cfg.print_threshold, cfg.bare_threshold) {
-            self.levels_valid = false;
-        }
-
+        // Moves are counted even while it's off (it's cheap), so turning it on shows the paths so far.
         let mut seen = Vec::with_capacity(players.len());
         for player in players.iter() {
             let mut was_moving = player.moving;
-            let mut hop_from = player.pos;
-            let mut departure_done = true;
+            let mut move_from = player.pos;
+            let mut pushed = false;
             for prev in self.seen_players.iter() {
                 if prev.entity_id == player.entity_id {
                     was_moving = prev.moving;
-                    hop_from = prev.hop_from;
-                    departure_done = prev.departure_done;
+                    move_from = prev.move_from;
+                    pushed = prev.pushed;
                 }
             }
 
-            // A hop starts from where the player stood.
+            // A move starts from where the player stood.
             if player.moving && !was_moving {
-                hop_from = player.pos;
-                departure_done = false;
+                move_from = player.pos;
+                pushed = false;
             }
 
-            let on_ground = player.is_drawn() && player.water_drop <= 0.0;
-
-            // Pushing off: once the hop has visibly left its tile, its direction is known.
-            if player.moving && !departure_done {
-                let delta = player.pos - hop_from;
-                if delta.x.abs() > 0.05 || delta.y.abs() > 0.05 {
-                    departure_done = true;
-                    if on_ground {
-                        self.stamp_scuff(hop_from, axis_dir(delta));
+            if player.moving {
+                if let Some(player_state) = state.player_states.get(player.player_id) {
+                    if let MoveState::Moving(moving) = &player_state.move_state {
+                        if moving.push_info.pushed_by.is_some() {
+                            pushed = true;
+                        }
                     }
                 }
             }
 
-            // Landing.
-            if was_moving && !player.moving && on_ground {
-                let dir = axis_dir(player.pos - hop_from);
-                self.stamp_feet(player.entity_id, player.pos, dir);
+            // Arriving: wear the edge between the tiles.
+            if was_moving && !player.moving && player.is_drawn() {
+                let amount = if pushed { cfg.push_wear } else { cfg.hop_wear };
+                self.wear_edge(move_from, player.pos, amount);
             }
 
-            seen.push(SeenPlayer { entity_id: player.entity_id, moving: player.moving, hop_from, departure_done });
+            seen.push(SeenPlayer { entity_id: player.entity_id, moving: player.moving, move_from, pushed });
         }
         self.seen_players = seen;
 
+        if !cfg.enabled {
+            return;
+        }
+
+        let settings = [cfg.foot_y, cfg.radius_per_use, cfg.radius_start, cfg.radius_max, cfg.rim_px, cfg.fringe_px, cfg.edge_noise_px, 0.0];
+        if settings != self.levels_settings {
+            self.levels_valid = false;
+        }
         if !self.levels_valid {
             self.update_levels();
+            self.levels_settings = settings;
         }
-    }
-
-    fn update_levels(&mut self) {
-        let cfg = wear_config();
-        for gy in 0..GRID_H {
-            for gx in 0..GRID_W {
-                let i = gy * GRID_W + gx;
-                let w = self.wear[i];
-                let x = gx as i32;
-                let y = self.top_row * 8 + gy as i32;
-                self.levels[i] = if !self.worn_rows[gy / 8] {
-                    LEVEL_NONE
-                }
-                else if w >= cfg.bare_threshold {
-                    LEVEL_BARE
-                }
-                else if self.next_to_bare(x, y) {
-                    LEVEL_RIM
-                }
-                else if w >= cfg.print_threshold {
-                    LEVEL_PRINT
-                }
-                else {
-                    LEVEL_NONE
-                };
-            }
-        }
-        self.levels_valid = true;
-        self.levels_valid_for = (cfg.print_threshold, cfg.bare_threshold);
     }
 
     // Moves the grid so row 0 is world row top_row, keeping what's still on it; new rows start unworn. Whether it
@@ -233,135 +209,160 @@ impl Wear {
         if shift == 0 {
             return false;
         }
-        if shift.abs() >= GRID_ROWS {
-            self.wear.fill(0.0);
-            return true;
-        }
 
-        // New grid pixel row y was old pixel row y + shift * 8.
-        let shift_px = shift as isize * 8;
-        let mut new_wear = vec![0.0; GRID_W * GRID_H];
-        for y in 0..GRID_H as isize {
-            let old_y = y + shift_px;
-            if old_y < 0 || old_y >= GRID_H as isize {
+        let mut new_right = vec![0.0; (GRID_ROWS * COLS) as usize];
+        let mut new_down = vec![0.0; (GRID_ROWS * COLS) as usize];
+        for r in 0..GRID_ROWS {
+            let old = r + shift;
+            if old < 0 || old >= GRID_ROWS {
                 continue;
             }
-            let dst = y as usize * GRID_W;
-            let src = old_y as usize * GRID_W;
-            new_wear[dst..dst + GRID_W].copy_from_slice(&self.wear[src..src + GRID_W]);
+            let dst = (r * COLS) as usize;
+            let src = (old * COLS) as usize;
+            new_right[dst..dst + COLS as usize].copy_from_slice(&self.right_edges[src..src + COLS as usize]);
+            new_down[dst..dst + COLS as usize].copy_from_slice(&self.down_edges[src..src + COLS as usize]);
         }
-        self.wear = new_wear;
+        self.right_edges = new_right;
+        self.down_edges = new_down;
         true
     }
 
-    // The grid cell of world pixel (x, y), if it's on wearing ground in the grid.
-    fn cell(&self, x: i32, y: i32) -> Option<usize> {
-        let gy = y - self.top_row * 8;
-        if x < 0 || x >= GRID_W as i32 || gy < 0 || gy >= GRID_H as i32 {
-            return None;
+    // Adds wear to the edge between the tiles at from and to (tiles), if they're neighbours on the grid and either is
+    // ground that wears.
+    fn wear_edge(&mut self, from: V2, to: V2, amount: f32) {
+        let fx = from.x.round() as i32;
+        let fy = from.y.round() as i32;
+        let tx = to.x.round() as i32;
+        let ty = to.y.round() as i32;
+        if (fx - tx).abs() + (fy - ty).abs() != 1 {
+            return;
         }
-        if !self.worn_rows[(gy / 8) as usize] {
-            return None;
+        let (x, row, right) = if fy == ty { (fx.min(tx), fy, true) } else { (fx, fy.min(ty), false) };
+        let r = row - self.top_row;
+        if x < 0 || x >= COLS || r < 0 || r >= GRID_ROWS {
+            return;
         }
-        Some(gy as usize * GRID_W + x as usize)
+        let other_r = if right { r } else { r + 1 };
+        let other_worn = other_r < GRID_ROWS && self.worn_rows[other_r as usize];
+        if !self.worn_rows[r as usize] && !other_worn {
+            return;
+        }
+        let i = (r * COLS + x) as usize;
+        if right {
+            self.right_edges[i] += amount;
+        }
+        else {
+            self.down_edges[i] += amount;
+        }
+        self.levels_valid = false;
     }
 
-    fn add(&mut self, x: i32, y: i32, amount: f32) {
-        if let Some(i) = self.cell(x, y) {
-            self.wear[i] = (self.wear[i] + amount).min(1.0);
-            self.levels_valid = false;
-        }
-    }
-
-    // Two feet side by side across the hop, at a player standing at pos (tiles).
-    fn stamp_feet(&mut self, entity_id: i32, pos: V2, dir: V2) {
+    // Works out every pixel's level: how far inside the nearest edge's capsule it is (plus its noise) against the
+    // rim and fringe.
+    // @Perf the whole grid on any change (every move); only the tiles round the changed edge need it.
+    fn update_levels(&mut self) {
         let cfg = wear_config();
-        let center = pos * 8.0 + V2::new(4.0, cfg.foot_y);
-        let across = V2::new(-dir.y, dir.x);
-        let jitter = cfg.jitter_px.max(0);
-        let rand = FroggyRand::from_hash((self.t, entity_id, (center.x * 4.0) as i32, (center.y * 4.0) as i32));
-        for foot in 0..2 {
-            let side = if foot == 0 { -0.5 } else { 0.5 };
-            let p = center + across * (side * cfg.foot_spacing);
-            let x = p.x.floor() as i32 + rand.gen_usize_range(("jx", foot), 0, (jitter * 2) as usize) as i32 - jitter;
-            let y = p.y.floor() as i32 + rand.gen_usize_range(("jy", foot), 0, (jitter * 2) as usize) as i32 - jitter;
-            // The print: this pixel and the one behind it, the heel.
-            let bx = x - dir.x as i32;
-            let by = y - dir.y as i32;
-            self.add(x, y, cfg.dab);
-            self.add(bx, by, cfg.dab);
-            // Spill round it, so prints that land close together join up.
-            let edge = cfg.dab * cfg.dab_edge;
-            let ax = across.x.round() as i32;
-            let ay = across.y.round() as i32;
-            self.add(x + ax, y + ay, edge);
-            self.add(x - ax, y - ay, edge);
-            self.add(bx + ax, by + ay, edge);
-            self.add(bx - ax, by - ay, edge);
-            self.add(x + dir.x as i32, y + dir.y as i32, edge);
+        let radius_max = cfg.radius_max.clamp(0.0, 8.0);
+        let margin = (radius_max + cfg.edge_noise_px.max(0.0) + cfg.fringe_px.max(0.0)).ceil() as i32 + 1;
+
+        // How far inside the nearest capsule each pixel is (negative outside).
+        let mut field = vec![f32::MIN; GRID_W * GRID_H];
+        for r in 0..GRID_ROWS {
+            for x in 0..COLS {
+                let i = (r * COLS + x) as usize;
+                for right in [true, false] {
+                    let wear = if right { self.right_edges[i] } else { self.down_edges[i] };
+                    if wear <= 0.0 {
+                        continue;
+                    }
+                    let radius = (cfg.radius_per_use * wear).min(radius_max) - cfg.radius_start;
+                    // Grid pixel positions of the two tiles' foot points.
+                    let a = V2::new((x * 8) as f32 + 4.0, (r * 8) as f32 + cfg.foot_y);
+                    let b = if right { a + V2::new(8.0, 0.0) } else { a + V2::new(0.0, 8.0) };
+                    let x0 = (a.x as i32 - margin).max(0);
+                    let x1 = (b.x as i32 + margin).min(GRID_W as i32 - 1);
+                    let y0 = (a.y as i32 - margin).max(0);
+                    let y1 = (b.y as i32 + margin).min(GRID_H as i32 - 1);
+                    for py in y0..=y1 {
+                        for px in x0..=x1 {
+                            let p = V2::new(px as f32 + 0.5, py as f32 + 0.5);
+                            let inside = radius - dist_to_segment(p, a, b);
+                            let j = py as usize * GRID_W + px as usize;
+                            if inside > field[j] {
+                                field[j] = inside;
+                            }
+                        }
+                    }
+                }
+            }
         }
+
+        for gy in 0..GRID_H {
+            for gx in 0..GRID_W {
+                let j = gy * GRID_W + gx;
+                if !self.worn_rows[gy / 8] || field[j] == f32::MIN {
+                    self.levels[j] = LEVEL_NONE;
+                    continue;
+                }
+                let x = gx as i32;
+                let y = self.top_row * 8 + gy as i32;
+                let f = field[j] + (pixel_noise(x, y) * 2.0 - 1.0) * cfg.edge_noise_px;
+                self.levels[j] = if f >= cfg.rim_px {
+                    LEVEL_BARE
+                }
+                else if f >= 0.0 {
+                    LEVEL_EDGE
+                }
+                else if cfg.fringe_px > 0.0 && f > -cfg.fringe_px {
+                    // Thinning out across the fringe: every pixel at its inner edge, none at its outer.
+                    let t = 1.0 + f / cfg.fringe_px;
+                    let threshold = (BAYER_4X4[((y.rem_euclid(4)) * 4 + x.rem_euclid(4)) as usize] + 0.5) / 16.0;
+                    if t > threshold { LEVEL_EDGE } else { LEVEL_NONE }
+                }
+                else {
+                    LEVEL_NONE
+                };
+            }
+        }
+        self.levels_valid = true;
     }
 
-    // A short streak behind where a hop started (pos in tiles), pointing back against the hop.
-    fn stamp_scuff(&mut self, pos: V2, dir: V2) {
-        let cfg = wear_config();
-        let len = cfg.scuff_len.max(0);
-        let start = pos * 8.0 + V2::new(4.0, cfg.foot_y);
-        for i in 0..len {
-            let p = start - dir * i as f32;
-            let fade = 1.0 - i as f32 / len as f32;
-            self.add(p.x.floor() as i32, p.y.floor() as i32, cfg.scuff * fade);
-        }
-    }
-
-    // Prints, bare ground and its rim, after the background and under the grass. Inside BeginMode2D.
+    // Bare ground, its rim and fringe, after the background and under the grass. Inside BeginMode2D.
     pub fn draw(&self) {
         let cfg = wear_config();
         if !cfg.enabled {
             return;
         }
-        let print = crate::sprites::with_opacity(*cfg.print_color, cfg.print_opacity);
         let bare = crate::sprites::with_opacity(*cfg.bare_color, cfg.bare_opacity);
-        let rim = crate::sprites::with_opacity(*cfg.rim_color, cfg.rim_opacity);
+        let edge = crate::sprites::with_opacity(*cfg.edge_color, cfg.edge_opacity);
         let top_px = self.top_row * 8;
 
         for gy in 0..GRID_H {
             let row_start = gy * GRID_W;
             for gx in 0..GRID_W {
                 let col = match self.levels[row_start + gx] {
-                    LEVEL_PRINT => print,
-                    LEVEL_RIM => rim,
                     LEVEL_BARE => bare,
+                    LEVEL_EDGE => edge,
                     _ => continue,
                 };
                 unsafe { raylib_sys::DrawPixel(gx as i32, top_px + gy as i32, col) };
             }
         }
     }
-
-    fn next_to_bare(&self, x: i32, y: i32) -> bool {
-        let threshold = wear_config().bare_threshold;
-        let neighbours = [(x - 1, y), (x + 1, y), (x, y - 1), (x, y + 1)];
-        for (nx, ny) in neighbours {
-            if let Some(i) = self.cell(nx, ny) {
-                if self.wear[i] >= threshold {
-                    return true;
-                }
-            }
-        }
-        false
-    }
 }
 
-// The main axis of a hop's movement, as a unit vector; straight up if it didn't move.
-fn axis_dir(delta: V2) -> V2 {
-    if delta.x.abs() > delta.y.abs() {
-        V2::new(delta.x.signum(), 0.0)
-    }
-    else if delta.y != 0.0 {
-        V2::new(0.0, delta.y.signum())
-    }
-    else {
-        V2::new(0.0, -1.0)
-    }
+fn dist_to_segment(p: V2, a: V2, b: V2) -> f32 {
+    let ab = b - a;
+    let len2 = ab.mag2();
+    let t = if len2 > 0.0 { ((p - a).dot(ab) / len2).clamp(0.0, 1.0) } else { 0.0 };
+    p.dist(a + ab * t)
+}
+
+// A fixed value in 0..1 per world pixel, so ragged edges stay put as wear grows.
+fn pixel_noise(x: i32, y: i32) -> f32 {
+    let mut h = (x as u32).wrapping_mul(0x8da6b343) ^ (y as u32).wrapping_mul(0xd8163841);
+    h ^= h >> 13;
+    h = h.wrapping_mul(0x85ebca6b);
+    h ^= h >> 16;
+    (h & 0xffff) as f32 / 65535.0
 }
