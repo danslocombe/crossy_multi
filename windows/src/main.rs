@@ -62,6 +62,7 @@ mod screen_shader;
 mod reflection;
 mod bloom;
 mod water;
+mod river_life;
 
 #[cfg(feature = "steam")]
 mod steam;

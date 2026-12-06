@@ -32,7 +32,7 @@ Several items need the same pieces. Build them with the first item that needs th
 
 ### 1. River ripples and splashes
 
-**Status: prototype on the `river-water` branch** (`water.rs`, `water.fs`): a CPU wave grid over the river rows drawn as crest, trough and foam pixels; landings, hops, drownings, droplets and log wakes push it. Not yet: ripples bending the reflection band, glints.
+**Status: prototype on the `river-water` branch** (`water.rs`, `water.fs`): a CPU wave grid over the river rows drawn as crest, trough and foam pixels; landings, hops, drownings, droplets and log wakes push it. Ripples also bend the riverbed's checker and the reflection band. Splashes only when getting on or off a log or the raft. Not yet: glints.
 
 The river reacts to everything touching it.
 
@@ -44,6 +44,8 @@ The river reacts to everything touching it.
 - **Open**: should ripples bend the reflection band (a distortion term in `mirror.fs`), or stay simple rings? Start with rings.
 
 ### 2. River glints, motes and riverbed life
+
+**Status: riverbed life on the `river-water` branch** (`river_life.rs`): fish shadows that wander, flee splashes and rise; water striders that skate and ripple; leaves drifting with each row's current. Not yet: glints, midges, weeds.
 
 Make the water feel deep and inhabited.
 

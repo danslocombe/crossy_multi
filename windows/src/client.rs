@@ -32,6 +32,7 @@ pub struct Client {
     pub reflection: crate::reflection::Reflection,
     pub bloom: crate::bloom::Bloom,
     pub water: crate::water::Water,
+    pub river_life: crate::river_life::RiverLife,
 
     pub big_text_controller: crate::bigtext::BigTextController,
     pub player_input_controller: PlayerInputController,
@@ -161,6 +162,7 @@ impl Client {
             reflection: crate::reflection::Reflection::load(),
             bloom: crate::bloom::Bloom::load(),
             water: crate::water::Water::load(),
+            river_life: crate::river_life::RiverLife::new(),
             big_text_controller: Default::default(),
             player_input_controller: PlayerInputController::default(),
             prev_rules: Default::default(),
@@ -422,6 +424,7 @@ impl Client {
         }
 
         self.water.tick(&self.timeline.map, top.get_round_id(), &top.rules_state.fst, self.camera.y as i32 / 8, &self.entities.players.inner, &pub_lillies);
+        self.river_life.tick(&mut self.water, self.timeline.map.get_seed());
 
         self.big_text_controller.tick(&self.timeline, &self.entities.players, &transitions, &new_players, self.camera.y);
 
@@ -734,12 +737,14 @@ impl Client {
             self.water.upload();
         }
         self.water.draw_bed(&blocks);
+        self.river_life.draw_under();
         if let Some(scene) = reflection {
             let camera = self.camera.to_raylib();
             let ripples = self.water.ripples(V2::new(camera.target.x, camera.target.y));
             self.reflection.draw_water(&blocks, scene, ripples, self.visual_effects.t as f32);
         }
         self.water.draw_surface(&blocks);
+        self.river_life.draw_on_surface();
         self.draw_on_water(screen_y);
 
         if let CrossyRulesetFST::Lobby { raft_pos, .. } = &top.rules_state.fst {

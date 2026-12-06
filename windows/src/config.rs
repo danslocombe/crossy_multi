@@ -73,6 +73,7 @@ pub fn init_config_watcher() {
         register_config!(registrations, OutlineConfig, crate::sprites::g_outline_config);
         register_config!(registrations, BloomConfig, crate::bloom::g_bloom_config);
         register_config!(registrations, WaterConfig, crate::water::g_water_config);
+        register_config!(registrations, RiverLifeConfig, crate::river_life::g_river_life_config);
 
         let config_directory = config_directory();
         let mut manager = ConfigManager::init(registrations);

@@ -136,6 +136,10 @@ pub struct Water {
     prev_logs: Vec<(f64, i32)>,
     prev_raft_pos: Option<f32>,
     droplets: Vec<Droplet>,
+    // This tick's splashes from players (getting on or off, drowning), for river life to react to.
+    splashes: Vec<V2>,
+    // This tick's current per river row (world row, pixels per tick), from its logs.
+    row_flows: Vec<(i32, f32)>,
     t: i32,
 }
 
@@ -165,6 +169,8 @@ impl Water {
             prev_logs: Vec::new(),
             prev_raft_pos: None,
             droplets: Vec::new(),
+            splashes: Vec::new(),
+            row_flows: Vec::new(),
             t: 0,
         }
     }
@@ -174,6 +180,8 @@ impl Water {
     pub fn tick(&mut self, map: &Map, round_id: u8, fst: &CrossyRulesetFST, screen_y: i32, players: &[PlayerLocal], logs: &[ObstaclePublic]) {
         let cfg = water_config();
         self.t += 1;
+        self.splashes.clear();
+        self.row_flows.clear();
 
         if round_id != self.round_id {
             self.round_id = round_id;
@@ -265,8 +273,40 @@ impl Water {
         Some(gy as usize * GRID_W + gx as usize)
     }
 
+    pub fn round_id(&self) -> u8 {
+        self.round_id
+    }
+
+    // World row of the grid's first row; the grid covers GRID_ROWS rows from it.
+    pub fn top_row(&self) -> i32 {
+        self.top_row
+    }
+
+    pub fn is_water_row(&self, row: i32) -> bool {
+        let r = row - self.top_row;
+        r >= 0 && r < GRID_ROWS && self.water_rows[r as usize]
+    }
+
+    pub fn is_water_px(&self, x: f32, y: f32) -> bool {
+        self.water_cell(x, y).is_some()
+    }
+
+    pub fn splashes(&self) -> &[V2] {
+        &self.splashes
+    }
+
+    // The current along a river row this tick (pixels per tick, + is right), from its logs. 0 if none moved.
+    pub fn row_flow(&self, row: i32) -> f32 {
+        for &(r, flow) in self.row_flows.iter() {
+            if r == row {
+                return flow;
+            }
+        }
+        0.0
+    }
+
     // Adds velocity round a world pixel position, falling off linearly to nothing at radius.
-    fn impulse(&mut self, center: V2, amount: f32, radius: f32) {
+    pub fn impulse(&mut self, center: V2, amount: f32, radius: f32) {
         let r = radius.max(0.5);
         let ri = r.ceil() as i32;
         for dy in -ri..=ri {
@@ -335,6 +375,7 @@ impl Water {
                 let row = player.pos.y.round() as i32;
                 if row < LEVEL_BOTTOM_ROW && crate::reflection::is_water(&map.get_row(round_id, row).row_type) {
                     self.impulse(center, cfg.drown_impulse, cfg.drown_radius);
+                    self.splashes.push(center);
                     self.throw_droplets(rand, center, cfg.drown_droplets);
                 }
                 seen.push(SeenPlayer { entity_id: player.entity_id, moving: player.moving, created_corpse: player.created_corpse, hop_from, departure_done: true });
@@ -361,6 +402,7 @@ impl Water {
                     let from_center = hop_from * 8.0 + V2::new(4.0, 4.0);
                     if self.row_kind(from_row, in_lobby) != RowKind::Land && self.changes_footing(from_row, to_row, in_lobby) {
                         self.impulse(from_center, cfg.hop_impulse, cfg.hop_radius);
+                        self.splashes.push(from_center);
                     }
                 }
             }
@@ -370,6 +412,7 @@ impl Water {
                 let to_row = player.pos.y.round() as i32;
                 if self.water_cell(center.x, center.y).is_some() && self.changes_footing(from_row, to_row, in_lobby) {
                     self.impulse(center, cfg.land_impulse, cfg.land_radius);
+                    self.splashes.push(center);
                     self.throw_droplets(rand, center, cfg.land_droplets);
                 }
             }
@@ -399,6 +442,13 @@ impl Water {
         self.prev_logs.clear();
         for log in logs_now.iter() {
             self.prev_logs.push((log.0, log.1));
+        }
+
+        // Each row's current: how far its logs moved.
+        for &(_, row, dx) in logs.iter() {
+            if dx != 0.0 && self.row_flow(row) == 0.0 {
+                self.row_flows.push((row, dx * 8.0));
+            }
         }
 
         // The lobby raft: four logs in each LobbyRiver row.
