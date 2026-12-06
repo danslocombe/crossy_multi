@@ -1,6 +1,6 @@
 // River water: a height grid over the river rows on screen, stepped as a damped wave each tick and drawn by
-// resources/shaders/water.fs as crests, troughs and foam over the river (flat water draws nothing). Landings,
-// hops and drownings push it, and the leading and trailing edges of moving logs make wakes. Droplets thrown up
+// resources/shaders/water.fs as crests, troughs and foam over the river (flat water draws nothing). Getting on
+// or off a log or the raft and drowning push it, and the leading and trailing edges of moving logs make wakes. Droplets thrown up
 // by splashes arc through the air and ripple the water where they come down.
 //
 // The grid is one cell per game pixel, GRID_W x GRID_ROWS rows of 8 pixels, anchored to world rows: row 0 is
@@ -92,6 +92,17 @@ struct SeenPlayer {
     entity_id: i32,
     moving: bool,
     created_corpse: bool,
+    // Where the current (or last) hop started, in tiles, and whether its push-off has been decided.
+    hop_from: V2,
+    departure_done: bool,
+}
+
+// What a row is to stand on, for telling when a hop gets on or off something.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum RowKind {
+    Land,
+    River,
+    Raft,
 }
 
 struct Droplet {
@@ -185,7 +196,7 @@ impl Water {
             return;
         }
 
-        self.push_players(map, round_id, players);
+        self.push_players(map, round_id, fst, players);
         self.push_logs(fst, logs);
         self.tick_droplets();
 
@@ -267,23 +278,54 @@ impl Water {
         }
     }
 
-    // Landings, hops and drownings, found by comparing with last tick.
-    fn push_players(&mut self, map: &Map, round_id: u8, players: &[PlayerLocal]) {
+    fn row_kind(&self, row: i32, in_lobby: bool) -> RowKind {
+        let r = row - self.top_row;
+        if r < 0 || r >= GRID_ROWS || !self.water_rows[r as usize] {
+            return RowKind::Land;
+        }
+        // Lobby water is all the raft, which is one thing to stand on across its rows.
+        if in_lobby { RowKind::Raft } else { RowKind::River }
+    }
+
+    // Whether a hop from from_row to to_row gets on or off something floating (so splashes): between land and
+    // water, or between river rows (each has its own logs). Sideways along a log, or round the raft, doesn't.
+    fn changes_footing(&self, from_row: i32, to_row: i32, in_lobby: bool) -> bool {
+        let from = self.row_kind(from_row, in_lobby);
+        let to = self.row_kind(to_row, in_lobby);
+        if from != to {
+            return true;
+        }
+        from == RowKind::River && from_row != to_row
+    }
+
+    // Getting on or off a log or the raft, and drowning, found by comparing players with last tick.
+    fn push_players(&mut self, map: &Map, round_id: u8, fst: &CrossyRulesetFST, players: &[PlayerLocal]) {
         let cfg = water_config();
+        let in_lobby = matches!(fst, CrossyRulesetFST::Lobby { .. });
         let mut seen = Vec::with_capacity(players.len());
         for player in players.iter() {
             let mut was_moving = player.moving;
             let mut had_corpse = player.created_corpse;
+            let mut hop_from = player.pos;
+            let mut departure_done = true;
             for prev in self.seen_players.iter() {
                 if prev.entity_id == player.entity_id {
                     was_moving = prev.moving;
                     had_corpse = prev.created_corpse;
+                    hop_from = prev.hop_from;
+                    departure_done = prev.departure_done;
                 }
             }
-            seen.push(SeenPlayer { entity_id: player.entity_id, moving: player.moving, created_corpse: player.created_corpse });
+
+            // A hop starts from where the player stood.
+            if player.moving && !was_moving {
+                hop_from = player.pos;
+                departure_done = false;
+            }
 
             let center = player.pos * 8.0 + V2::new(4.0, 4.0);
             let rand = FroggyRand::from_hash((player.entity_id, self.t));
+            let from_row = hop_from.y.round() as i32;
 
             if player.created_corpse && !had_corpse {
                 let row = player.pos.y.round() as i32;
@@ -291,25 +333,44 @@ impl Water {
                     self.impulse(center, cfg.drown_impulse, cfg.drown_radius);
                     self.throw_droplets(rand, center, cfg.drown_droplets);
                 }
+                seen.push(SeenPlayer { entity_id: player.entity_id, moving: player.moving, created_corpse: player.created_corpse, hop_from, departure_done: true });
                 continue;
             }
 
             if player.created_corpse || !player.is_drawn() {
+                seen.push(SeenPlayer { entity_id: player.entity_id, moving: player.moving, created_corpse: player.created_corpse, hop_from, departure_done: true });
                 continue;
             }
 
+            // Pushing off: once the hop has visibly left its tile, which way it's going is known (hops are a tile).
+            if player.moving && !departure_done {
+                let delta = player.pos - hop_from;
+                if delta.x.abs() > 0.05 || delta.y.abs() > 0.05 {
+                    departure_done = true;
+                    let mut to_row = from_row;
+                    if delta.y > 0.05 {
+                        to_row += 1;
+                    }
+                    if delta.y < -0.05 {
+                        to_row -= 1;
+                    }
+                    let from_center = hop_from * 8.0 + V2::new(4.0, 4.0);
+                    if self.row_kind(from_row, in_lobby) != RowKind::Land && self.changes_footing(from_row, to_row, in_lobby) {
+                        self.impulse(from_center, cfg.hop_impulse, cfg.hop_radius);
+                    }
+                }
+            }
+
+            // Landing.
             if was_moving && !player.moving {
-                if self.water_cell(center.x, center.y).is_some() {
+                let to_row = player.pos.y.round() as i32;
+                if self.water_cell(center.x, center.y).is_some() && self.changes_footing(from_row, to_row, in_lobby) {
                     self.impulse(center, cfg.land_impulse, cfg.land_radius);
                     self.throw_droplets(rand, center, cfg.land_droplets);
                 }
             }
 
-            if !was_moving && player.moving {
-                if self.water_cell(center.x, center.y).is_some() {
-                    self.impulse(center, cfg.hop_impulse, cfg.hop_radius);
-                }
-            }
+            seen.push(SeenPlayer { entity_id: player.entity_id, moving: player.moving, created_corpse: player.created_corpse, hop_from, departure_done });
         }
         self.seen_players = seen;
     }
