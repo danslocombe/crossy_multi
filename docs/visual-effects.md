@@ -32,7 +32,7 @@ Several items need the same pieces. Build them with the first item that needs th
 
 ### 1. River ripples and splashes
 
-**Status: prototype on the `river-water` branch** (`water.rs`, `water.fs`): a CPU wave grid over the river rows drawn as crest, trough and foam pixels; landings, hops, drownings and log wakes push it. Splashes only when getting on or off a log or the raft. The river is drawn as an underwater layer (checker, fish) seen through the surface: it wobbles sideways with the reflection band, bends with the ripples and darkens towards the middle; darker patches drift with each row's current on top. Droplets were tried and removed (pale specks that looked out of place). Not yet: glints.
+**Status: prototype on the `river-water` branch** (`water.rs`, `water.fs`): a CPU wave grid over the river rows drawn as crest, trough and foam pixels; landings, hops, drownings and log wakes push it. Splashes only when getting on or off a log or the raft. The river is drawn as an underwater layer (checker, fish) seen through the surface: it wobbles sideways with the reflection band, bends with the ripples, and fades towards a deep blue away from the banks, with the far bank's shadow and a lighter shallow edge at the near bank; darker patches drift with the river's current on top. Droplets were tried and removed (pale specks that looked out of place). Not yet: glints.
 
 The river reacts to everything touching it.
 
@@ -81,6 +81,7 @@ Tufts of grass that bend as players hop past and cars whoosh by.
   - **Push forces.** Bring back `InverseSquare` (and maybe a swept capsule like Crunda's `SweptForce`) as `Force` enum variants, for players landing and cars passing.
   - The rope sim's `@FIXME` (pinned ropes only correct half the stretch per pass) matters here, because every stalk hangs off a pinned root. Decide whether to fix it first.
 - **Effort**: medium. The rope sim is already ported.
+- **Riverbed plants**: the same system under the water: weeds rooted on the riverbed that sway with the water's motion (the height grid's slope or velocity as a force on the stalks), drawn into the underwater layer so they wobble and fade with depth like everything else down there. This is option 4 for river depth (a real riverbed instead of only the checker); it's how the grass port could start.
 - **Open**: how many stalks a screen can carry. Tufts per tile are probably enough, not a field.
 
 ### 6. Gooey gore

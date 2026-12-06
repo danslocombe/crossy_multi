@@ -4,7 +4,7 @@
 //   into the underwater target; the underwater pass draws it into the river shifted sideways by the reflection
 //   band's wobble plus the water's slope, and darker towards the middle for depth.
 // - surface, after the reflection band (which bends with the slope too, mirror.fs): darker patches drifting with
-//   each row's current and pushed by the ripples, and crests, troughs and foam.
+//   the river's current (its rows' average) and pushed by the ripples, and crests, troughs and foam.
 // Getting on or off a log or the raft and drowning push the water, and the leading and trailing edges of moving
 // logs make wakes.
 
@@ -45,10 +45,22 @@ pub struct WaterConfig {
     pub wake_spread: f32,
     pub wake_impulse: f32,
 
-    // How much darker the middle of each river is than its banks (0 to 1).
-    pub depth_darkening: f32,
+    // Depth: the underwater layer blends towards depth_color the further it is from a bank, by up to depth_fade
+    // at depth_px pixels from the nearest bank (so narrow rivers stay shallow), in depth_steps bands (0 smooth).
+    pub depth_color: ConfigColor,
+    pub depth_fade: f32,
+    pub depth_px: f32,
+    pub depth_steps: i32,
+    // The far (top) bank's shadow on the water: bank_shadow_px rows under it, strongest (bank_shadow_opacity)
+    // against the bank. The near (bottom) bank's shallow edge: shallow_px lighter rows above it.
+    pub bank_shadow_color: ConfigColor,
+    pub bank_shadow_px: f32,
+    pub bank_shadow_opacity: f32,
+    pub shallow_color: ConfigColor,
+    pub shallow_px: f32,
+    pub shallow_opacity: f32,
 
-    // Patches: darker areas drifting with each row's current (patch_drift times it), pushed by the ripples
+    // Patches: darker areas drifting with the river's current (patch_drift times its rows' average), pushed by the ripples
     // (patch_ripple pixels per unit of slope), patch_scale pixels across, changing shape at patch_morph pixels a
     // tick. Noise above patch_threshold draws patch_color, above patch_deep_threshold patch_deep_color.
     pub patch_scale: f32,
@@ -132,8 +144,9 @@ pub struct Water {
     // Last tick's logs (x in tiles, row), in the map's order, to tell how far each moved.
     prev_logs: Vec<(f64, i32)>,
     prev_raft_pos: Option<f32>,
-    // How far each grid row's water has drifted with its current (pixels), for the patches.
-    row_drift: [f32; GRID_ROWS as usize],
+    // How far each grid row's water has drifted (pixels), for the patches. Every row of a river (a run of water
+    // rows) has its river's drift; None for land, and for a river row that hasn't been given one yet.
+    row_drift: [Option<f32>; GRID_ROWS as usize],
     // This tick's splashes from players (getting on or off, drowning), for river life to react to.
     splashes: Vec<V2>,
     // This tick's current per river row (world row, pixels per tick), from its logs.
@@ -167,7 +180,7 @@ impl Water {
             seen_players: Vec::new(),
             prev_logs: Vec::new(),
             prev_raft_pos: None,
-            row_drift: [0.0; GRID_ROWS as usize],
+            row_drift: [None; GRID_ROWS as usize],
             splashes: Vec::new(),
             row_flows: Vec::new(),
             t: 0,
@@ -210,21 +223,51 @@ impl Water {
         self.push_players(map, round_id, fst, players);
         self.push_logs(fst, logs);
 
-        let cfg_drift = cfg.patch_drift;
-        for r in 0..GRID_ROWS {
-            let flow = self.row_flow(self.top_row + r);
-            self.row_drift[r as usize] += flow * cfg_drift;
-        }
+        self.drift_patches();
 
         for _ in 0..cfg.steps_per_tick.clamp(0, 8) {
             self.step();
         }
     }
 
+    // Each river (a run of water rows) drifts as a whole, at the average of its rows' currents times patch_drift,
+    // so rows whose logs move at different speeds don't tear the patches apart. A row new to a river takes the
+    // river's drift so far.
+    fn drift_patches(&mut self) {
+        let cfg = water_config();
+        let mut r = 0;
+        while r < GRID_ROWS as usize {
+            if !self.water_rows[r] {
+                self.row_drift[r] = None;
+                r += 1;
+                continue;
+            }
+
+            let start = r;
+            while r < GRID_ROWS as usize && self.water_rows[r] {
+                r += 1;
+            }
+
+            let mut flow_sum = 0.0;
+            let mut drift = None;
+            for i in start..r {
+                flow_sum += self.row_flow(self.top_row + i as i32);
+                if drift.is_none() {
+                    drift = self.row_drift[i];
+                }
+            }
+            let average = flow_sum / (r - start) as f32;
+            let drift = drift.unwrap_or(0.0) + average * cfg.patch_drift;
+            for i in start..r {
+                self.row_drift[i] = Some(drift);
+            }
+        }
+    }
+
     fn clear(&mut self) {
         self.height.fill(0.0);
         self.velocity.fill(0.0);
-        self.row_drift = [0.0; GRID_ROWS as usize];
+        self.row_drift = [None; GRID_ROWS as usize];
         self.prev_raft_pos = None;
         self.prev_logs.clear();
     }
@@ -241,11 +284,11 @@ impl Water {
         if shift.abs() >= GRID_ROWS {
             self.height.fill(0.0);
             self.velocity.fill(0.0);
-            self.row_drift = [0.0; GRID_ROWS as usize];
+            self.row_drift = [None; GRID_ROWS as usize];
             return true;
         }
 
-        let mut new_drift = [0.0; GRID_ROWS as usize];
+        let mut new_drift = [None; GRID_ROWS as usize];
         for r in 0..GRID_ROWS {
             let old = r + shift;
             if old >= 0 && old < GRID_ROWS {
@@ -662,7 +705,14 @@ struct WaterShader {
     loc_ripple_speed: i32,
     loc_time: i32,
     loc_refraction: i32,
-    loc_depth_darkening: i32,
+    loc_depth_color: i32,
+    loc_depth_fade: i32,
+    loc_depth_px: i32,
+    loc_depth_steps: i32,
+    loc_bank_shadow_color: i32,
+    loc_bank_shadow_px: i32,
+    loc_shallow_color: i32,
+    loc_shallow_px: i32,
 
     loc_crest_threshold: i32,
     loc_trough_threshold: i32,
@@ -706,7 +756,14 @@ impl WaterShader {
             loc_ripple_speed: location(shader, "rippleSpeed"),
             loc_time: location(shader, "time"),
             loc_refraction: location(shader, "refraction"),
-            loc_depth_darkening: location(shader, "depthDarkening"),
+            loc_depth_color: location(shader, "depthColor"),
+            loc_depth_fade: location(shader, "depthFade"),
+            loc_depth_px: location(shader, "depthPx"),
+            loc_depth_steps: location(shader, "depthSteps"),
+            loc_bank_shadow_color: location(shader, "bankShadowColor"),
+            loc_bank_shadow_px: location(shader, "bankShadowPx"),
+            loc_shallow_color: location(shader, "shallowColor"),
+            loc_shallow_px: location(shader, "shallowPx"),
 
             loc_crest_threshold: location(shader, "crestThreshold"),
             loc_trough_threshold: location(shader, "troughThreshold"),
@@ -757,7 +814,14 @@ impl WaterShader {
         set_float(self.shader, self.loc_ripple_speed, reflection.mirror_ripple_speed);
         set_float(self.shader, self.loc_time, time);
         set_float(self.shader, self.loc_refraction, cfg.underwater_refraction);
-        set_float(self.shader, self.loc_depth_darkening, cfg.depth_darkening.clamp(0.0, 1.0));
+        set_color(self.shader, self.loc_depth_color, *cfg.depth_color);
+        set_float(self.shader, self.loc_depth_fade, cfg.depth_fade.clamp(0.0, 1.0));
+        set_float(self.shader, self.loc_depth_px, cfg.depth_px.max(1.0));
+        set_int(self.shader, self.loc_depth_steps, cfg.depth_steps.max(0));
+        set_color(self.shader, self.loc_bank_shadow_color, crate::sprites::with_opacity(*cfg.bank_shadow_color, cfg.bank_shadow_opacity));
+        set_float(self.shader, self.loc_bank_shadow_px, cfg.bank_shadow_px.max(0.0));
+        set_color(self.shader, self.loc_shallow_color, crate::sprites::with_opacity(*cfg.shallow_color, cfg.shallow_opacity));
+        set_float(self.shader, self.loc_shallow_px, cfg.shallow_px.max(0.0));
 
         set_float(self.shader, self.loc_crest_threshold, cfg.crest_threshold);
         set_float(self.shader, self.loc_trough_threshold, cfg.trough_threshold);
@@ -766,7 +830,11 @@ impl WaterShader {
         set_color(self.shader, self.loc_trough_color, crate::sprites::with_opacity(*cfg.trough_color, cfg.trough_opacity));
         set_color(self.shader, self.loc_foam_color, crate::sprites::with_opacity(*cfg.foam_color, cfg.foam_opacity));
         unsafe {
-            raylib_sys::SetShaderValueV(self.shader, self.loc_row_drift, water.row_drift.as_ptr().cast(), raylib_sys::ShaderUniformDataType::SHADER_UNIFORM_FLOAT as i32, GRID_ROWS);
+            let mut row_drift = [0.0f32; GRID_ROWS as usize];
+            for (i, drift) in water.row_drift.iter().enumerate() {
+                row_drift[i] = drift.unwrap_or(0.0);
+            }
+            raylib_sys::SetShaderValueV(self.shader, self.loc_row_drift, row_drift.as_ptr().cast(), raylib_sys::ShaderUniformDataType::SHADER_UNIFORM_FLOAT as i32, GRID_ROWS);
         }
         set_float(self.shader, self.loc_patch_scale, cfg.patch_scale);
         set_float(self.shader, self.loc_patch_threshold, cfg.patch_threshold);

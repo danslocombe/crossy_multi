@@ -102,7 +102,8 @@ def sheet(cells, path, scale):
     for label, image_path, box in cells:
         im = Image.open(image_path).convert("RGB")
         if box:
-            im = im.crop(box)
+            # Clamped to the image, so a change at the edge doesn't pad the crop with black.
+            im = im.crop((max(0, box[0]), max(0, box[1]), min(im.width, box[2]), min(im.height, box[3])))
         if scale != 1:
             im = im.resize((im.width * scale, im.height * scale), Image.NEAREST)
         images.append((label, im))
