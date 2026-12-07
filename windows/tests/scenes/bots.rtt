@@ -1,0 +1,9 @@
+# Bots: three bots (core's bot.rs) and p1, who stands still and soon falls off the screen, in a round on seed
+# survey0 (goto bots). Watch them cross roads, rivers and ice.
+seed survey0
+ticks 3000
+controllers 1
+start lobby
+command add_bot 3
+command start_round 4
+mark go 1

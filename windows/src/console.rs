@@ -63,6 +63,7 @@ pub fn init_console() {
         Command::new("dump_controllers", Box::new(do_dump_controllers)),
         Command::new("skip_title", Box::new(do_skip_title)),
         Command::new("start_round", Box::new(do_start_round)),
+        Command::new("add_bot", Box::new(do_add_bot)),
         Command::new("goto", Box::new(do_goto)),
         Command::new("play", Box::new(do_play)),
         Command::new("stop", Box::new(do_stop)),
@@ -473,6 +474,35 @@ fn parse_player_count(arg: &str) -> Option<usize> {
         _ => {
             err!("Could not parse '{}' as a player count 1..={}", arg, crate::input::JOIN_ORDER.len());
             None
+        }
+    }
+}
+
+// add_bot [count]: joins players driven by bots (core's bot.rs). They play rounds; in the lobby they stand still, so
+// start a game with start_round (e.g. add_bot 3, then start_round 1 to join yourself on the arrows).
+fn do_add_bot(args: &[&str], client: &mut Client) {
+    if (args.len() > 1) {
+        err!("Usage: add_bot [count]");
+        return;
+    }
+
+    let mut count = 1;
+    if args.len() == 1 {
+        match parse_player_count(args[0]) {
+            Some(c) => count = c,
+            None => return,
+        }
+    }
+
+    for _ in 0..count {
+        match client.player_input_controller.add_bot(&mut client.timeline, &mut client.entities.players, &client.entities.outfit_switchers) {
+            Some(player_id) => {
+                info!("Added bot {:?}", player_id);
+            }
+            None => {
+                err!("Could not add a bot, the game is full");
+                return;
+            }
         }
     }
 }

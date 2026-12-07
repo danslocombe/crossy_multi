@@ -62,5 +62,6 @@ pub mod telemetry;
 pub mod ring_buffer;
 pub mod math;
 pub mod bitmap;
+pub mod bot;
 
 pub use game::*;

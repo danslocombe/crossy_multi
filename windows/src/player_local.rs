@@ -1,4 +1,4 @@
-use crossy_multi_core::{crossy_ruleset::{player_in_lobby_ready_zone, AliveState, CrossyRulesetFST}, game, map::RowType, math::V2, player::PlayerStatePublic, timeline::{Timeline, TICK_INTERVAL_US}, CoordPos, GameState, Input, PlayerId, PlayerInputs, Pos};
+use crossy_multi_core::{bot::{Bot, BotParams, BotSearch}, crossy_ruleset::{player_in_lobby_ready_zone, AliveState, CrossyRulesetFST}, game, map::RowType, math::V2, player::PlayerStatePublic, timeline::{Timeline, TICK_INTERVAL_US}, CoordPos, GameState, Input, PlayerId, PlayerInputs, Pos};
 use froggy_rand::FroggyRand;
 use strum_macros::EnumString;
 
@@ -38,10 +38,43 @@ pub struct PlayerInputController {
 
     #[cfg(feature = "steam")]
     steam_input_players: crate::steam::SteamControllerMap<PlayerId>,
+
+    // Players driven by bots (core's bot.rs) instead of a device, and the search they share (made with the first).
+    bots: Vec<Bot>,
+    bot_search: Option<Box<BotSearch>>,
 }
 
 impl PlayerInputController {
+    // Joins a player driven by a bot. None if the game is full.
+    pub fn add_bot(&mut self,
+            timeline: &mut Timeline,
+            players_local: &mut EntityContainer<PlayerLocal>,
+            outfit_switchers: &EntityContainer<OutfitSwitcher>) -> Option<PlayerId>
+    {
+        let mut registration = None;
+        let mut player_inputs = PlayerInputs::default();
+        let mut new_players = Vec::new();
+        let player_id = Self::create_player(&mut registration, Input::None, &mut player_inputs, timeline, players_local, outfit_switchers, &mut new_players, None, None)?;
+
+        if self.bot_search.is_none() {
+            self.bot_search = Some(Box::new(BotSearch::new()));
+        }
+        self.bots.push(Bot::new(player_id, BotParams::default()));
+        Some(player_id)
+    }
+
+    pub fn bot_count(&self) -> usize {
+        self.bots.len()
+    }
+
     pub fn remove(&mut self, remove_player_id: PlayerId) {
+        for i in 0..self.bots.len() {
+            if self.bots[i].player_id == remove_player_id {
+                self.bots.remove(i);
+                break;
+            }
+        }
+
         if let Some(pid) = self.arrow_key_player {
             if remove_player_id == pid {
                 self.arrow_key_player = None;
@@ -158,6 +191,15 @@ impl PlayerInputController {
             {
                 let gamepad_input = crate::input::game_input_controller_raylib(gamepad_id);
                 Self::process_input(&mut self.controller_a_players[gamepad_id as usize], gamepad_input, &mut player_inputs, timeline, players_local, outfit_switchers, &mut new_players, Some(gamepad_id), None);
+            }
+        }
+
+        if let Some(search) = self.bot_search.as_mut() {
+            let _b = crate::timed_block!("Bots");
+            for bot in self.bots.iter_mut() {
+                let input = search.think(bot, timeline.top_state(), &timeline.map);
+                let mut registration = Some(bot.player_id);
+                Self::process_input(&mut registration, input, &mut player_inputs, timeline, players_local, outfit_switchers, &mut new_players, None, None);
             }
         }
 

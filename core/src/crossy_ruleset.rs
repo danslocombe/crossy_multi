@@ -472,8 +472,13 @@ fn reset_positions(player_states : &mut PlayerIdMap<PlayerState>, target : Reset
     }
 }
 
+// The screen's top (screen_y) stays at least this many rows above every live player.
+pub const SCREEN_Y_BUFFER : i32 = 6;
+
+// A player dies once they're more than this many rows below the bottom of the screen.
+pub const SCREEN_KILL_BUFFER : i32 = 4;
+
 fn update_screen_y(mut screen_y : i32, player_states : &PlayerIdMap<PlayerState>, alive_states : &PlayerIdMap<AliveState>) -> i32 {
-    const SCREEN_Y_BUFFER : i32 = 6;
     for (id, player) in player_states.iter() {
         if let Some(AliveState::Alive) = alive_states.get_copy(id) {
             let y = match &player.pos {
@@ -500,7 +505,6 @@ pub fn should_kill(time_us : u32, round_id : u8, map : &Map, player_state : &Pla
         match &player_state.pos {
             Pos::Coord(coord_pos) => {
                 let CoordPos{x : _x, y} = *coord_pos;
-                const SCREEN_KILL_BUFFER : i32 = 4;
                 if y > screen_y + crate::SCREEN_SIZE + SCREEN_KILL_BUFFER {
                     return true;
                 }

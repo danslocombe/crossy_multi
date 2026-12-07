@@ -1,0 +1,843 @@
+// Bots: a player driven by a search over what it can do in the next few seconds.
+//
+// Each tick a bot's player stands still, it searches (A*) over its own moves, stepping its PlayerState with the same
+// step and should_kill as the simulation, at future ticks (cars and logs are a function of time, so it sees them
+// exactly; other players are frozen where they are). Nodes are the bot standing still at a tick; edges wait a tick
+// or hop (nine ticks, longer sliding on ice), and an edge that dies on any of its ticks is dropped.
+//
+// The score of a path, lower is better, is a sum of weighted terms in sixteenths of a tick (BotParams):
+//
+//   g (so far): every tick costs SCORE_PER_TICK; ticks on roads and rivers cost exposure_per_tick more; ticks near
+//               the bottom of the screen cost bottom_per_tick more per row into the last bottom_rows; pushing
+//               another player costs push_cost (bots are polite: they only push when nothing else will do); ticks
+//               on a road or river next to another player (one with a lower id: bots give way to those, so two
+//               bots don't both hold back) cost crowd_per_tick more, so bots spread out before crossing.
+//   h (to go):  the ticks from where it stands to the top of the distance field, ignoring cars and logs (a hop is
+//               nine ticks, a slide eight more per tile, sideways along a river is free as a log might carry you). Never
+//               more than the real time, so plain A* would find the fastest safe way up; it's weighted by
+//               h_weight_percent (weighted A*) so the search dives towards progress instead of trying every wait
+//               everywhere first (a twenty lane road needs a plan for the whole crossing), at the cost of paths
+//               that can be a little slower than the best.
+//
+// A node is a goal once it has climbed climb_rows or reached horizon_ticks, standing on safe ground (not a road or
+// river, so it plans whole crossings) where standing safe_wait_ticks more doesn't kill it. The bot presses the first
+// input on the path to the first goal popped. Out of budget (or nodes), it goes towards the node that got furthest
+// (lowest h, then the latest), preferring nodes that would be goals but for climbing: safe ground it can stand on.
+//
+// Nothing allocates once a BotSearch is made: the nodes, the open heap and the seen table are fixed size.
+
+use std::cmp::Reverse;
+use std::collections::BinaryHeap;
+
+use crate::crossy_ruleset::{should_kill, AliveState, CrossyRulesetFST, RulesState, SCREEN_KILL_BUFFER, SCREEN_Y_BUFFER};
+use crate::game::{CoordPos, GameState, Input, PlayerId, Pos, ALL_INPUTS};
+use crate::map::{Map, RowType};
+use crate::player::{ice_slide_input, MoveState, PlayerState, StepContext};
+use crate::timeline::TICK_INTERVAL_US;
+use crate::SCREEN_SIZE;
+
+#[cfg(test)]
+mod tests;
+
+// Scores are in sixteenths of a tick.
+pub const SCORE_PER_TICK : i32 = 16;
+
+// A hop pressed on one tick lands (and can hop again) nine ticks later; each tile more it slides on ice takes eight.
+const HOP_TICKS : i32 = 9;
+const SLIDE_TICKS : i32 = 8;
+
+#[derive(Debug, Clone, Copy)]
+pub struct BotParams {
+    // Extra score for each tick on a road or river row: waiting between lanes is fragile.
+    pub exposure_per_tick : i32,
+    // Extra score for each tick per row into the last bottom_rows rows above the kill line at the bottom of the screen.
+    pub bottom_per_tick : i32,
+    pub bottom_rows : i32,
+    // A node is a goal once it's this many rows above where the bot started...
+    pub climb_rows : i32,
+    // ...or this many ticks ahead,
+    pub horizon_ticks : i32,
+    // and it can stand there this many ticks without dying.
+    pub safe_wait_ticks : i32,
+    // Extra score for each push of another player.
+    pub push_cost : i32,
+    // Extra score for each tick on a road or river next to (or diagonally next to) a player with a lower id.
+    pub crowd_per_tick : i32,
+    // Nodes made per think at most (up to MAX_NODES).
+    pub node_budget : usize,
+    // How much h counts against g: 100 is plain A*, more is greedier.
+    pub h_weight_percent : i32,
+}
+
+impl Default for BotParams {
+    fn default() -> Self {
+        Self {
+            exposure_per_tick : 4,
+            bottom_per_tick : 8,
+            bottom_rows : 4,
+            climb_rows : 8,
+            horizon_ticks : 180,
+            safe_wait_ticks : 12,
+            push_cost : 300 * SCORE_PER_TICK,
+            crowd_per_tick : 2 * SCORE_PER_TICK,
+            node_budget : 2048,
+            h_weight_percent : 200,
+        }
+    }
+}
+
+// How the last think went, for debugging and tests.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub enum ThinkOutcome {
+    #[default]
+    // Not in a round, dead, or mid-hop: nothing to decide.
+    Idle,
+    // Found a goal.
+    Goal,
+    // Ran out of budget (or of nodes) first: went towards the best node found.
+    Best,
+    // Every move dies.
+    NoMoves,
+    // Pressed the next input of a plan that still holds.
+    FollowPlan,
+}
+
+#[derive(Debug, Clone, Copy, Default)]
+pub struct ThinkStats {
+    pub outcome : ThinkOutcome,
+    pub input : Option<Input>,
+    pub expanded : u32,
+    pub generated : u32,
+    // Ticks stepped: by edges, and by can_stand checks.
+    pub edge_ticks : u32,
+    pub stand_ticks : u32,
+    pub stand_checks : u32,
+    // The chosen node: its tick, score and estimate.
+    pub chosen_t : i32,
+    pub chosen_g : i32,
+    pub chosen_h : i32,
+}
+
+pub const MAX_NODES : usize = 8192;
+const SEEN_BITS : u32 = 15;
+const SEEN_CAPACITY : usize = 1 << SEEN_BITS;
+
+const FIELD_COLS : usize = SCREEN_SIZE as usize;
+const FIELD_ROWS : usize = 56;
+const FIELD_TILES : usize = FIELD_COLS * FIELD_ROWS;
+// The distance field goes up to this many rows above the top of the screen. Has to stay within what the map has
+// generated (map::GENERATE_AHEAD_ROWS).
+const FIELD_ROWS_ABOVE_SCREEN : i32 = 24;
+const FIELD_UNREACHABLE : i32 = i32::MAX / 4;
+// A tile that can't get to the top (an ice section the field cuts through, or one that can't be crossed) still counts
+// as getting there, at eight ticks a row plus this, so the field always points up as far as it can get.
+const FIELD_STUCK_TICKS : i32 = 2000;
+// h below the field, in ticks: worse than anything in it, without overflowing.
+const H_UNREACHABLE_TICKS : i32 = 4000;
+
+#[derive(Debug, Clone, Copy)]
+struct Node {
+    player : PlayerState,
+    // Ticks from now.
+    t : i32,
+    g : i32,
+    h : i32,
+    // The rules' screen_y as the bot moves it (others are frozen, so only the bot moves it up).
+    screen_y : i32,
+    // The node this one was reached from (NO_PARENT for the root), and what was pressed there.
+    parent : u32,
+    input : Input,
+}
+
+const NO_PARENT : u32 = u32::MAX;
+
+#[derive(Debug, Clone, Copy, Default)]
+struct Seen {
+    key : u64,
+    g : i32,
+    stamp : u32,
+}
+
+// Where a static move from a tile ends up and how many ticks it takes. tile is NO_TILE for no move.
+#[derive(Debug, Clone, Copy)]
+struct FieldMove {
+    tile : u16,
+    ticks : u16,
+}
+
+const NO_TILE : u16 = u16::MAX;
+
+// Ticks from each tile to the top of the field, ignoring cars and logs: rows y_top to y_top + rows - 1, built by
+// relaxing until nothing changes. Tiles that can't get to the top count as getting there with FIELD_STUCK_TICKS. Only depends on the map and the screen, so it's kept until those change.
+struct DistanceField {
+    // What it was built for: round, y_top, rows, invincible. None if never built.
+    built_for : Option<(u8, i32, i32, bool)>,
+    y_top : i32,
+    rows : i32,
+    solid : [bool; FIELD_TILES],
+    moves : [[FieldMove; 4]; FIELD_TILES],
+    dist : [i32; FIELD_TILES],
+}
+
+impl DistanceField {
+    fn in_rows(&self, y : i32) -> bool {
+        y >= self.y_top && y < self.y_top + self.rows
+    }
+
+    fn tile(&self, x : i32, y : i32) -> usize {
+        (y - self.y_top) as usize * FIELD_COLS + x as usize
+    }
+
+    fn is_river(map : &Map, round_id : u8, y : i32) -> bool {
+        matches!(map.get_row(round_id, y).row_type, RowType::River(_))
+    }
+
+    // Where a hop from `from` in `dir` ends up, sliding on along ice as the game does, ignoring cars, logs and players.
+    fn static_move(&self, map : &Map, rules_state : &RulesState, time_us : u32, from : CoordPos, dir : Input) -> FieldMove {
+        let round_id = rules_state.fst.get_round_id();
+        let to = from.apply_input(dir);
+        if !self.in_rows(to.y) || map.solid(time_us, rules_state, to) {
+            return FieldMove { tile : NO_TILE, ticks : 0 };
+        }
+
+        // A log can carry you along a river for free.
+        let sideways = dir == Input::Left || dir == Input::Right;
+        let mut ticks = if sideways && Self::is_river(map, round_id, from.y) { 0 } else { HOP_TICKS };
+
+        let mut prev = from;
+        let mut cur = to;
+        while let Some(slide) = ice_slide_input(map, round_id, Pos::Coord(prev), Pos::Coord(cur)) {
+            let next = cur.apply_input(slide);
+            if !self.in_rows(next.y) || map.solid(time_us, rules_state, next) {
+                break;
+            }
+            prev = cur;
+            cur = next;
+            ticks += SLIDE_TICKS;
+        }
+
+        FieldMove { tile : self.tile(cur.x, cur.y) as u16, ticks : ticks as u16 }
+    }
+
+    fn build(&mut self, map : &Map, rules_state : &RulesState, time_us : u32, y_top : i32, rows : i32) {
+        let key = (rules_state.fst.get_round_id(), y_top, rows, rules_state.config.invincible);
+        if self.built_for == Some(key) {
+            return;
+        }
+        self.built_for = Some(key);
+        self.y_top = y_top;
+        self.rows = rows;
+
+        let tiles = rows as usize * FIELD_COLS;
+        for i in 0..tiles {
+            let pos = CoordPos::new((i % FIELD_COLS) as i32, y_top + (i / FIELD_COLS) as i32);
+            self.solid[i] = map.solid(time_us, rules_state, pos);
+            self.dist[i] = FIELD_UNREACHABLE;
+            for d in 0..4 {
+                self.moves[i][d] = if self.solid[i] {
+                    FieldMove { tile : NO_TILE, ticks : 0 }
+                }
+                else {
+                    self.static_move(map, rules_state, time_us, pos, ALL_INPUTS[d])
+                };
+            }
+        }
+
+        for i in 0..tiles {
+            if !self.solid[i] {
+                self.dist[i] = if i < FIELD_COLS { 0 } else { (i / FIELD_COLS) as i32 * HOP_TICKS + FIELD_STUCK_TICKS };
+            }
+        }
+
+        // Relax until nothing changes, sweeping down then up (most of the field settles in a few sweeps).
+        let mut changed = true;
+        let mut sweeps = 0;
+        while changed && sweeps < 4 * FIELD_ROWS {
+            changed = false;
+            for i in 0..tiles {
+                changed |= self.relax(i);
+            }
+            for i in (0..tiles).rev() {
+                changed |= self.relax(i);
+            }
+            sweeps += 1;
+        }
+    }
+
+    fn relax(&mut self, i : usize) -> bool {
+        let mut best = self.dist[i];
+        for m in self.moves[i] {
+            if m.tile != NO_TILE {
+                let through = self.dist[m.tile as usize];
+                if through < FIELD_UNREACHABLE && through + (m.ticks as i32) < best {
+                    best = through + m.ticks as i32;
+                }
+            }
+        }
+
+        if best < self.dist[i] {
+            self.dist[i] = best;
+            true
+        }
+        else {
+            false
+        }
+    }
+
+    // Ticks from (x, y) to the top. Above the field counts as there; below it or boxed in, H_UNREACHABLE_TICKS.
+    fn ticks_to_top(&self, x : i32, y : i32) -> i32 {
+        if y < self.y_top {
+            return 0;
+        }
+        if !self.in_rows(y) {
+            return H_UNREACHABLE_TICKS;
+        }
+        let dist = self.dist[self.tile(x.clamp(0, FIELD_COLS as i32 - 1), y)];
+        dist.min(H_UNREACHABLE_TICKS)
+    }
+}
+
+pub const MAX_PLAN_STEPS : usize = 512;
+const MAX_PLAYERS : usize = 8;
+// Another player within this many rows changing since the plan was made makes a bot plan again.
+const REPLAN_NEAR_ROWS : i32 = 4;
+
+// A node on a bot's plan: where it expects to be standing, and the screen it expects, so many ticks after the plan
+// was made, and what to press then.
+#[derive(Debug, Clone, Copy)]
+struct PlanStep {
+    t : i32,
+    expected : PlayerState,
+    screen_y : i32,
+    input : Input,
+}
+
+// A bot: the player it drives, how it plays, and its plan. Cars and logs move exactly as the search saw, so a plan
+// holds until the bot isn't where it expected (blocked or pushed), the screen rises past what it expected, or
+// another player near it has moved: then it searches again.
+pub struct Bot {
+    pub player_id : PlayerId,
+    pub params : BotParams,
+    plan_frame_id : u32,
+    plan_len : usize,
+    plan : Box<[PlanStep]>,
+    // The players as they were when the plan was made, by id.
+    others : [Option<PlayerState>; MAX_PLAYERS],
+}
+
+impl Bot {
+    pub fn new(player_id : PlayerId, params : BotParams) -> Self {
+        let empty = PlanStep {
+            t : 0,
+            expected : PlayerState {
+                id : player_id,
+                move_state : MoveState::Stationary,
+                move_cooldown : 0,
+                pos : Pos::new_coord(0, 0),
+            },
+            screen_y : 0,
+            input : Input::None,
+        };
+
+        Self {
+            player_id,
+            params,
+            plan_frame_id : 0,
+            plan_len : 0,
+            plan : vec![empty; MAX_PLAN_STEPS].into_boxed_slice(),
+            others : [None; MAX_PLAYERS],
+        }
+    }
+
+    // What the plan says to press now, None if there's no plan or it no longer holds.
+    fn follow_plan(&self, state : &GameState, player : &PlayerState) -> Option<Input> {
+        let elapsed = state.frame_id.wrapping_sub(self.plan_frame_id) as i32;
+
+        // The last step is where the plan ends: plan again from there.
+        let mut step = None;
+        for i in 0..self.plan_len.saturating_sub(1) {
+            if self.plan[i].t == elapsed {
+                step = Some(self.plan[i]);
+                break;
+            }
+        }
+        let step = step?;
+
+        if step.expected != *player || state.rules_state.fst.get_screen_y() < step.screen_y {
+            return None;
+        }
+
+        let y = player.pos.get_y_grid();
+        for (id, other) in state.player_states.iter() {
+            if id == self.player_id {
+                continue;
+            }
+            let moved = self.others[id.0 as usize] != Some(*other);
+            if moved && (other.pos.get_y_grid() - y).abs() <= REPLAN_NEAR_ROWS {
+                return None;
+            }
+        }
+
+        Some(step.input)
+    }
+}
+
+// What one think reads: the state it's planning from and the bot.
+struct World<'a> {
+    state : &'a GameState,
+    map : &'a Map,
+    params : &'a BotParams,
+    round_id : u8,
+    // The tiles of the players this bot gives way to (lower ids, alive, on tiles: where they are and where they're
+    // hopping to), as they are now.
+    give_way : [CoordPos; 2 * MAX_PLAYERS],
+    give_way_count : usize,
+}
+
+// Scratch for thinking, shared by every bot (they think one after another). Allocated once.
+pub struct BotSearch {
+    nodes : Vec<Node>,
+    open : BinaryHeap<Reverse<(i32, u32)>>,
+    seen : Box<[Seen]>,
+    stamp : u32,
+    field : Box<DistanceField>,
+    pub last : ThinkStats,
+}
+
+impl BotSearch {
+    pub fn new() -> Self {
+        let field = DistanceField {
+            built_for : None,
+            y_top : 0,
+            rows : 0,
+            solid : [false; FIELD_TILES],
+            moves : [[FieldMove { tile : NO_TILE, ticks : 0 }; 4]; FIELD_TILES],
+            dist : [FIELD_UNREACHABLE; FIELD_TILES],
+        };
+
+        Self {
+            nodes : Vec::with_capacity(MAX_NODES),
+            open : BinaryHeap::with_capacity(MAX_NODES),
+            seen : vec![Seen::default(); SEEN_CAPACITY].into_boxed_slice(),
+            stamp : 0,
+            field : Box::new(field),
+            last : ThinkStats::default(),
+        }
+    }
+
+    // The bot's input this tick. None unless it's in a round, alive and standing still. Follows the bot's plan while
+    // it still holds, else searches for a new one.
+    pub fn think(&mut self, bot : &mut Bot, state : &GameState, map : &Map) -> Input {
+        self.last = ThinkStats::default();
+        let player_id = bot.player_id;
+
+        let fst = &state.rules_state.fst;
+        let in_round = matches!(fst, CrossyRulesetFST::Round(_) | CrossyRulesetFST::RoundCooldown(_));
+        if !in_round || fst.get_player_alive(player_id) != AliveState::Alive {
+            return Input::None;
+        }
+
+        let player = match state.get_player(player_id) {
+            Some(player) => *player,
+            None => return Input::None,
+        };
+        if !player.can_move() {
+            return Input::None;
+        }
+
+        if let Some(input) = bot.follow_plan(state, &player) {
+            self.last.outcome = ThinkOutcome::FollowPlan;
+            self.last.input = Some(input);
+            return input;
+        }
+
+        let params = bot.params;
+        let mut world = World {
+            state,
+            map,
+            params : &params,
+            round_id : fst.get_round_id(),
+            give_way : [CoordPos::new(0, 0); 2 * MAX_PLAYERS],
+            give_way_count : 0,
+        };
+        for (id, other) in state.player_states.iter() {
+            if id.0 >= player_id.0 || fst.get_player_alive(id) != AliveState::Alive {
+                continue;
+            }
+            if let Pos::Coord(coord) = other.pos {
+                world.give_way[world.give_way_count] = coord;
+                world.give_way_count += 1;
+            }
+            if let MoveState::Moving(moving_state) = other.move_state {
+                if let Pos::Coord(coord) = moving_state.target {
+                    world.give_way[world.give_way_count] = coord;
+                    world.give_way_count += 1;
+                }
+            }
+        }
+
+        let screen_y = fst.get_screen_y();
+        let y_top = screen_y - FIELD_ROWS_ABOVE_SCREEN;
+        let y_bottom = (screen_y + SCREEN_SIZE + SCREEN_KILL_BUFFER).min(SCREEN_SIZE - 1);
+        let rows = (y_bottom - y_top + 1).min(FIELD_ROWS as i32);
+        self.field.build(map, &state.rules_state, state.time_us, y_top, rows);
+
+        let chosen = self.search(&world, player, screen_y);
+        bot.plan_len = 0;
+        if let Some(c) = chosen {
+            self.keep_plan(bot, state, c);
+        }
+
+        let input = bot.follow_plan(state, &player).unwrap_or(Input::None);
+        self.last.input = Some(input);
+        input
+    }
+
+    // A* from the bot standing at `player`: the node to head for, None if every move dies.
+    fn search(&mut self, world : &World, player : PlayerState, screen_y : i32) -> Option<usize> {
+        self.nodes.clear();
+        self.open.clear();
+        self.next_stamp();
+
+        let budget = world.params.node_budget.min(MAX_NODES);
+        let start_y = player.pos.get_y_grid();
+
+        let mut root = Node {
+            player,
+            t : 0,
+            g : 0,
+            h : 0,
+            screen_y,
+            parent : NO_PARENT,
+            input : Input::None,
+        };
+        root.h = self.h_score(world, &root);
+        self.add_node(root);
+
+        // Out of budget, the furthest node (lowest h, then g) on safe ground it can stand on, else the furthest.
+        let mut best_safe : Option<usize> = None;
+        let mut best_any : Option<usize> = None;
+        let mut goal : Option<usize> = None;
+        let mut out_of_budget = false;
+
+        while let Some(Reverse((_f, index))) = self.open.pop() {
+            let node = self.nodes[index as usize];
+
+            // A better way here was found after this one was queued.
+            if self.seen_g(node_key(&node)) < node.g {
+                continue;
+            }
+
+            self.last.expanded += 1;
+
+            if index != 0 {
+                if self.further(&node, best_any) {
+                    best_any = Some(index as usize);
+                }
+
+                // can_stand steps safe_wait_ticks ahead: only ask where the answer matters.
+                let reached = start_y - node.player.pos.get_y_grid() >= world.params.climb_rows || node.t >= world.params.horizon_ticks;
+                if (reached || self.further_safe(&node, best_safe)) && can_stand(world, &node, &mut self.last) {
+                    if reached {
+                        goal = Some(index as usize);
+                        break;
+                    }
+                    best_safe = Some(index as usize);
+                }
+            }
+
+            if out_of_budget || node.t >= 2 * world.params.horizon_ticks {
+                continue;
+            }
+
+            for input in [Input::None, Input::Up, Input::Left, Input::Right, Input::Down] {
+                if self.nodes.len() >= budget {
+                    out_of_budget = true;
+                    break;
+                }
+
+                let mut child = match step_tick(world, &node, input, &mut self.last.edge_ticks) {
+                    Some(child) => child,
+                    None => continue,
+                };
+
+                if input != Input::None {
+                    // A blocked hop is just a wait.
+                    let target = match child.player.move_state {
+                        MoveState::Moving(moving_state) => moving_state.target,
+                        MoveState::Stationary => continue,
+                    };
+
+                    // Where and when it lands is known now (unless it slides on): if that's been reached at least as
+                    // well, there's no need to step the rest of the hop.
+                    if !is_ice(world, target) {
+                        let lower_bound_g = child.g + (HOP_TICKS - 1) * SCORE_PER_TICK;
+                        if self.seen_g(pos_key(target, node.t + HOP_TICKS)) <= lower_bound_g {
+                            continue;
+                        }
+                    }
+
+                    child = match advance(world, &child, Input::None, 0, &mut self.last.edge_ticks) {
+                        Some(child) => child,
+                        None => continue,
+                    };
+                }
+
+                child.parent = index;
+                child.input = input;
+                child.h = self.h_score(world, &child);
+
+                if self.try_see(node_key(&child), child.g) {
+                    self.add_node(child);
+                }
+            }
+        }
+
+        let (outcome, chosen) = match (goal, best_safe, best_any) {
+            (Some(g), _, _) => (ThinkOutcome::Goal, Some(g)),
+            (None, Some(b), _) => (ThinkOutcome::Best, Some(b)),
+            (None, None, Some(b)) => (ThinkOutcome::Best, Some(b)),
+            (None, None, None) => (ThinkOutcome::NoMoves, None),
+        };
+
+        self.last.outcome = outcome;
+        self.last.generated = self.nodes.len() as u32;
+        if let Some(c) = chosen {
+            let node = self.nodes[c];
+            self.last.chosen_t = node.t;
+            self.last.chosen_g = node.g;
+            self.last.chosen_h = node.h;
+        }
+        chosen
+    }
+
+    // Keeps the path from the root to `chosen` as the bot's plan, with the other players as they are now.
+    fn keep_plan(&self, bot : &mut Bot, state : &GameState, chosen : usize) {
+        let mut count = 0;
+        let mut index = chosen as u32;
+        while index != NO_PARENT {
+            count += 1;
+            index = self.nodes[index as usize].parent;
+        }
+
+        // Too long to keep (can't be, with horizon_ticks well under MAX_PLAN_STEPS): keep the first steps.
+        bot.plan_len = count.min(MAX_PLAN_STEPS);
+        bot.plan_frame_id = state.frame_id;
+
+        // Walk back from chosen, filling the plan from the end. Each step presses what the next node was reached by.
+        let mut index = chosen as u32;
+        let mut next_input = Input::None;
+        let mut i = count;
+        while index != NO_PARENT {
+            i -= 1;
+            let node = self.nodes[index as usize];
+            if i < bot.plan_len {
+                bot.plan[i] = PlanStep {
+                    t : node.t,
+                    expected : node.player,
+                    screen_y : node.screen_y,
+                    input : next_input,
+                };
+            }
+            next_input = node.input;
+            index = node.parent;
+        }
+
+        for id in 0..MAX_PLAYERS {
+            bot.others[id] = state.player_states.get(PlayerId(id as u8)).copied();
+        }
+    }
+
+    // Whether node got further than the node at `than`: lower h, then lower g.
+    fn further(&self, node : &Node, than : Option<usize>) -> bool {
+        match than {
+            Some(b) => {
+                let other = &self.nodes[b];
+                (node.h, node.g) < (other.h, other.g)
+            }
+            None => true,
+        }
+    }
+
+    // As further, but among nodes it can stand at the later the better: waiting there longer is as good, and the
+    // plan lasts longer before it has to search again.
+    fn further_safe(&self, node : &Node, than : Option<usize>) -> bool {
+        match than {
+            Some(b) => {
+                let other = &self.nodes[b];
+                (node.h, -node.t) < (other.h, -other.t)
+            }
+            None => true,
+        }
+    }
+
+    fn add_node(&mut self, node : Node) {
+        let index = self.nodes.len() as u32;
+        self.nodes.push(node);
+        self.open.push(Reverse((node.g + node.h, index)));
+    }
+
+    fn h_score(&self, world : &World, node : &Node) -> i32 {
+        let (x, y) = match node.player.pos {
+            Pos::Coord(coord) => (coord.x, coord.y),
+            Pos::Lillipad(lillipad) => {
+                let x = world.map.get_lillipad_screen_x(tick_time(world, node.t), &lillipad, &world.state.rules_state.fst);
+                (x.round() as i32, lillipad.y)
+            }
+            Pos::Absolute(_) => return H_UNREACHABLE_TICKS * SCORE_PER_TICK,
+        };
+        self.field.ticks_to_top(x, y) * SCORE_PER_TICK * world.params.h_weight_percent / 100
+    }
+
+    fn next_stamp(&mut self) {
+        self.stamp = self.stamp.wrapping_add(1);
+        if self.stamp == 0 {
+            for seen in self.seen.iter_mut() {
+                *seen = Seen::default();
+            }
+            self.stamp = 1;
+        }
+    }
+
+    fn seen_slot(&self, key : u64) -> usize {
+        let mut slot = (key.wrapping_mul(0x9E37_79B9_7F4A_7C15) >> (64 - SEEN_BITS)) as usize;
+        loop {
+            let seen = &self.seen[slot];
+            if seen.stamp != self.stamp || seen.key == key {
+                return slot;
+            }
+            slot = (slot + 1) & (SEEN_CAPACITY - 1);
+        }
+    }
+
+    // The best score a node with this key has been reached with this think (i32::MAX if never).
+    fn seen_g(&self, key : u64) -> i32 {
+        let seen = &self.seen[self.seen_slot(key)];
+        if seen.stamp == self.stamp { seen.g } else { i32::MAX }
+    }
+
+    // Records reaching this key with score g; false if it was already reached at least as well.
+    fn try_see(&mut self, key : u64, g : i32) -> bool {
+        let slot = self.seen_slot(key);
+        let stamp = self.stamp;
+        let seen = &mut self.seen[slot];
+        if seen.stamp == stamp && seen.g <= g {
+            return false;
+        }
+        *seen = Seen { key, g, stamp };
+        true
+    }
+}
+
+// A node is the bot standing still somewhere at a tick: its position and tick are all that differ.
+fn node_key(node : &Node) -> u64 {
+    pos_key(node.player.pos, node.t)
+}
+
+fn pos_key(pos : Pos, t : i32) -> u64 {
+    let (kind, a, y) = match pos {
+        Pos::Coord(coord) => (0u64, coord.x as u64 & 0xFF, coord.y),
+        Pos::Lillipad(lillipad) => (1u64, lillipad.id as u64, lillipad.y),
+        Pos::Absolute(_) => (2u64, 0, 0),
+    };
+    ((t as u64) << 32) | (kind << 30) | ((((y + 0x8000) as u64) & 0xFFFF) << 8) | a
+}
+
+fn is_ice(world : &World, pos : Pos) -> bool {
+    matches!(world.map.get_row(world.round_id, pos.get_y_grid()).row_type, RowType::IcyRow(_))
+}
+
+fn tick_time(world : &World, t : i32) -> u32 {
+    world.state.time_us + t as u32 * TICK_INTERVAL_US
+}
+
+// One tick on from `node`, pressing `input`: None if the rules would kill it.
+fn step_tick(world : &World, node : &Node, input : Input, stepped_ticks : &mut u32) -> Option<Node> {
+    let rules_state = &world.state.rules_state;
+    *stepped_ticks += 1;
+
+    let mut next = *node;
+    next.t += 1;
+
+    let time_us = tick_time(world, next.t);
+    let ctx = StepContext {
+        time_us,
+        frame_id : world.state.frame_id + next.t as u32,
+        rules_state,
+        player_states : &world.state.player_states,
+    };
+    let (stepped, push) = next.player.step(&ctx, input, TICK_INTERVAL_US, world.map);
+    next.player = stepped;
+    if push.is_some() {
+        next.g += world.params.push_cost;
+    }
+
+    // As the rules do: the screen follows, then whoever's off it or hit dies.
+    let y = next.player.pos.get_y_grid();
+    next.screen_y = next.screen_y.min(y - SCREEN_Y_BUFFER);
+    if !rules_state.config.invincible && should_kill(time_us, world.round_id, world.map, &next.player, next.screen_y, &rules_state.fst) {
+        return None;
+    }
+
+    next.g += tick_score(world, &next.player, next.screen_y);
+    Some(next)
+}
+
+// Steps `node` a tick at a time, pressing `input` on the first, until it's standing still again and at least
+// min_ticks have passed; None if the rules would kill it on the way.
+fn advance(world : &World, node : &Node, input : Input, min_ticks : i32, stepped_ticks : &mut u32) -> Option<Node> {
+    let mut next = *node;
+    let mut input = input;
+    let mut ticks = 0;
+    loop {
+        if ticks >= min_ticks && next.player.can_move() {
+            return Some(next);
+        }
+
+        next = step_tick(world, &next, input, stepped_ticks)?;
+        input = Input::None;
+        ticks += 1;
+    }
+}
+
+// Whether the bot can stop at node: on safe ground (not a road or river) and still alive after safe_wait_ticks.
+fn can_stand(world : &World, node : &Node, stats : &mut ThinkStats) -> bool {
+    match world.map.get_row(world.round_id, node.player.pos.get_y_grid()).row_type {
+        RowType::Road(_) | RowType::River(_) => false,
+        _ => {
+            stats.stand_checks += 1;
+            advance(world, node, Input::None, world.params.safe_wait_ticks, &mut stats.stand_ticks).is_some()
+        }
+    }
+}
+
+fn tick_score(world : &World, player : &PlayerState, screen_y : i32) -> i32 {
+    let params = world.params;
+    let mut score = SCORE_PER_TICK;
+
+    let y = player.pos.get_y_grid();
+    match world.map.get_row(world.round_id, y).row_type {
+        RowType::Road(_) | RowType::River(_) => {
+            score += params.exposure_per_tick;
+            if let Pos::Coord(coord) = player.pos {
+                for i in 0..world.give_way_count {
+                    let other = world.give_way[i];
+                    if (other.x - coord.x).abs() <= 1 && (other.y - coord.y).abs() <= 1 {
+                        score += params.crowd_per_tick;
+                        break;
+                    }
+                }
+            }
+        }
+        _ => {}
+    }
+
+    // Dies once y > kill_y.
+    let kill_y = screen_y + SCREEN_SIZE + SCREEN_KILL_BUFFER;
+    let rows_left = kill_y - y;
+    if rows_left < params.bottom_rows {
+        score += params.bottom_per_tick * (params.bottom_rows - rows_left);
+    }
+
+    score
+}

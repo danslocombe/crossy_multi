@@ -1,0 +1,79 @@
+// Bots think without allocating: a counting allocator around every BotSearch::think over a minute of a round with
+// four bots. (Its own test binary, since the allocator is global.)
+
+use std::alloc::{GlobalAlloc, Layout, System};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+
+use crossy_multi_core::bot::{Bot, BotParams, BotSearch};
+use crossy_multi_core::crossy_ruleset::{CrossyRulesetFST, GameConfig};
+use crossy_multi_core::timeline::{Timeline, TICK_INTERVAL_US};
+use crossy_multi_core::{PlayerId, PlayerInputs, Pos};
+
+struct CountingAllocator;
+
+static COUNTING : AtomicBool = AtomicBool::new(false);
+static ALLOCATIONS : AtomicUsize = AtomicUsize::new(0);
+
+unsafe impl GlobalAlloc for CountingAllocator {
+    unsafe fn alloc(&self, layout : Layout) -> *mut u8 {
+        if COUNTING.load(Ordering::Relaxed) {
+            ALLOCATIONS.fetch_add(1, Ordering::Relaxed);
+        }
+        unsafe { System.alloc(layout) }
+    }
+
+    unsafe fn dealloc(&self, ptr : *mut u8, layout : Layout) {
+        unsafe { System.dealloc(ptr, layout) }
+    }
+
+    unsafe fn realloc(&self, ptr : *mut u8, layout : Layout, new_size : usize) -> *mut u8 {
+        if COUNTING.load(Ordering::Relaxed) {
+            ALLOCATIONS.fetch_add(1, Ordering::Relaxed);
+        }
+        unsafe { System.realloc(ptr, layout, new_size) }
+    }
+}
+
+#[global_allocator]
+static GLOBAL : CountingAllocator = CountingAllocator;
+
+#[test]
+fn thinking_does_not_allocate() {
+    // The allocator does count.
+    COUNTING.store(true, Ordering::Relaxed);
+    let boxed = std::hint::black_box(Box::new(1u64));
+    COUNTING.store(false, Ordering::Relaxed);
+    drop(boxed);
+    assert!(ALLOCATIONS.swap(0, Ordering::Relaxed) > 0, "the counting allocator didn't count");
+
+    let mut config = GameConfig::default();
+    config.bypass_lobby = true;
+
+    let mut timeline = Timeline::from_seed(config, "survey9");
+    let mut bots = Vec::new();
+    for i in 0..4u8 {
+        let id = PlayerId(i + 1);
+        timeline.add_player(id, Pos::new_coord(5 + i as i32 * 2, 10));
+        bots.push(Bot::new(id, BotParams::default()));
+    }
+    let mut search = BotSearch::new();
+
+    let mut searched = 0;
+    for _ in 0..(600 + 3600) {
+        let mut inputs = PlayerInputs::new();
+        for bot in bots.iter_mut() {
+            COUNTING.store(true, Ordering::Relaxed);
+            let input = search.think(bot, timeline.top_state(), &timeline.map);
+            COUNTING.store(false, Ordering::Relaxed);
+            inputs.set(bot.player_id, input);
+            if search.last.expanded > 0 {
+                searched += 1;
+            }
+        }
+        timeline.tick(Some(inputs), TICK_INTERVAL_US);
+    }
+
+    assert!(searched > 0, "the bots never searched");
+    assert!(!matches!(timeline.top_state().rules_state.fst, CrossyRulesetFST::Lobby { .. }), "never left the lobby");
+    assert_eq!(ALLOCATIONS.load(Ordering::Relaxed), 0, "thinking allocated");
+}
