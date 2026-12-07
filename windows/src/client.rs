@@ -6,6 +6,11 @@ use std::mem::MaybeUninit;
 use crate::config_types::ConfigColor;
 use crate::reflection::ReflectionScene;
 
+// Rows beyond the screen that cars and logs are kept for: above, enough for the whole of a road partly on screen
+// and its air (road_air.rs: at most 10 rows and 2 of air); below, a couple (and props below that are pruned).
+const NEAR_ROWS_ABOVE: i32 = 12;
+const NEAR_ROWS_BELOW: i32 = 2;
+
 pub struct Client {
     t: i32,
 
@@ -425,7 +430,11 @@ impl Client {
         self.entities.lillipads.inner.clear();
 
         //let rows = self.timeline.map.get_row_view(top.get_round_id(), top.rules_state.fst.get_screen_y());
-        let pub_cars = self.timeline.map.get_cars(top.get_round_id(), top.time_us);
+        // Only the roads and rivers on and near the screen: every one generated so far this round would grow without
+        // limit as the round goes on (and so would everything that loops over cars and logs).
+        let near_rows_min = self.camera.y as i32 / 8 - NEAR_ROWS_ABOVE;
+        let near_rows_max = self.camera.y as i32 / 8 + 20 + NEAR_ROWS_BELOW;
+        let pub_cars = self.timeline.map.get_cars_in_rows(top.get_round_id(), top.time_us, near_rows_min, near_rows_max);
         for pub_car in pub_cars {
             let car_id = self.entities.create_entity(Entity {
                 id: 0,
@@ -436,7 +445,7 @@ impl Client {
             car.flipped = pub_car.2;
         }
 
-        let pub_lillies = self.timeline.map.get_lillipads(top.get_round_id(), top.time_us);
+        let pub_lillies = self.timeline.map.get_lillipads_in_rows(top.get_round_id(), top.time_us, near_rows_min, near_rows_max);
         for pub_lilly in pub_lillies.iter() {
             let lilly_id = self.entities.create_entity(Entity {
                 id: 0,
@@ -501,7 +510,8 @@ impl Client {
 
         self.big_text_controller.tick(&self.timeline, &self.entities.players, &transitions, &new_players, self.camera.y);
 
-        let camera_y_max = top.rules_state.fst.get_screen_y() as f32 + 200.0;
+        // The bottom of the screen in world pixels, plus a margin: what's further down can go. (screen_y is in rows.)
+        let camera_y_max = ((top.rules_state.fst.get_screen_y() + 20 + NEAR_ROWS_BELOW) * 8) as f32;
         self.entities.bubbles.prune_dead(camera_y_max);
         self.entities.props.prune_dead(camera_y_max);
         self.entities.dust.prune_dead(camera_y_max);

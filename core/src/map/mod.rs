@@ -144,6 +144,19 @@ impl Map {
         guard.get(round).get_lillipads(time_us)
     }
 
+    // The cars on roads in rows y_min to y_max (inclusive): what's on and near the screen, without working out the
+    // cars of every road generated so far this round (which grow without limit as a round goes on).
+    pub fn get_cars_in_rows(&self, round : u8, time_us : u32, y_min : i32, y_max : i32) -> Vec<ObstaclePublic> {
+        let mut guard = self.inner.lock().unwrap();
+        guard.get(round).get_cars_in_rows(time_us, y_min, y_max)
+    }
+
+    // The logs on rivers in rows y_min to y_max (inclusive), as get_cars_in_rows.
+    pub fn get_lillipads_in_rows(&self, round : u8, time_us : u32, y_min : i32, y_max : i32) -> Vec<ObstaclePublic> {
+        let mut guard = self.inner.lock().unwrap();
+        guard.get(round).get_lillipads_in_rows(time_us, y_min, y_max)
+    }
+
     pub fn collides_car(&self, time_us : u32, round : u8, pos : CoordPos) -> bool {
         let mut guard = self.inner.lock().unwrap();
         guard.get_mut(round).generate_to_y(RowId::from_y(pos.y));
@@ -568,6 +581,26 @@ impl MapRound {
                 }
             }
         }
+    }
+
+    fn get_cars_in_rows(&self, time_us : u32, y_min : i32, y_max : i32) -> Vec<ObstaclePublic> {
+        let mut cars = Vec::with_capacity(8);
+        for (y, road) in &self.roads {
+            if *y >= y_min && *y <= y_max {
+                cars.extend(road.get_cars_public(time_us));
+            }
+        }
+        cars
+    }
+
+    fn get_lillipads_in_rows(&self, time_us : u32, y_min : i32, y_max : i32) -> Vec<ObstaclePublic> {
+        let mut lillipads = Vec::with_capacity(32);
+        for (y, river) in self.rivers.iter() {
+            if *y >= y_min && *y <= y_max {
+                lillipads.extend(river.get_lillipads_public(time_us));
+            }
+        }
+        lillipads
     }
 
     fn get_cars(&self, time_us : u32) -> Vec<ObstaclePublic> {

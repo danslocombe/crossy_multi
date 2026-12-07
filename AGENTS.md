@@ -49,10 +49,16 @@ Ticks are `Client::tick`s (60 a second), numbered from 1 after setup; with one t
 The in-game console opens with backtick. It's ported from Crunda's `client_lib/console_lib.rs` into `windows/src/console_lib.rs`; keep that file close to Crunda's so later changes port across. It has cursor editing, history (Up/Down, saved to `console.history`), Tab argument autocomplete (`AutocompleteHandler`), and appends everything it prints to `log.txt`; both live in the settings storage folder (`%APPDATA%/crossy`, `~/.crossy` on Linux). Commands are registered in `init_console` in `windows/src/console.rs` as `fn do_x(args: &[&str], client: &mut Client)`; `help` lists them. Useful ones:
 
 - `goto` / `goto <scene> [<mark>[+N]]` — list the scenes / restart on a scene; with a mark, replay its inputs as fast as possible to that moment, then you have control. `play <scene>` plays its inputs at real speed then hands over; `stop` ends that early. See Scenes.
+- `invincible [on|off]` — nobody dies and nothing blocks (dev only, for scripted long runs).
+- `perf_dump [path]` — the debug events' timings as CSV (F1 shows them on screen).
 - `start_round [players]` — leave the title screen, join players bound to arrows, wasd, pad0.. and run the simulation (lobby bypassed, no inputs) until the round starts. Lowers `min_players` if fewer players are requested.
 - `skip_title`, `lobby [seed]`, `restart`, `new [seed]`, `win [player]`, `min_players <n>`, `add_player`, `skin [player] <skin>`, `debug`, `trailer_mode`.
 - `start_recording <name>` / `stop_recording` — dump framebuffer PNG frames to `gifs/<name>/`.
 - `get` / `set <key> [value]` / `clear <key>` — config variants (see Config System). `panic [message]` crashes on purpose.
+
+## Profiling
+
+Crunda's debug events are ported (`windows/src/debug_events.rs`, `ring_buffer.rs`, `draw_analysis.rs`; keep them close to Crunda's). Wrap a scope in `let _b = crate::timed_block!("Name");` and it shows as its own line in the **F1** overlay (dev builds: per-block time over the last frames, mean, max, p99, and the 16.7ms line; PageUp/PageDown pick, Insert toggles, Home toggles all). The frame, `Client::tick`'s systems and `draw_game`'s prepasses are already timed. `perf_dump [path]` writes the timings as CSV. For automated runs, `--perf-log <path>` writes each block's mean and entity counts every 60 frames; run a scene at one tick per frame so every tick is drawn, e.g. `roadtoads --test windows/tests/scenes/long_climb.rtt --ticks-per-frame 1 --state-every 1000 --perf-log tmp/perf/long.csv`. `long_climb` climbs for 6000 ticks with `invincible` on (a dev console command and `GameConfig` flag: nobody dies and nothing blocks), so it shows costs that grow over a long round. Debug builds are unoptimised, so absolute numbers are several times a release build's; compare runs of the same build.
 
 ## Functional Tests
 
