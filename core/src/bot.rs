@@ -34,7 +34,8 @@
 //                       once it lands). This is how bots misjudge a gap and die.
 //   horizon_ticks, node_budget: how far ahead it looks.
 //
-// Nothing allocates once a BotSearch is made: the nodes, the open heap and the seen table are fixed size.
+// Thinking doesn't allocate per node or per search: the nodes, the open heap, the seen table, the field and each bot's
+// plan are made once, fixed size (core/tests/bot_alloc.rs).
 
 use std::cmp::Reverse;
 use std::collections::BinaryHeap;

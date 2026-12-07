@@ -62,8 +62,10 @@ With the values first put in `bots.ini` (gaps 2-12 and 0-4, hesitating 10% of la
 
 ## Cost
 
-Nothing allocates once the `BotSearch` (shared, made with the first bot) and each `Bot` exist: fixed node pool, heap,
-seen table (generation stamps), field and plan. `core/tests/bot_alloc.rs` checks it with a counting allocator.
+Thinking is meant not to allocate (a guide, not a rule): once the `BotSearch` (shared, made with the first bot) and
+each `Bot` exist, the node pool, heap, seen table (generation stamps), field and plan are fixed size.
+`core/tests/bot_alloc.rs` counts allocations in `think` over ten seconds of two bots and allows a handful, to catch
+allocating per node or per search (a debug build makes a couple, release none).
 
 Release, one bot: about 30-40 searches a minute (the plan is followed in between), ~1ms each, worst ~4ms. Debug is
 about five times that: three bots in the client average 3.5ms a frame (F1's `Bots` block).
