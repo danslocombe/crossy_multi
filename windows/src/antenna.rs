@@ -2,8 +2,8 @@
 // from the way the bot faces, with a light on the end: green while it's hopping, red while it stands still. Each tick
 // it's pushed back into its bent shape and left to wobble as the player hops, slides and gets pushed. Where it's
 // rooted is one offset per skin (AntennaConfig), in the sprite's pixels: the hop animation moves the head a pixel or
-// two, too fast to see the root not following. Visual only: ticked in tick_visuals, drawn just after the player's
-// sprite (so reflections and clipping get it too).
+// two, too fast to see the root not following. Visual only: ticked in tick_visuals, drawn just before the player's
+// sprite, behind it (and so in reflections and clipping too).
 
 use std::mem::MaybeUninit;
 
@@ -33,7 +33,7 @@ pub struct AntennaConfig {
     pub tip_color: ConfigColor,
     pub light_moving_color: ConfigColor,
     pub light_still_color: ConfigColor,
-    // Per skin, the sprite pixel (from its top left, as drawn facing right) the antenna grows from.
+    // Per skin, the sprite pixel (from its top left, whichever way it faces) the antenna grows from.
     pub frog: V2,
     pub bird: V2,
     pub snake: V2,
@@ -65,12 +65,12 @@ fn skin_offset(cfg: &AntennaConfig, skin: PlayerSkin) -> V2 {
     }
 }
 
-// Where the antenna grows from for a player of this skin whose sprite (width pixels wide) is drawn with its top left
-// at sprite_pos, flipped or not: the middle of the offset pixel's column, at its top.
-pub fn root_for(skin: PlayerSkin, sprite_pos: V2, width: f32, x_flip: bool) -> V2 {
+// Where the antenna grows from for a player of this skin whose sprite is drawn with its top left at sprite_pos: the
+// middle of the offset pixel's column, at its top. The same whichever way the sprite faces (it doesn't jump across
+// the head when the player turns).
+pub fn root_for(skin: PlayerSkin, sprite_pos: V2) -> V2 {
     let offset = skin_offset(antenna_config(), skin);
-    let x = if x_flip { width - 1.0 - offset.x } else { offset.x };
-    sprite_pos + V2::new(x + 0.5, offset.y)
+    sprite_pos + V2::new(offset.x + 0.5, offset.y)
 }
 
 // The way segment i points at rest: leaning back from straight up, more with each segment. A sprite faces right

@@ -445,9 +445,8 @@ impl PlayerLocal {
 
     // Where the antenna grows from: the skin's offset on the sprite as draw draws it.
     pub fn antenna_root(&self) -> V2 {
-        let sprite = sprites::get_sprite(self.skin.sprite)[self.image_index as usize];
         let sprite_pos = V2::new(self.pos.x * 8.0, self.pos.y * 8.0 - 2.0 + self.water_drop);
-        crate::antenna::root_for(self.skin.player_skin, sprite_pos, sprite.width as f32, self.x_flip)
+        crate::antenna::root_for(self.skin.player_skin, sprite_pos)
     }
 
     // The outline of the player's sprite as draw draws it.
@@ -754,14 +753,16 @@ impl IsEntity for PlayerLocal {
         }
 
         sprites::draw("shadow", 0, self.pos.x * 8.0, self.pos.y * 8.0 + self.water_drop);
+
+        // Behind the player.
+        if let Some(antenna) = self.antenna.as_ref() {
+            antenna.draw(self.moving);
+        }
+
         //if (self.image_index != 0) {
         //    println!("image index {}", self.image_index);
         //}
         sprites::draw_with_flip(&self.skin.sprite, self.image_index as usize, self.pos.x * 8.0, self.pos.y * 8.0 - 2.0 + self.water_drop, self.x_flip);
-
-        if let Some(antenna) = self.antenna.as_ref() {
-            antenna.draw(self.moving);
-        }
 
         //export const hat_offsets = [
         //    [3, 4, 2, 1, 2, 2],
