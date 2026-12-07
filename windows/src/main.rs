@@ -47,7 +47,7 @@ mod audio;
 mod rope;
 mod grass;
 mod wear;
-mod heat_haze;
+mod road_air;
 mod title_screen;
 mod raft;
 mod settings;

@@ -35,7 +35,7 @@ pub struct Client {
     pub river_life: crate::river_life::RiverLife,
     pub grass: crate::grass::GrassField,
     pub wear: crate::wear::Wear,
-    pub heat_haze: crate::heat_haze::HeatHaze,
+    pub road_air: crate::road_air::RoadAir,
 
     pub big_text_controller: crate::bigtext::BigTextController,
     pub player_input_controller: PlayerInputController,
@@ -191,7 +191,7 @@ impl Client {
             river_life: crate::river_life::RiverLife::new(),
             grass: crate::grass::GrassField::new(),
             wear: crate::wear::Wear::new(),
-            heat_haze: crate::heat_haze::HeatHaze::load(),
+            road_air: crate::road_air::RoadAir::load(),
             big_text_controller: Default::default(),
             player_input_controller: PlayerInputController::default(),
             prev_rules: Default::default(),
@@ -457,7 +457,7 @@ impl Client {
         self.river_life.tick(&mut self.water, &self.timeline.map);
         self.grass.tick(&self.timeline.map, top.get_round_id(), self.camera.y as i32 / 8, &self.entities.players.inner, &self.entities.cars.inner);
         self.wear.tick(&self.timeline.map, top, self.camera.y as i32 / 8, &self.entities.players.inner);
-        self.heat_haze.tick(&self.timeline.map, top.get_round_id(), self.camera.y as i32 / 8, &self.entities.cars.inner);
+        self.road_air.tick(&self.timeline.map, top.get_round_id(), self.camera.y as i32 / 8, &self.entities.cars.inner, &self.entities.players.inner);
 
         // Players on the water (logs, the raft) sit at its level: wall_px lower, blended across a hop on or off.
         let drop = self.water.wall_px();
@@ -545,13 +545,13 @@ impl Client {
         self.grass.draw_back();
     }}
 
-    // The ground into the heat haze's target, before the main pass, which draws it back bent by the heat over the
-    // roads (HeatHaze::draw). Nothing if no road is on screen.
+    // The ground into the road air's target, before the main pass, which draws it back bent by the hot air over the
+    // roads (RoadAir::draw_haze). Nothing if no road is on screen.
     pub unsafe fn draw_heat_prepass(&self) { unsafe {
-        if !self.heat_haze.active() {
+        if !self.road_air.active() {
             return;
         }
-        raylib_sys::BeginTextureMode(self.heat_haze.ground_target());
+        raylib_sys::BeginTextureMode(self.road_air.ground_target());
         raylib_sys::ClearBackground(BLACK);
         raylib_sys::BeginMode2D(self.camera.to_raylib());
         self.draw_ground(self.camera.y as i32 / 8);
@@ -976,9 +976,10 @@ impl Client {
 
         let screen_y = self.camera.y as i32 / 8;
         self.draw_ground(screen_y);
-        // The ground over the roads, bent by the heat; before the water, which it mustn't draw over.
+        // The ground over the roads, bent by the hot air; before the water, which it mustn't draw over.
         let camera = self.camera.to_raylib();
-        self.heat_haze.draw(V2::new(camera.target.x, camera.target.y), self.visual_effects.t as f32);
+        let camera_target = V2::new(camera.target.x, camera.target.y);
+        self.road_air.draw_haze(camera_target, self.visual_effects.t as f32);
 
         let blocks = crate::reflection::water_blocks(&self.timeline.map, top.get_round_id(), screen_y);
         if !blocks.is_empty() {
@@ -1025,6 +1026,7 @@ impl Client {
 
         self.draw_entities(true);
         self.draw_sail_cutouts();
+        self.road_air.draw_fumes(camera_target);
 
         raylib_sys::EndMode2D();
 
