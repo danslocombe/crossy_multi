@@ -491,7 +491,10 @@ fn update_screen_y(mut screen_y : i32, player_states : &PlayerIdMap<PlayerState>
     screen_y
 }
 
-fn should_kill(time_us : u32, round_id : u8, map : &Map, player_state : &PlayerState, screen_y : i32, ruleset_fst: &CrossyRulesetFST) -> bool{
+// Whether the rules kill this player this tick: in a river, hit by a car (at where they're hopping to, to be
+// generous), carried off the screen on a log, or fallen off the bottom of the screen. Only reads, so bots can ask
+// about future ticks.
+pub fn should_kill(time_us : u32, round_id : u8, map : &Map, player_state : &PlayerState, screen_y : i32, ruleset_fst: &CrossyRulesetFST) -> bool{
     // TODO also check position you are moving to
     //if let Stationary = player_state.move_state {
         match &player_state.pos {
@@ -499,13 +502,11 @@ fn should_kill(time_us : u32, round_id : u8, map : &Map, player_state : &PlayerS
                 let CoordPos{x : _x, y} = *coord_pos;
                 const SCREEN_KILL_BUFFER : i32 = 4;
                 if y > screen_y + crate::SCREEN_SIZE + SCREEN_KILL_BUFFER {
-                    debug_log!("Killing, off the end of the screen {:?} {:?}", player_state.id, player_state.pos);
                     return true;
                 }
 
                 let row = map.get_row(round_id, y);
                 if let RowType::River(_) = row.row_type {
-                    debug_log!("Killing, walked into river {:?} {:?}", player_state.id, player_state.pos);
                     return true;
                 }
 
@@ -544,7 +545,9 @@ fn kill_players(time_us : u32, round_id : u8, alive_states : &mut PlayerIdMap<Al
             continue;
         }
 
-        if should_kill(time_us, round_id, map, player_states.get(id).unwrap(), screen_y, ruleset_fst) {
+        let player_state = player_states.get(id).unwrap();
+        if should_kill(time_us, round_id, map, player_state, screen_y, ruleset_fst) {
+            debug_log!("Killing {:?} at {:?}", id, player_state.pos);
             alive_states.set(id, AliveState::Dead);
         }
     }

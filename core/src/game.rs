@@ -369,21 +369,14 @@ impl GameState {
                 continue;
             }
 
-            let mut pushes = Vec::new();
-
             let player_input = self.player_inputs.get(id);
 
             // We can safely unwrap as we are iterating over valid_ids()
-            let player_state = self.player_states.get(id).unwrap();
+            let (stepped, push) = self.player_states.get(id).unwrap().step(&self.step_context(), player_input, dt_us, map);
+            self.set_player_state(id, stepped);
 
-            let iterated = player_state.tick_iterate(self, player_input, dt_us, &mut pushes, map);
-
-            self.set_player_state(id, iterated);
-
-            // @TODO do we want to iterate all pushes?
-            if let Some(push) = pushes.first() {
-                let player_state = self.get_player(push.id).unwrap();
-                let pushed = player_state.push(push, self, map);
+            if let Some(push) = push {
+                let pushed = self.get_player(push.id).unwrap().push(&push, &self.step_context(), map);
                 self.set_player_state(push.id, pushed);
             }
         }
@@ -391,35 +384,13 @@ impl GameState {
         self.rules_state = self.rules_state.tick(dt_us, self.time_us, &mut self.player_states, map);
     }
 
-    pub fn space_occupied_with_player(&self, pos : Pos, ignore_id : Option<PlayerId>) -> bool {
-        for (_, player) in self.player_states.iter().filter(|(id, _)| Some(*id) != ignore_id) {
-            if player.pos == pos {
-                return true;
-            }
-            else {
-                match &player.move_state {
-                    MoveState::Moving(moving_state) => {
-                        if moving_state.target == pos {
-                            return true;
-                        }
-                    },
-                    _ => {},
-                }
-            }
-        }
-
-        false 
-    }
-
-    pub(crate) fn can_push(&self, id : PlayerId, dir : Input, time_us : u32, rule_state : &RulesState, map : &Map) -> bool {
-        let player = self.get_player(id).unwrap();
-
-        match map.try_apply_input(time_us, &rule_state, &player.pos, dir)
-        {
-            Some(new_pos) => {
-                !self.space_occupied_with_player(new_pos, Some(id))
-            }
-            _ => false,
+    // What a player's step reads from this state: its time, rules and players.
+    pub fn step_context(&self) -> StepContext<'_> {
+        StepContext {
+            time_us : self.time_us,
+            frame_id : self.frame_id,
+            rules_state : &self.rules_state,
+            player_states : &self.player_states,
         }
     }
 }
@@ -429,11 +400,23 @@ impl GameState {
 mod tests {
     use super::*;
 
-    // The lobby's map, generated as the Timeline would for the start of a game.
+    // The lobby's map, generated as the Timeline would for the start of a game. The tests' players stand on its open
+    // ground (x 2 to 17, y 4 to 13).
     fn test_map() -> Map {
         let mut map = Map::new(0);
         map.generate_ahead(0, 0);
         map
+    }
+
+    fn assert_pushes(state : &GameState, pusher : PlayerId, pushed : PlayerId) {
+        match state.get_player(pusher).unwrap().move_state {
+            MoveState::Moving(moving_state) => assert_eq!(moving_state.push_info.pushing, Some(pushed)),
+            MoveState::Stationary => panic!("{:?} not moving", pusher),
+        }
+        match state.get_player(pushed).unwrap().move_state {
+            MoveState::Moving(moving_state) => assert_eq!(moving_state.push_info.pushed_by, Some(pusher)),
+            MoveState::Stationary => panic!("{:?} not pushed", pushed),
+        }
     }
 
     fn make_gamestate(states : Vec<PlayerState>) -> GameState {
@@ -455,7 +438,7 @@ mod tests {
                 id : PlayerId(0),
                 move_state : MoveState::Stationary,
                 move_cooldown : 0,
-                pos : Pos::new_coord(0, 0),
+                pos : Pos::new_coord(5, 6),
             }
         ];
 
@@ -469,7 +452,7 @@ mod tests {
         let new_player = new.get_player(PlayerId(0)).unwrap();
         match &new_player.move_state {
             MoveState::Moving(state) => {
-                assert_eq!(state.target, Pos::new_coord(0, 1));
+                assert_eq!(state.target, Pos::new_coord(5, 7));
                 assert_eq!(state.remaining_us, MOVE_DUR);
             }
             _ => panic!("Not moving"),
@@ -484,13 +467,13 @@ mod tests {
                 id : PlayerId(0),
                 move_state : MoveState::Stationary,
                 move_cooldown : 0,
-                pos : Pos::new_coord(0, 0),
+                pos : Pos::new_coord(5, 6),
             },
             PlayerState {
                 id : PlayerId(1),
                 move_state : MoveState::Stationary,
                 move_cooldown : 0,
-                pos : Pos::new_coord(1, 0),
+                pos : Pos::new_coord(6, 6),
             },
         ];
 
@@ -504,7 +487,7 @@ mod tests {
         let new_player = new.get_player(PlayerId(0)).unwrap();
         match &new_player.move_state {
             MoveState::Moving(state) => {
-                assert_eq!(state.target, Pos::new_coord(0, 1));
+                assert_eq!(state.target, Pos::new_coord(5, 7));
                 assert_eq!(state.remaining_us, MOVE_DUR);
             }
             _ => panic!("Not moving"),
@@ -512,54 +495,21 @@ mod tests {
     }
 
     #[test]
-    fn move_blocked_other_moving()
+    // Hopping into a player who has only just started hopping away pushes them.
+    fn move_into_moving_player_pushes()
     {
         let players = vec![
             PlayerState {
                 id : PlayerId(0),
                 move_state : MoveState::Stationary,
                 move_cooldown : 0,
-                pos : Pos::new_coord(0, 0),
+                pos : Pos::new_coord(5, 6),
             },
             PlayerState {
                 id : PlayerId(1),
-                move_state : MoveState::Moving(MovingState::new(1, Pos::new_coord(1, 1))),
+                move_state : MoveState::Moving(MovingState::new(1, Pos::new_coord(6, 7))),
                 move_cooldown : 0,
-                pos : Pos::new_coord(0, 1),
-            },
-        ];
-
-        let mut inputs = PlayerInputs::default();
-        inputs.set(PlayerId(0), Input::Down);
-
-        let world = make_gamestate(players);
-        let map = test_map();
-        let new = world.simulate(Some(inputs), 100_000, &map);
-
-        let new_player = new.get_player(PlayerId(0)).unwrap();
-        match new_player.move_state {
-            MoveState::Moving(_) => {
-                panic!("Not expected to be moving")
-            }
-            _ => {},
-        }
-    }
-
-    #[test]
-    fn move_blocked_other_moving_to_pos()
-    {
-        let players = vec![
-            PlayerState {
-                id : PlayerId(0),
-                move_state : MoveState::Stationary,
-                move_cooldown : 0,
-                pos : Pos::new_coord(0, 0),
-            },
-            PlayerState {
-                id : PlayerId(1),
-                move_state : MoveState::Moving(MovingState::new(1, Pos::new_coord(0, 1))),
-                move_cooldown : 0,
-                pos : Pos::new_coord(1, 1),
+                pos : Pos::new_coord(5, 7),
             },
         ];
 
@@ -570,12 +520,35 @@ mod tests {
         let map = test_map();
         let new = world.simulate(Some(inputs), 10_000, &map);
 
-        let new_player = new.get_player(PlayerId(0)).unwrap();
-        match new_player.move_state {
-            MoveState::Moving(_) => {
-                panic!("Not expected to be moving")
-            }
-            _ => {},
-        }
+        assert_pushes(&new, PlayerId(0), PlayerId(1));
+    }
+
+    #[test]
+    // Hopping to where another player is hopping to pushes them on.
+    fn move_to_same_target_pushes()
+    {
+        let players = vec![
+            PlayerState {
+                id : PlayerId(0),
+                move_state : MoveState::Stationary,
+                move_cooldown : 0,
+                pos : Pos::new_coord(5, 6),
+            },
+            PlayerState {
+                id : PlayerId(1),
+                move_state : MoveState::Moving(MovingState::new(1, Pos::new_coord(5, 7))),
+                move_cooldown : 0,
+                pos : Pos::new_coord(6, 7),
+            },
+        ];
+
+        let mut inputs = PlayerInputs::default();
+        inputs.set(PlayerId(0), Input::Down);
+
+        let world = make_gamestate(players);
+        let map = test_map();
+        let new = world.simulate(Some(inputs), 10_000, &map);
+
+        assert_pushes(&new, PlayerId(0), PlayerId(1));
     }
 }
