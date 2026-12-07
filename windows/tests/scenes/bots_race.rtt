@@ -1,0 +1,8 @@
+# Two bots race until one falls behind (tick 8762); the round ends far up the level and the next one starts (9003):
+# the camera, still up where round 1 ended, must stay within what round 2 has generated. Slow (~70s in test mode).
+seed four_bots
+ticks 9100
+controllers 1
+start lobby
+command add_bot 2
+command start_round 2

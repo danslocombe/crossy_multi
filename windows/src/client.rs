@@ -1257,6 +1257,13 @@ impl Camera {
             self.y = dan_lerp(self.y, self.target_y * 8.0, self.k);
         }
 
+        // Never further above the rules' screen than the map is generated: when a new round starts the camera is
+        // still up where the last one ended, and jumps down to here (then pans down to the start as usual).
+        if let Some(rules_state) = m_rules_state {
+            let min_y = ((rules_state.fst.get_screen_y() - CAMERA_MAX_ROWS_ABOVE_SCREEN) * 8) as f32;
+            self.y = self.y.max(min_y);
+        }
+
         self.x_mod = self.x;
         self.y_mod = self.y;
 
