@@ -1,7 +1,16 @@
-# Crunda port and tooling: progress
+# Crunda port, tooling and visual effects: progress
 
-December 2026, branch `multiplayer-replay-plan` (pushed; not merged to `main`). `AGENTS.md` is the
-day-to-day reference; this is the record of what changed and why.
+`AGENTS.md` is the day-to-day reference; this is the record of what changed and why.
+
+## Where the branches are (December 2026)
+
+| Branch | State |
+|---|---|
+| `main` | Everything up to reflections about where things stand, with ice reflections and their falloff (`84c2404`). |
+| `snow` | `main` plus snow on the ice (drifts, swept paths, drawn in one pass). Pushed, not merged. |
+| `perf` | `snow` plus profiling (Crunda's debug events, `--perf-log`, `long_climb`) and pruning off-screen cars, logs and props. Pushed, not merged; the one to merge next (it includes `snow`). |
+| `multiplayer-replay-plan`, `multiplayer-replay-prototype` | The multiplayer investigation (below). Separate. |
+| `river-water`, `heat-haze`, `reflections` | Merged into `main`; kept for history. |
 
 ## Why
 
@@ -23,8 +32,36 @@ never let a change in one game break the other.
 | - | `windows` crate moved to Rust edition 2024 (Crunda's), so Crunda code copies across unchanged. | `2209b89` |
 | 5 | Crunda's config system, complete: `config_manager.rs` (with the edit/flush API and tests), `file_watcher.rs`, `register_config!`, variants (`set`/`get`/`clear`). Client constants moved into `windows/config/*.ini`. `ConfigColor` (pink by default and on a bad value) and `FroggyGenArgs` ranges for spawning; the client moved to Crunda's git froggy-rand while `core` stays on crates.io 0.2.1 so maps and the simulation are unchanged. | `4b98610`, `c48d087`, `ac83fe0` |
 | + | Functional tests: `--test file.rtt` plays per-controller input tracks through the real client in test mode and writes JSON (events, per-tick state, the map); Python `unittest` tests assert on it. `--record` turns real play into a test file. 15 tests, ~30s. | `89ac31d`..`2251b9c` |
-| 6 | Crunda's composite CRT shader (`composite.fs`, `screen_shader.rs`) with every value in `rendering.ini`; RGB grille sized in screen pixels for the 160px framebuffer. Looks as variants: `classic` (default, the original look), `crunda`, `soft`. | `197141f`, `5c18adc` |
-| 7 | Water reflections: Crunda's reflection prepass and `mirror.fs`. A band under the top edge of each river mirrors the far bank; the prepass draws sprites only over a transparent background so the water stays clean; the lobby raft draws on top. Looks as variants: default, `wave`, `mirror`, `dither`, `off`. | `4926aa2`, `20f4e99`, `ffebf5a`, `c0caf91` |
+| 6 | Crunda's composite CRT shader (`composite.fs`, `screen_shader.rs`) with every value in `rendering.ini`; RGB grille sized in screen pixels for the 160px framebuffer. Looks were variants (`classic`, `crunda`, `soft`); later collapsed to Dan's look as the only one (row 15). | `197141f`, `5c18adc` |
+| 7 | Water reflections: Crunda's reflection prepass and `mirror.fs`. A band under the top edge of each river mirrors the far bank; the prepass draws sprites only over a transparent background so the water stays clean; the lobby raft draws on top. Look variants were later dropped (row 15) and the geometry reworked (row 17). | `4926aa2`, `20f4e99`, `ffebf5a`, `c0caf91` |
+
+### Visual effects (`docs/visual-effects.md` is the plan, `docs/river-water.md` the river's detail)
+
+| # | Change | Commits |
+|---|---|---|
+| 8 | Bloom (from Crunda; crowns glow), sprite outlines (the sail cutout), and a darkness lighting try that was removed. | `35ba246`..`ba3c36e` |
+| 9 | Scenes: one `.rtt` format for functional tests, `goto` places and visual checks, with named marks, `scenes.py run/compare` captures, and `goto <scene> <mark>` / `play` in the game (`docs/scenes.md`). | `5b2e4e2`..`0a0ae1f`, `6388ba2` |
+| 10 | River water (`water.rs`, `water.fs`): a CPU wave grid pushed by landings, hops, drownings and log wakes; an underwater layer with depth; drifting patches; the far bank's face with the water lower below it; logs, the raft and players on them at the water's level; underlogs; the near bank clipping players on a river's bottom row. River life (`river_life.rs`): fish, striders. | `ad6798d`..`c8e244d`, `09da2a0` |
+| 11 | Grass from Crunda (`grass.rs`): rope stalks. Path rows grow bushes (fans of stalks) that sway in a breeze, part round players and get swept by cars; stalks rooted low in a row draw in front of players; two colours like the checker. The riverbed grows weed ribbons lying along the current with a travelling wave. | `8110000`..`55b871a` |
+| 12 | Wear (`wear.rs`): worn paths along the tile edges players use; off by default (`set wear on`), not yet settled on. A per-tile footprint version came first and was dropped. | `8d8d484`, `e4bd51e` |
+| 13 | Road markings: yellow edge lines inset from the edges, a dashed centre line where the traffic changes direction (`RoadMarkingsConfig`). | `ef6b8a7` |
+| 14 | Road air (`road_air.rs`, `road_air.fs`, `heat_haze.fs`): a small CPU fluid sim per road. Cars are moving bodies with exhaust, players push the air, hot air rises; the fumes draw in solid bands under the cars and players, and the temperature bends the ground over the road (heat shimmer). Tried first: blending the last frame back over the road (greyed it), and a heat-only grid. | `adf8e08`..`b21bbd4` |
+| 15 | Cleanup before merging: the CRT look collapsed to Dan's values, unshipped variants removed (reflection looks, halo, leaves, deep patches, the mirrors under logs that never showed). | `c3b74ec` |
+| 16 | `river-water` (and later `heat-haze`) fast-forwarded into `main`. | |
+| 17 | Reflections about where things stand: the prepass draws each sprite upside down about its own base (a transform, so draw code doesn't know), fading out 12px below it, and the water samples it as it is, shifted by the bank's height. Trees further back no longer reflect into the middle of the river; players on the bank reflect whole. Reflections on ice. | `da117ce`, `84c2404` |
+| 18 | Snow on the ice (`snow.rs`, `snow.fs`): drifted against the blocks and edges, thin in the open so ice shows; players sweep paths through it; drawn in one pass from a texture. Branch `snow`. | `7a4dacd`..`5f91e01` |
+
+### Performance (branch `perf`)
+
+| # | Change | Commits |
+|---|---|---|
+| 19 | Profiling from Crunda: `debug_events.rs` (`timed_block!`), the F1 overlay (`draw_analysis.rs`), `perf_dump`; `--perf-log <path>` for automated runs; `long_climb.rtt` (6000 ticks of climbing, with the dev-only `invincible` switch: nobody dies, nothing blocks). It showed frame time growing over a round: about 9ms to 37ms (debug) as cars, logs and props piled up. | `d7e25c2` |
+| 20 | Pruning: cars and logs only for rows near the screen (core `get_cars_in_rows` / `get_lillipads_in_rows`), props pruned below the screen (the check mixed rows and pixels), water wakes compare logs a row at a time. `long_climb`'s last 1000 frames: 37ms to 11ms (debug); all scenes capture identically. | `bfeeb97`, `d9a1629` |
+
+What's left per frame depends on what's on screen, not how far a round has gone: in a debug build the road air (up to
+about 6ms with several roads), the reflection prepass (1 to 2.5ms; it flushes the batch per mirrored object) and the
+water simulation (up to about 1.7ms). Release builds are several times faster; `opt-level = 1` for dev builds and
+fewer pressure passes in the road air are the cheap next steps.
 
 The earlier multiplayer investigation (`575ec68`, `docs/multiplayer*`) is on the same branch. The replay-first
 prototype that followed it (the `replay/` crate and the `replay` console command) is in a local stash
@@ -41,7 +78,14 @@ prototype that followed it (the `replay/` crate and the `replay` console command
 | Functional tests | `windows/src/functional_test.rs`; `windows/tests/functional/` (`rt.py`, `*.rtt`, `test_*.py`); spec in `docs/functional-tests-spec.md` |
 | Frame | `draw_game` in `main.rs`: reflection prepass, `Client::draw` into the 160x160 framebuffer, screen shader to the window |
 | Screen shader | `windows/src/screen_shader.rs`, `windows/resources/shaders/composite.fs` |
-| Reflections | `windows/src/reflection.rs`, `windows/resources/shaders/mirror.fs` |
+| Reflections | `windows/src/reflection.rs`, `windows/resources/shaders/mirror.fs`, `reflect_prepass.fs` |
+| Scenes | `windows/src/scene.rs`, `windows/tests/scenes/*.rtt`, `scenes.py`; `docs/scenes.md` |
+| River | `windows/src/water.rs`, `river_life.rs`; `water.fs`; `docs/river-water.md` |
+| Grass and weeds | `windows/src/grass.rs`, `rope.rs` |
+| Roads | road markings in `client.rs`; `windows/src/road_air.rs`; `road_air.fs`, `heat_haze.fs` |
+| Ice | `windows/src/snow.rs`, `snow.fs`; reflections in `reflection.rs` |
+| Wear | `windows/src/wear.rs` (off by default) |
+| Profiling | `windows/src/debug_events.rs`, `draw_analysis.rs`, `perf_log.rs`, `ring_buffer.rs`; `long_climb.rtt` |
 
 ## How to use it
 
@@ -51,7 +95,11 @@ python -m unittest discover -s windows/tests/functional -v                # func
 python windows/tests/functional/rt.py windows/tests/functional/car_death.rtt --map
 windows/target/debug/roadtoads.exe --record tmp/game.rtt --seed rec1 --start lobby
 windows/target/debug/roadtoads.exe --seed rt10 -c "start_round 2"
+python windows/tests/scenes/scenes.py run rivers --capture go+100 --tag before      # then --tag after, compare
+windows/target/debug/roadtoads.exe --test windows/tests/scenes/long_climb.rtt --ticks-per-frame 1 --state-every 1000 --perf-log tmp/perf/long.csv
 ```
+
+In the game: F1 shows the per-block timings (dev builds); `goto <scene> [mark]`, `play <scene>`.
 
 Console (backtick): `help`, `start_round [n]`, `skip_title`, `set <variant> [value]` / `clear <variant>` /
 `get`, plus the older `lobby`, `new`, `win`, `min_players`, `skin`. Any `windows/config/*.ini` edit reloads live.
@@ -74,3 +122,10 @@ Console (backtick): `help`, `start_round [n]`, `skip_title`, `set <variant> [val
   failures to check and re-record.
 - **Never ask the map for rows below y = 20.** It generates forever.
 - The Steam and no-Steam builds write the same exe; build `--no-default-features` before running tests.
+- **Visual effects are client-only and tick-driven** (`FroggyRand` keyed off ticks, rows and positions; state
+  stepped in `Client::tick`, drawing only reads), so scene captures are identical run to run and at any tick rate.
+  The one effect that read the last drawn frame (the feedback heat haze) was dropped.
+- **Grids anchored to world rows** (water, wear, snow, the road air per road) scroll with the camera and drop what
+  leaves; cars and logs are only made for rows near the screen. Anything per round must stay bounded by the screen,
+  not by how far the round has gone.
+- **`invincible` is dev only.** It changes the round's rules, for scripted long runs.

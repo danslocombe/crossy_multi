@@ -112,6 +112,11 @@ Deaths leave metaball splats: blobs that merge, wobble and slowly settle, instea
 
 ### 7. Fluid sim (design first)
 
+**Status: partly in, over roads only.** `road_air.rs` is a small CPU fluid sim per road (stable fluids, a grid per
+road plus a margin of air): cars are moving bodies with exhaust, players push it, hot air rises; it draws the fumes
+and drives the heat shimmer (item 4). A screen-wide air field (motes, grass, cloth, mist) is still the open question
+below; the per-road grid is a template for it.
+
 Animal Well's signature: an air field that everything visibly moves in. Map it out before building anything.
 
 - **What Crunda has**: `client/src/fluid_sim.rs` and `fluid_advect.fs` / `fluid_render.fs`. It's a GPU velocity field (curl noise plus deflection by displacers) with density, and particles driven by reading the field back to the CPU. The read-back uses async PBOs (`pbo_readback_*`), which are already in Road Toads' `raylib-sys` fork.
@@ -127,6 +132,13 @@ Animal Well's signature: an air field that everything visibly moves in. Map it o
 
 - **Ice**: reflections in the ice and snow that players sweep away are in (`Reflection::draw_ice`, `snow.rs`); frost sparkles with bloom, snowfall slowly refilling swept paths.
 - **Transitions**: Crunda's `transition.fs` and `transition_move.fs`. Today's transitions are strong, so much later if at all.
+
+## Where it's at (December 2026)
+
+Done: 1 (river ripples, depth, wakes), 2 (river life: fish, striders, weeds; no glints or midges), 4 (heat
+shimmer, via the road air), 5 (grass bushes and riverbed weeds), part of 7 (the fluid sim over roads). Also road
+markings, reflections about where things stand, ice reflections, snow on the ice, and wear (off). Not started: 3
+(critters), 6 (gore), the shared wind field. Performance: see `docs/progress.md` (Performance).
 
 ## Suggested order
 
