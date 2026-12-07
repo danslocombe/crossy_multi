@@ -1024,9 +1024,10 @@ impl Client {
         self.big_text_controller.draw_lower();
         self.actor_controller.draw();
 
+        // The fumes under the cars and players, so they stay crisp on top.
+        self.road_air.draw_fumes(camera_target);
         self.draw_entities(true);
         self.draw_sail_cutouts();
-        self.road_air.draw_fumes(camera_target);
 
         raylib_sys::EndMode2D();
 

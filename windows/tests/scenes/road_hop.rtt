@@ -1,0 +1,11 @@
+# Round: p1 hops up to the start line, onto the busy road above (on_road), and one lane further (lane2), among the
+# cars and their fumes. For the road air (fumes pushed by hops and landings). Hop times from
+# scenes.py find-crossing r2.
+seed r2
+ticks 200
+controllers 2
+start round
+mark on_road on hop p1 5
+mark lane2 on hop p1 6
+mark death on death p1
+p1 9w8w8w8w8w42w

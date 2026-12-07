@@ -69,13 +69,14 @@ Bushes and trees come alive when a player hops into or past them.
 
 ### 4. Heat shimmer over roads
 
-**Status: prototype on the `heat-haze` branch** (`road_air.rs`, `road_air.fs`, `heat_haze.fs`, `RoadAirConfig` in
-`effects.ini`): a small CPU fluid sim per road (stable fluids, a grid per road block plus a margin of air, made as
-the road comes on screen). Cars are moving bodies that shove the air and leave eddying wakes, and blow exhaust
-(fumes, heat, a jet); players push it as they hop and puff it out on landing; hot air rises. The fumes draw as
-dithered wisps after the entities; the temperature bends the ground over the road (the ground drawn into its own
-target and drawn back shifted). Earlier tries: blending the last frame back over the road (greyed it into sludge),
-then a heat-only grid (the shimmer without the air moving).
+**Status: in** (`road_air.rs`, `road_air.fs`, `heat_haze.fs`, `RoadAirConfig` in `effects.ini`): a small CPU fluid
+sim per road (stable fluids, a grid per road block plus a margin of air, made as the road comes on screen). Cars
+are moving bodies that shove the air and leave eddying wakes, and blow exhaust (fumes, heat, a jet); players push
+it as they hop and puff it out on landing; hot air rises. The fumes draw in solid bands by density, under the cars
+and players; the temperature bends the ground over the road (the ground drawn into its own target and drawn back
+shifted). Tried and dropped: blending the last frame back over the road (greyed it into sludge); a heat-only grid
+(the shimmer without the air moving); dithered and smoothly transparent fumes (the banded look shipped); fumes
+over the cars (hid them).
 
 - A slight wobble (sub-pixel, scanline by scanline) over road rows only, stronger when the screen is calm.
 - **How**: either a pass in `Client::draw` that redraws the road rows with per-line offsets, or a road mask passed to `composite.fs`. The framebuffer pass keeps it pixel-crisp and in captures; try that first.

@@ -10,7 +10,7 @@
 // - Temperature: cars and their exhaust heat the air, the road warms it a little; hot air rises (buoyancy) and
 //   cools. It drives the heat shimmer.
 //
-// Drawing: the fumes as dithered wisps over everything on the road (faint, never hiding a car or a player); the
+// Drawing: the fumes in solid bands over the road, under the cars and players (so they stay crisp); the
 // shimmer bends the ground over the roads by the temperature (resources/shaders/heat_haze.fs, the ground from
 // Client::draw_heat_prepass). Drives off tick state only: captures are the same at any tick rate, and drawing
 // changes nothing.
@@ -44,8 +44,10 @@ pub struct RoadAirConfig {
     pub exhaust_fumes: f32,
     pub exhaust_heat: f32,
     pub exhaust_speed: f32,
-    // Players: how much the cells under a hopping player take their velocity; landing pushes the air out by
-    // land_push (cells a tick) within land_radius pixels.
+    // Players: while hopping, the air within player_radius pixels of them is pulled towards their velocity by
+    // player_drag (at their centre, fading to nothing at the edge), so they push a region of air the way they go;
+    // landing pushes the air out by land_push (cells a tick) within land_radius pixels.
+    pub player_radius: f32,
     pub player_drag: f32,
     pub land_push: f32,
     pub land_radius: f32,
@@ -56,17 +58,8 @@ pub struct RoadAirConfig {
     pub road_heat: f32,
     pub buoyancy: f32,
 
-    // How the fumes draw: FUMES_DITHERED, FUMES_TRANSPARENT or FUMES_THRESHOLD.
-    pub fumes_style: i32,
-    // Dithered and transparent: fumes_color, invisible below fumes_threshold, full (fumes_opacity) at fumes_full;
-    // dithered in fumes_levels steps, transparent smoothly.
-    pub fumes_color: ConfigColor,
-    pub fumes_threshold: f32,
-    pub fumes_full: f32,
-    pub fumes_levels: i32,
-    pub fumes_opacity: f32,
-    // Threshold: solid bands; density from fumes_band_N draws fumes_band_N_color at fumes_band_N_opacity (the
-    // highest band reached wins).
+    // Fumes draw in solid bands, thin to dense: density from fumes_band_N draws fumes_band_N_color at
+    // fumes_band_N_opacity (the highest band reached wins).
     pub fumes_band_1: f32,
     pub fumes_band_1_color: ConfigColor,
     pub fumes_band_1_opacity: f32,
@@ -86,10 +79,6 @@ pub struct RoadAirConfig {
     // Shows the temperature (red) and fumes (blue) instead.
     pub debug_view: bool,
 }
-
-pub const FUMES_DITHERED: i32 = 0;
-pub const FUMES_TRANSPARENT: i32 = 1;
-pub const FUMES_THRESHOLD: i32 = 2;
 
 pub static mut g_road_air_config: MaybeUninit<RoadAirConfig> = MaybeUninit::uninit();
 
@@ -210,6 +199,27 @@ impl AirBlock {
                 self.fumes[i] += fumes;
                 self.temperature[i] += heat;
                 self.u[i] += u;
+            }
+        }
+    }
+
+    // Pulls the air within radius pixels of a world point towards velocity (u, v, cells a tick) by drag at the centre,
+    // fading to nothing at the edge.
+    fn drag_round(&mut self, center: V2, radius: f32, u: f32, v: f32, drag: f32) {
+        if radius <= 0.0 {
+            return;
+        }
+        let (xs, ys) = self.cells_in(center.x - radius, center.y - radius, center.x + radius, center.y + radius);
+        for cy in ys {
+            for cx in xs.clone() {
+                let p = V2::new((cx as f32 + 0.5) * self.cell, self.grid_top + (cy as f32 + 0.5) * self.cell);
+                let d = p.dist(center);
+                if d < radius {
+                    let i = cy * self.w + cx;
+                    let k = drag * (1.0 - d / radius);
+                    self.u[i] += (u - self.u[i]) * k;
+                    self.v[i] += (v - self.v[i]) * k;
+                }
             }
         }
     }
@@ -581,7 +591,8 @@ impl RoadAir {
                     continue;
                 }
                 if player.moving {
-                    block.drag(p.x + 1.0, p.y + 1.0, p.x + 7.0, p.y + 8.0, moved.x / block.cell, moved.y / block.cell, cfg.player_drag.clamp(0.0, 1.0));
+                    let center = p + V2::new(4.0, 4.0);
+                    block.drag_round(center, cfg.player_radius, moved.x / block.cell, moved.y / block.cell, cfg.player_drag.clamp(0.0, 1.0));
                 }
                 if was_moving && !player.moving {
                     block.push_out(feet, cfg.land_push / block.cell, cfg.land_radius);
@@ -630,7 +641,7 @@ impl RoadAir {
         }
     }
 
-    // The fumes, over everything on the roads (faint), after the entities. Inside the main pass's BeginMode2D.
+    // The fumes over the roads, before the entities (cars and players draw on top). Inside the main pass's BeginMode2D.
     pub fn draw_fumes(&self, camera_target: V2) {
         let cfg = road_air_config();
         if !self.active() {
@@ -725,12 +736,6 @@ struct FumesShader {
     loc_screen_size: i32,
     loc_origin: i32,
     loc_size: i32,
-    loc_color: i32,
-    loc_threshold: i32,
-    loc_full: i32,
-    loc_levels: i32,
-    loc_opacity: i32,
-    loc_style: i32,
     loc_bands: i32,
     loc_band_colors: i32,
     loc_debug_view: i32,
@@ -746,12 +751,6 @@ impl FumesShader {
             loc_screen_size: location(shader, "screen_size"),
             loc_origin: location(shader, "origin"),
             loc_size: location(shader, "size"),
-            loc_color: location(shader, "color"),
-            loc_threshold: location(shader, "threshold"),
-            loc_full: location(shader, "full"),
-            loc_levels: location(shader, "levels"),
-            loc_opacity: location(shader, "opacity"),
-            loc_style: location(shader, "style"),
             loc_bands: location(shader, "bands"),
             loc_band_colors: location(shader, "band_colors"),
             loc_debug_view: location(shader, "debug_view"),
@@ -767,16 +766,6 @@ impl FumesShader {
         set_vec2(self.shader, self.loc_screen_size, 160.0, 160.0);
         set_vec2(self.shader, self.loc_origin, origin.x, origin.y);
         set_vec2(self.shader, self.loc_size, block.w as f32 * block.cell, block.h as f32 * block.cell);
-        let c = *cfg.fumes_color;
-        let values = [c.r as f32 / 255.0, c.g as f32 / 255.0, c.b as f32 / 255.0, c.a as f32 / 255.0];
-        unsafe {
-            raylib_sys::SetShaderValue(self.shader, self.loc_color, values.as_ptr().cast(), raylib_sys::ShaderUniformDataType::SHADER_UNIFORM_VEC4 as i32);
-        }
-        set_float(self.shader, self.loc_threshold, cfg.fumes_threshold);
-        set_float(self.shader, self.loc_full, cfg.fumes_full.max(cfg.fumes_threshold + 0.001));
-        set_int(self.shader, self.loc_levels, cfg.fumes_levels.max(1));
-        set_float(self.shader, self.loc_opacity, cfg.fumes_opacity.clamp(0.0, 1.0));
-        set_int(self.shader, self.loc_style, cfg.fumes_style);
         let bands = [cfg.fumes_band_1, cfg.fumes_band_2, cfg.fumes_band_3];
         let mut band_colors = [0.0f32; 12];
         let colors = [
