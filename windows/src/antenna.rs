@@ -28,7 +28,9 @@ pub struct AntennaConfig {
     pub stand: f32,
     pub stand_falloff: f32,
     pub damp: f32,
-    // Root to tip, and the light on the end: while the bot hops, and while it stands still.
+    // Root to tip, and the light on the end: while the bot hops, and while it stands still. The light glows (bloom.rs,
+    // BloomConfig::antenna_glow_opacity) in a disc glow_radius pixels across.
+    pub glow_radius: f32,
     pub stalk_color: ConfigColor,
     pub tip_color: ConfigColor,
     pub light_moving_color: ConfigColor,
@@ -154,14 +156,32 @@ impl Antenna {
         self.rope_world.tick(1.0);
     }
 
+    fn tip(&self) -> V2 {
+        match self.stalk.child_ids.last() {
+            Some(&tip) => self.rope_world.nodes[tip].pos,
+            None => self.root,
+        }
+    }
+
+    fn light(moving: bool) -> raylib_sys::Color {
+        let cfg = antenna_config();
+        if moving { *cfg.light_moving_color } else { *cfg.light_still_color }
+    }
+
     // The light on the end is green while the bot hops (`moving`) and red while it stands.
     pub fn draw(&self, moving: bool) {
         let cfg = antenna_config();
         self.stalk.draw(&self.rope_world, *cfg.stalk_color, *cfg.tip_color);
-        if let Some(&tip) = self.stalk.child_ids.last() {
-            let p = self.rope_world.nodes[tip].pos;
-            let light = if moving { *cfg.light_moving_color } else { *cfg.light_still_color };
-            unsafe { raylib_sys::DrawPixel(p.x.floor() as i32, p.y.floor() as i32, light) };
-        }
+        let p = self.tip();
+        unsafe { raylib_sys::DrawPixel(p.x.floor() as i32, p.y.floor() as i32, Self::light(moving)) };
+    }
+
+    // The light's glow, into the bloom light target (Client::draw_bloom_prepass): a disc round the light's pixel.
+    pub fn draw_glow(&self, moving: bool, opacity: f32) {
+        let cfg = antenna_config();
+        let p = self.tip();
+        let centre = raylib_sys::Vector2 { x: p.x.floor() + 0.5, y: p.y.floor() + 0.5 };
+        let col = crate::sprites::with_opacity(Self::light(moving), opacity);
+        unsafe { raylib_sys::DrawCircleV(centre, cfg.glow_radius * 0.5, col) };
     }
 }

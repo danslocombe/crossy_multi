@@ -625,6 +625,16 @@ impl Client {
                 }
             }
 
+            if cfg.antenna_glow_opacity > 0.0 {
+                for player in self.entities.players.inner.iter() {
+                    if let Some(antenna) = player.antenna.as_ref() {
+                        if player.is_drawn() {
+                            antenna.draw_glow(player.moving, cfg.antenna_glow_opacity);
+                        }
+                    }
+                }
+            }
+
             raylib_sys::EndBlendMode();
             raylib_sys::EndMode2D();
         }
