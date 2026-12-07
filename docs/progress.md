@@ -7,7 +7,7 @@
 | Branch | State |
 |---|---|
 | `main` | Everything: the Crunda port and tooling, scenes, the visual effects (river, grass, wear, road markings and air, reflections, ice and snow) and the performance work (`2f6db6a`). |
-| `bots` | The map without a lock, the step refactor and bots (rows 21 to 25). Not merged yet. |
+| `bots`, `ice-fix` | The map without a lock, the step refactor, bots (rows 21 to 25) and the ice generation fix. Merged into `main` (fast-forward); kept for history. |
 | `multiplayer-replay-plan`, `multiplayer-replay-prototype` | The multiplayer investigation (below). `multiplayer-replay-plan` is in `main`; the prototype is separate. |
 | `river-water`, `heat-haze`, `reflections`, `snow`, `perf` | Merged into `main`; kept for history. |
 

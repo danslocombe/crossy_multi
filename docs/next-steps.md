@@ -32,8 +32,8 @@ biome), and release the full game for free, ideally in time for the Steam couch 
 - **Decide on the replay prototype**: no longer a stash but the branch `multiplayer-replay-prototype` (`ccae424`).
   It predates the console and `main.rs` changes; the functional test harness now covers part of what it was for.
   Its headless core replay is still the right base for any future online multiplayer; keep the branch or drop it.
-- **Some ice sections couldn't be crossed** (7%, `ice_audit` in `core/src/map/tests.rs`). Fixed on the branch
-  `ice-fix` (to merge after `bots`): generation checked each puzzle upside down (the block map's last row is the one
+- **Some ice sections couldn't be crossed** (7%, `ice_audit` in `core/src/map/tests.rs`). Fixed (branch
+  `ice-fix`, merged): generation checked each puzzle upside down (the block map's last row is the one
   it enters from, but it was placed at the top of the section), ignored the walls of the row below (and the row above
   could have wider ones), and let two sections stack (you'd slide from one into the next). Now none of 5738 sections
   over 1000 seeds can't be crossed, and `ice_sections_can_be_crossed` checks 30 seeds with the real step. Every
