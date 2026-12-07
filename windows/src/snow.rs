@@ -1,5 +1,8 @@
-// Snow on the ice: every ice tile starts covered, and players sweep it away where they go, revealing the ice (and
-// its reflections) underneath. A grid of what each game pixel is (snow, swept ice, or a ridge of snow pushed aside)
+// Snow on the ice: drifted against the blocks and the ice's edges and thin in the open, so ice shows between the
+// drifts (and reads as ice), with a stipple of missing pixels at the drifts' edges; players sweep it away where
+// they go, revealing the ice (and its reflections) underneath. A row's drifts are worked out once, when it comes
+// onto the grid: depth falls from full against anything that isn't ice to nothing drift_px away, plus smooth noise
+// fixed to the world; below drift_threshold it's ice, then a stipple_band of thinning stipple, then snow. A grid of what each game pixel is (snow, swept ice, or a ridge of snow pushed aside)
 // over the rows on screen, anchored to world rows like the water's grid, reset each round. Each tick, for each
 // player on the ice, a capsule along the path their feet took since last tick (a hop between tiles, a slide across
 // several) is cleared, its edge ragged by fixed per-pixel noise, and the snow just beside it becomes a ridge.
@@ -27,6 +30,15 @@ pub struct SnowConfig {
     pub edge_noise_px: f32,
     pub ridge_px: f32,
 
+    // Drifts: depth 1 against anything that isn't ice, 0 drift_px away, plus drift_noise times smooth noise
+    // (noise_scale pixels across); ice below drift_threshold, a thinning stipple for stipple_band above it, then
+    // snow.
+    pub drift_px: f32,
+    pub drift_noise: f32,
+    pub noise_scale: f32,
+    pub drift_threshold: f32,
+    pub stipple_band: f32,
+
     // Snow in two tones, alternating by tile like the board's checker; rim_color where snow meets swept ice; the
     // pushed-aside ridges.
     pub snow_0: ConfigColor,
@@ -50,10 +62,14 @@ const GRID_H: usize = GRID_ROWS as usize * 8;
 // The bottom of the level: rows from here down are never ice (and the map must not be asked for them).
 const LEVEL_BOTTOM_ROW: i32 = 20;
 
-// What a pixel is.
+// What a pixel is. UNSET: its row is new to the grid and its drifts haven't been worked out yet.
 const SWEPT: u8 = 0;
 const SNOW: u8 = 1;
 const RIDGE: u8 = 2;
+const UNSET: u8 = 3;
+
+// Rows beyond each end of the grid looked at for the drifts, so the grid's own edge doesn't drift snow.
+const DRIFT_MARGIN_ROWS: i32 = 2;
 
 // A player as the snow saw them last tick.
 struct SeenPlayer {
@@ -65,10 +81,12 @@ pub struct Snow {
     round_id: u8,
     // World row of grid row 0.
     top_row: i32,
-    // Per grid row and column: is that tile ice (snow can lie on it), and has it been swept at all (if not it's
-    // drawn as a whole square).
+    // Per grid row and column: is that tile ice (snow can lie on it), and is any of it not plain snow (drifts,
+    // sweeps; if not it's drawn as a whole square).
     ice_tiles: Vec<bool>,
     touched_tiles: Vec<bool>,
+    // The same as ice_tiles, for DRIFT_MARGIN_ROWS more rows beyond each end of the grid.
+    ice_tiles_margin: Vec<bool>,
     rows_valid: bool,
     // Per pixel: SWEPT, SNOW or RIDGE.
     cover: Vec<u8>,
@@ -82,8 +100,9 @@ impl Snow {
             top_row: 0,
             ice_tiles: vec![false; COLS * GRID_ROWS as usize],
             touched_tiles: vec![false; COLS * GRID_ROWS as usize],
+            ice_tiles_margin: vec![false; COLS * (GRID_ROWS + 2 * DRIFT_MARGIN_ROWS) as usize],
             rows_valid: false,
-            cover: vec![SNOW; GRID_W * GRID_H],
+            cover: vec![UNSET; GRID_W * GRID_H],
             seen_players: Vec::new(),
         }
     }
@@ -94,7 +113,7 @@ impl Snow {
 
         if round_id != self.round_id {
             self.round_id = round_id;
-            self.cover.fill(SNOW);
+            self.cover.fill(UNSET);
             self.touched_tiles.fill(false);
             self.seen_players.clear();
             self.rows_valid = false;
@@ -104,6 +123,7 @@ impl Snow {
         }
         if !self.rows_valid {
             self.find_ice(map, round_id);
+            self.drift_new_rows();
         }
 
         let mut seen = Vec::with_capacity(players.len());
@@ -132,10 +152,11 @@ impl Snow {
     }
 
     fn find_ice(&mut self, map: &Map, round_id: u8) {
-        for r in 0..GRID_ROWS {
-            let row = self.top_row + r;
+        let margin_rows = GRID_ROWS + 2 * DRIFT_MARGIN_ROWS;
+        for m in 0..margin_rows {
+            let row = self.top_row - DRIFT_MARGIN_ROWS + m;
             for x in 0..COLS {
-                self.ice_tiles[r as usize * COLS + x] = false;
+                self.ice_tiles_margin[m as usize * COLS + x] = false;
             }
             if row >= LEVEL_BOTTOM_ROW {
                 continue;
@@ -144,11 +165,114 @@ impl Snow {
                 let wall = state.path_descr.wall_width as i32;
                 for x in 0..COLS as i32 {
                     let block = x <= wall || x >= 19 - wall || state.blocks.get(x);
-                    self.ice_tiles[r as usize * COLS + x as usize] = !block;
+                    self.ice_tiles_margin[m as usize * COLS + x as usize] = !block;
                 }
             }
         }
+        for r in 0..GRID_ROWS as usize {
+            let m = r + DRIFT_MARGIN_ROWS as usize;
+            self.ice_tiles[r * COLS..(r + 1) * COLS].copy_from_slice(&self.ice_tiles_margin[m * COLS..(m + 1) * COLS]);
+        }
         self.rows_valid = true;
+    }
+
+    // Works out the drifts on rows new to the grid (their pixels UNSET): the distance from each ice pixel to the
+    // nearest pixel that isn't ice (a two pass distance transform over the grid plus its margin rows), into a depth.
+    fn drift_new_rows(&mut self) {
+        let cfg = snow_config();
+        let mut any_new = false;
+        for v in self.cover.iter() {
+            if *v == UNSET {
+                any_new = true;
+                break;
+            }
+        }
+        if !any_new {
+            return;
+        }
+
+        let w = GRID_W;
+        let h = (GRID_ROWS + 2 * DRIFT_MARGIN_ROWS) as usize * 8;
+        let far = 1.0e6f32;
+        let mut dist = vec![far; w * h];
+        for y in 0..h {
+            for x in 0..w {
+                if !self.ice_tiles_margin[(y / 8) * COLS + x / 8] {
+                    dist[y * w + x] = 0.0;
+                }
+            }
+        }
+        // Chamfer distance: straight steps 1, diagonal steps 1.414.
+        let diag = std::f32::consts::SQRT_2;
+        for y in 0..h {
+            for x in 0..w {
+                let i = y * w + x;
+                let mut d = dist[i];
+                if x > 0 { d = d.min(dist[i - 1] + 1.0); }
+                if y > 0 {
+                    d = d.min(dist[i - w] + 1.0);
+                    if x > 0 { d = d.min(dist[i - w - 1] + diag); }
+                    if x + 1 < w { d = d.min(dist[i - w + 1] + diag); }
+                }
+                dist[i] = d;
+            }
+        }
+        for y in (0..h).rev() {
+            for x in (0..w).rev() {
+                let i = y * w + x;
+                let mut d = dist[i];
+                if x + 1 < w { d = d.min(dist[i + 1] + 1.0); }
+                if y + 1 < h {
+                    d = d.min(dist[i + w] + 1.0);
+                    if x + 1 < w { d = d.min(dist[i + w + 1] + diag); }
+                    if x > 0 { d = d.min(dist[i + w - 1] + diag); }
+                }
+                dist[i] = d;
+            }
+        }
+
+        let drift_px = cfg.drift_px.max(0.001);
+        let margin_px = DRIFT_MARGIN_ROWS as usize * 8;
+        for gy in 0..GRID_H {
+            for gx in 0..GRID_W {
+                let i = gy * GRID_W + gx;
+                if self.cover[i] != UNSET {
+                    continue;
+                }
+                let world_y = self.top_row * 8 + gy as i32;
+                let d = dist[(gy + margin_px) * w + gx];
+                let depth = (1.0 - d / drift_px).clamp(0.0, 1.0)
+                    + cfg.drift_noise * (smooth_noise(gx as f32, world_y as f32, cfg.noise_scale.max(1.0)) - 0.5);
+                let above = depth - cfg.drift_threshold;
+                self.cover[i] = if above <= 0.0 {
+                    SWEPT
+                }
+                else if cfg.stipple_band > 0.0 && above < cfg.stipple_band {
+                    // Thinning out towards the ice: kept with the chance of how far into the band it is.
+                    if pixel_noise(gx as i32 + 7919, world_y) < above / cfg.stipple_band { SNOW } else { SWEPT }
+                }
+                else {
+                    SNOW
+                };
+            }
+        }
+
+        // Tiles that aren't plain snow draw pixel by pixel.
+        for r in 0..GRID_ROWS as usize {
+            for x in 0..COLS {
+                let mut plain = true;
+                for py in 0..8 {
+                    for px in 0..8 {
+                        if self.cover[(r * 8 + py) * GRID_W + x * 8 + px] != SNOW {
+                            plain = false;
+                        }
+                    }
+                }
+                if !plain {
+                    self.touched_tiles[r * COLS + x] = true;
+                }
+            }
+        }
     }
 
     // Moves the grid so row 0 is world row top_row, keeping what's still on it; new rows start snowed over.
@@ -159,7 +283,7 @@ impl Snow {
         if shift == 0 {
             return false;
         }
-        let mut new_cover = vec![SNOW; GRID_W * GRID_H];
+        let mut new_cover = vec![UNSET; GRID_W * GRID_H];
         let mut new_touched = vec![false; COLS * GRID_ROWS as usize];
         if shift.abs() < GRID_ROWS {
             for r in 0..GRID_ROWS {
@@ -284,4 +408,25 @@ fn pixel_noise(x: i32, y: i32) -> f32 {
     h = h.wrapping_mul(0x85ebca6b);
     h ^= h >> 16;
     (h & 0xffff) as f32 / 65535.0
+}
+
+// Smooth value noise in 0..1 at world pixel (x, y), on a lattice scale pixels apart.
+fn smooth_noise(x: f32, y: f32, scale: f32) -> f32 {
+    let fx = x / scale;
+    let fy = y / scale;
+    let x0 = fx.floor();
+    let y0 = fy.floor();
+    let tx = fx - x0;
+    let ty = fy - y0;
+    // Smoothstep, so the lattice doesn't show.
+    let sx = tx * tx * (3.0 - 2.0 * tx);
+    let sy = ty * ty * (3.0 - 2.0 * ty);
+    let (ix, iy) = (x0 as i32, y0 as i32);
+    let a = pixel_noise(ix, iy);
+    let b = pixel_noise(ix + 1, iy);
+    let c = pixel_noise(ix, iy + 1);
+    let d = pixel_noise(ix + 1, iy + 1);
+    let top = a + (b - a) * sx;
+    let bottom = c + (d - c) * sx;
+    top + (bottom - top) * sy
 }
