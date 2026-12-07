@@ -28,6 +28,7 @@ pub struct BotConfig {
     // The search.
     pub horizon_ticks: i32,
     pub node_budget: usize,
+    pub tick_budget: u32,
     pub climb_rows: i32,
     pub safe_wait_ticks: i32,
     pub h_weight_percent: i32,
@@ -79,6 +80,7 @@ impl Default for BotConfig {
             threat_reach_per_tick: score_to_ticks(params.threat_reach_per_tick),
             horizon_ticks: params.horizon_ticks,
             node_budget: params.node_budget,
+            tick_budget: params.tick_budget,
             climb_rows: params.climb_rows,
             safe_wait_ticks: params.safe_wait_ticks,
             h_weight_percent: params.h_weight_percent,
@@ -103,6 +105,7 @@ impl BotConfig {
             push_cost: ticks_to_score(self.push_cost),
             crowd_per_tick: ticks_to_score(self.crowd_per_tick),
             node_budget: self.node_budget,
+            tick_budget: self.tick_budget,
             h_weight_percent: self.h_weight_percent,
             hop_gap: tick_range(&self.hop_gap),
             hazard_hop_gap: tick_range(&self.hazard_hop_gap),

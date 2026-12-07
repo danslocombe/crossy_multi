@@ -1,6 +1,6 @@
 # Bots
 
-December 2026. Bots are players driven by a search instead of a device: `core/src/bot.rs` (the search, in core so it's
+December 2026. Short status: `docs/bots-status.md`. Bots are players driven by a search instead of a device: `core/src/bot.rs` (the search, in core so it's
 deterministic and tested headless), joined in the client with the console's `add_bot [count]`
 (`PlayerInputController`, `windows/src/player_local.rs`). Scene `bots`: three bots and an idle p1 on seed `survey0`.
 
@@ -86,13 +86,26 @@ With the values first put in `bots.ini` (gaps 2-12 and 0-4, hesitating 10% of la
 
 ## Cost
 
-Thinking is meant not to allocate (a guide, not a rule): once the `BotSearch` (shared, made with the first bot) and
-each `Bot` exist, the node pool, heap, seen table (generation stamps), field and plan are fixed size.
-`core/tests/bot_alloc.rs` counts allocations in `think` over ten seconds of two bots and allows a handful, to catch
-allocating per node or per search (a debug build makes a couple, release none).
+- **Replanning only when it matters.** A bot follows its plan until: it isn't where the plan expected (blocked,
+  pushed), the plan has ended, another player's standing tile (or the one they're hopping to) changed within
+  `REPLAN_NEAR_TILES` (or `hunt_range_tiles`, hunting) of the bot or the rest of its path, or the screen rose near the
+  plan's lowest rows. `ThinkStats::replan` says which. (At first any change to a nearby player's state counted,
+  including their hop's countdown, so a bot near others replanned nearly every tick.)
+- **Waiting out a hop gap is one edge**, not a node a tick (which a long hesitation spent the budget on), and a plan
+  being followed waits across it.
+- **One search a tick between all bots** (`MAX_SEARCHES_PER_TICK`): another that wants one follows its stale plan, or
+  stands at its plan's end, a tick longer; a bot not where it expected always searches.
+- **A search's work is capped** by `tick_budget` (ticks stepped: edges, standing checks, kill checks) as well as
+  `node_budget`, so its time is bounded whatever its nodes cost. A stepped tick costs ~0.1us optimised.
+- **Core is optimised in dev builds** (`[profile.dev.package.crossy_multi_core]` in `windows/Cargo.toml`): searches
+  were ~7x slower unoptimised. Results are identical either way (checked: every scene's states and captures).
+- **Allocation**: thinking is meant not to allocate (a guide, not a rule): the node pool, heap, seen table
+  (generation stamps), fields and plans are made once. `core/tests/bot_alloc.rs` allows a handful over ten seconds of
+  two bots, to catch allocating per node or per search.
 
-Release, one bot: about 30-40 searches a minute (the plan is followed in between), ~1ms each, worst ~4ms. Debug is
-about five times that: three bots in the client average 3.5ms a frame (F1's `Bots` block).
+Numbers (`churn` report: three bots with `bots.ini`'s values and an idle player, release): 2-4 searches a second per
+bot, ~0.1ms a tick on average, the worst search a few ms. In the debug client the F1 `Bots` block went from 3.5ms a
+frame on average (12ms over the worst 60 frames) to 0.1ms (0.8ms).
 
 ## Checks
 
@@ -101,7 +114,8 @@ about five times that: three bots in the client average 3.5ms a frame (F1's `Bot
   left for cars, mistakes made and sometimes fatal).
 - Reports, `cargo test --release <name> -- --ignored --nocapture`: `survey` (one bot, a minute each on 30 seeds: no
   deaths, ~215 rows a minute), `survey_imperfect` (the same with imperfections), `think_timing`, `four_bots` (whole
-  games; the deaths are bots falling off the bottom behind the leader).
+  games; the deaths are bots falling off the bottom behind the leader), `churn` (why and how often bots search, and
+  what it costs), `tick_cost`, `field_cost`.
 - Scenes: `bots` (three bots and an idle p1), `bots_race` (two bots race until round 2 starts far up the level: the
   camera bug the map's read check caught; slow, ~70s).
 

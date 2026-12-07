@@ -78,7 +78,7 @@ fn play(timeline : &mut Timeline, bot_count : u8, ticks : u32, params : &BotPara
                 ThinkOutcome::Goal => run.goals += 1,
                 ThinkOutcome::Best => run.best += 1,
                 ThinkOutcome::NoMoves => run.no_moves += 1,
-                ThinkOutcome::FollowPlan => run.follows += 1,
+                ThinkOutcome::FollowPlan | ThinkOutcome::Deferred => run.follows += 1,
                 ThinkOutcome::Mistake => run.mistakes += 1,
                 ThinkOutcome::Idle => {}
             }
@@ -216,7 +216,7 @@ fn think_timing() {
             let took = start.elapsed();
             match search.last.outcome {
                 ThinkOutcome::Idle => {}
-                ThinkOutcome::FollowPlan | ThinkOutcome::Mistake => follows += 1,
+                ThinkOutcome::FollowPlan | ThinkOutcome::Mistake | ThinkOutcome::Deferred => follows += 1,
                 _ => {
                     searches += 1;
                     total += took;
@@ -538,3 +538,184 @@ fn defensive_bot_keeps_out_of_reach() {
     assert!(defensive < polite, "polite {} defensive {}", polite, defensive);
 }
 
+
+// The values in windows/config/bots.ini when this was written.
+fn ini_params() -> BotParams {
+    let mut params = BotParams::default();
+    params.hop_gap = TickRange { min : 2, max : 12, n : 2 };
+    params.hazard_hop_gap = TickRange { min : 0, max : 4, n : 2 };
+    params.hesitate_chance = 0.1;
+    params.hesitate = TickRange { min : 20, max : 60, n : 2 };
+    params.car_margin_tiles = 0.3;
+    params.mistake_chance = 0.03;
+    params.mistake_max_ticks = 6;
+    params.kill_reward = 60 * SCORE_PER_TICK;
+    params.threat_per_tick = SCORE_PER_TICK;
+    params.threat_reach_per_tick = SCORE_PER_TICK / 4;
+    params
+}
+
+// Not a check, a report: where bots' thinking time goes, as in the bots scene (three bots and an idle player 4).
+// cargo test --release churn -- --ignored --nocapture
+#[test]
+#[ignore]
+fn churn() {
+    churn_with("bots.ini", &ini_params());
+    let mut params = ini_params();
+    params.kill_reward = 0;
+    churn_with("no kill reward", &params);
+    params.threat_per_tick = 0;
+    params.threat_reach_per_tick = 0;
+    churn_with("no kill reward or threats", &params);
+    churn_with("defaults (perfect)", &BotParams::default());
+}
+
+fn churn_with(label : &str, params : &BotParams) {
+    println!("{}:", label);
+    let params = *params;
+    let mut timeline = start_round("survey0", 4);
+    let mut search = BotSearch::new();
+    let mut bots = Vec::new();
+    for i in 0..3u8 {
+        bots.push(Bot::new(PlayerId(i + 1), params));
+    }
+
+    let ticks = 3000;
+    let mut total = std::time::Duration::ZERO;
+    let mut worst_tick = std::time::Duration::ZERO;
+    let mut searches = 0;
+    let mut reasons : Vec<(Replan, u32, std::time::Duration)> = Vec::new();
+    for r in [Replan::NoPlan, Replan::Ended, Replan::NotWhereExpected, Replan::ScreenRose, Replan::OthersMoved] {
+        reasons.push((r, 0, std::time::Duration::ZERO));
+    }
+    let mut field_builds = 0;
+    let mut field_time = std::time::Duration::ZERO;
+    let mut alive_ticks = 0;
+    let mut goals = 0;
+    let mut bests = 0;
+    let mut plan_ticks = 0;
+    let mut worst_search = std::time::Duration::ZERO;
+    let mut worst_stats = ThinkStats::default();
+    let mut ns_per_tick : Vec<f64> = Vec::new();
+    for _ in 0..ticks {
+        for bot in bots.iter() {
+            if timeline.top_state().rules_state.fst.get_player_alive(bot.player_id) == AliveState::Alive {
+                alive_ticks += 1;
+            }
+        }
+        let mut inputs = PlayerInputs::new();
+        let mut tick_time = std::time::Duration::ZERO;
+        for bot in bots.iter_mut() {
+            let start = std::time::Instant::now();
+            let input = search.think(bot, timeline.top_state(), &timeline.map);
+            let took = start.elapsed();
+            tick_time += took;
+            inputs.set(bot.player_id, input);
+            if let Some(replan) = search.last.replan {
+                searches += 1;
+                for entry in reasons.iter_mut() {
+                    if entry.0 == replan {
+                        entry.1 += 1;
+                        entry.2 += took;
+                    }
+                }
+                if search.last.field_built {
+                    field_builds += 1;
+                    field_time += took;
+                }
+                match search.last.outcome {
+                    ThinkOutcome::Goal => goals += 1,
+                    ThinkOutcome::Best => bests += 1,
+                    _ => {}
+                }
+                plan_ticks += search.last.chosen_t;
+                let stepped = search.last.edge_ticks + search.last.stand_ticks;
+                if stepped > 1000 {
+                    ns_per_tick.push(took.as_nanos() as f64 / stepped as f64);
+                }
+                if took > worst_search {
+                    worst_search = took;
+                    worst_stats = search.last;
+                }
+            }
+        }
+        total += tick_time;
+        worst_tick = worst_tick.max(tick_time);
+        timeline.tick(Some(inputs), TICK_INTERVAL_US);
+    }
+
+    println!("{} ticks: mean {:?} a tick, worst {:?}; {} searches ({:.1} a second)", ticks, total / ticks, worst_tick, searches, searches as f64 * 60.0 / ticks as f64);
+    for (reason, count, time) in reasons {
+        println!("  {:?}: {} searches, mean {:?}", reason, count, time / count.max(1));
+    }
+    println!("  field built in {} of them (mean search then {:?})", field_builds, field_time / field_builds.max(1));
+    println!("  worst search {:?}: {:?}", worst_search, worst_stats);
+    ns_per_tick.sort_by(|a, b| a.partial_cmp(b).unwrap());
+    if !ns_per_tick.is_empty() {
+        let n = ns_per_tick.len();
+        println!("  ns a stepped tick (searches over 1000 ticks): min {:.0} median {:.0} 90% {:.0} max {:.0}", ns_per_tick[0], ns_per_tick[n / 2], ns_per_tick[n * 9 / 10], ns_per_tick[n - 1]);
+    }
+    println!("  {:.1} searches per bot second alive ({} bot ticks); goals {} best {}; mean plan {} ticks", searches as f64 * 60.0 / alive_ticks.max(1) as f64, alive_ticks, goals, bests, plan_ticks / searches.max(1) as i32);
+}
+
+// Not a check, a report: the cost of a simulated tick in searches, for one bot alone and with idle players around.
+// cargo test --release tick_cost -- --ignored --nocapture
+#[test]
+#[ignore]
+fn tick_cost() {
+    for players in [1u8, 4] {
+        let mut timeline = start_round("survey0", players);
+        let mut search = BotSearch::new();
+        let mut bot = Bot::new(PlayerId(1), BotParams::default());
+        let mut time = std::time::Duration::ZERO;
+        let mut ticks = 0u64;
+        for _ in 0..1800 {
+            let start = std::time::Instant::now();
+            let input = search.think(&mut bot, timeline.top_state(), &timeline.map);
+            let took = start.elapsed();
+            if search.last.replan.is_some() {
+                time += took;
+                ticks += (search.last.edge_ticks + search.last.stand_ticks) as u64;
+            }
+            let mut inputs = PlayerInputs::new();
+            inputs.set(PlayerId(1), input);
+            timeline.tick(Some(inputs), TICK_INTERVAL_US);
+        }
+        println!("{} players: {} ticks searched in {:?}: {:.0}ns a tick", players, ticks, time, time.as_nanos() as f64 / ticks.max(1) as f64);
+    }
+}
+
+// Not a check, a report: what building the distance field costs. cargo test --release field_cost -- --ignored --nocapture
+#[test]
+#[ignore]
+fn field_cost() {
+    let mut timeline = start_round("survey9", 1);
+    timeline.map.generate_ahead(1, -100);
+    let mut search = BotSearch::new();
+    let state = timeline.top_state();
+    let start = std::time::Instant::now();
+    let mut builds = 0;
+    for screen_y in (-60..0).rev() {
+        search.field.built_for = None;
+        search.field.build(&timeline.map, &state.rules_state, state.time_us, screen_y - FIELD_ROWS_ABOVE_SCREEN, 48);
+        builds += 1;
+    }
+    println!("field build: {:?} each", start.elapsed() / builds);
+
+    // How many sweeps relaxing takes.
+    search.field.built_for = None;
+    search.field.build(&timeline.map, &state.rules_state, state.time_us, -30 - FIELD_ROWS_ABOVE_SCREEN, 48);
+    let tiles = 48 * FIELD_COLS;
+    let mut sweeps = 0;
+    loop {
+        let mut changed = false;
+        for i in 0..tiles {
+            changed |= search.field.relax(i);
+        }
+        sweeps += 1;
+        if !changed || sweeps > 500 {
+            break;
+        }
+    }
+    println!("extra sweeps after build: {}", sweeps);
+}

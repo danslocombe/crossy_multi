@@ -46,3 +46,8 @@ features = [
 
 [target.'cfg(target_os="linux")'.dependencies]
 inotify = { version = "0.10", default-features = false }
+
+# The simulation and the bots optimised even in dev builds: a bot search is ~7x slower unoptimised (tens of ms, a
+# dropped frame). Results are the same either way (no fast-math), so dev and release runs still match.
+[profile.dev.package.crossy_multi_core]
+opt-level = 3

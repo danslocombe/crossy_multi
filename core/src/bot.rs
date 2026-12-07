@@ -109,8 +109,10 @@ pub struct BotParams {
     pub push_cost : i32,
     // Extra score for each tick on a road or river next to (or diagonally next to) a player with a lower id.
     pub crowd_per_tick : i32,
-    // Nodes made per think at most (up to MAX_NODES).
+    // Nodes made per search at most (up to MAX_NODES), and ticks stepped (edges, can_stand checks and kill checks): the
+    // work a search can do, whatever its nodes cost (a wait is a tick, a hop nine, a slide or a kill check dozens).
     pub node_budget : usize,
+    pub tick_budget : u32,
     // How much h counts against g: 100 is plain A*, more is greedier.
     pub h_weight_percent : i32,
 
@@ -150,6 +152,7 @@ impl Default for BotParams {
             push_cost : 300 * SCORE_PER_TICK,
             crowd_per_tick : 2 * SCORE_PER_TICK,
             node_budget : 2048,
+            tick_budget : 20000,
             h_weight_percent : 200,
             hop_gap : TickRange::ZERO,
             hazard_hop_gap : TickRange::ZERO,
@@ -183,11 +186,31 @@ pub enum ThinkOutcome {
     FollowPlan,
     // Pressing a planned hop early, or holding it to press it late.
     Mistake,
+    // Wanted to search, but another bot had this tick: followed its plan, or stood, instead.
+    Deferred,
+}
+
+// Why a bot searched instead of following its plan.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Replan {
+    // No plan (the first think, or the last search found nothing, or the plan was dropped for a mistake).
+    NoPlan,
+    // It got to the end of its plan.
+    Ended,
+    // It isn't where the plan expected (blocked, pushed, or the plan's tick was missed).
+    NotWhereExpected,
+    // The screen rose past what the plan expected.
+    ScreenRose,
+    // Another player near it moved since the plan was made.
+    OthersMoved,
 }
 
 #[derive(Debug, Clone, Copy, Default)]
 pub struct ThinkStats {
     pub outcome : ThinkOutcome,
+    // Why it searched (None if it didn't), and whether it had to build the distance field (the screen moved).
+    pub replan : Option<Replan>,
+    pub field_built : bool,
     pub input : Option<Input>,
     pub expanded : u32,
     pub generated : u32,
@@ -312,10 +335,11 @@ impl DistanceField {
         FieldMove { tile : self.tile(cur.x, cur.y) as u16, ticks : ticks as u16 }
     }
 
-    fn build(&mut self, map : &Map, rules_state : &RulesState, time_us : u32, y_top : i32, rows : i32) {
+    // Builds the field for this screen, unless it already is: whether it did.
+    fn build(&mut self, map : &Map, rules_state : &RulesState, time_us : u32, y_top : i32, rows : i32) -> bool {
         let key = (rules_state.fst.get_round_id(), y_top, rows, rules_state.config.invincible);
         if self.built_for == Some(key) {
-            return;
+            return false;
         }
         self.built_for = Some(key);
         self.y_top = y_top;
@@ -355,6 +379,8 @@ impl DistanceField {
             }
             sweeps += 1;
         }
+
+        true
     }
 
     fn relax(&mut self, i : usize) -> bool {
@@ -484,8 +510,9 @@ impl DistanceField {
 
 pub const MAX_PLAN_STEPS : usize = 512;
 const MAX_PLAYERS : usize = 8;
-// Another player within this many rows changing since the plan was made makes a bot plan again.
-const REPLAN_NEAR_ROWS : i32 = 4;
+// Another player moving within this many tiles (either way) of the bot or the rest of its plan makes it plan again (or
+// within hunt_range_tiles, for a bot that hunts).
+const REPLAN_NEAR_TILES : i32 = 2;
 
 // A node on a bot's plan: where it expects to be standing, and the screen it expects, so many ticks after the plan
 // was made, and what to press then.
@@ -506,8 +533,8 @@ pub struct Bot {
     plan_frame_id : u32,
     plan_len : usize,
     plan : Box<[PlanStep]>,
-    // The players as they were when the plan was made, by id.
-    others : [Option<PlayerState>; MAX_PLAYERS],
+    // Where the players were standing (or hopping to) when the plan was made, by id.
+    others : [Option<Pos>; MAX_PLAYERS],
     // The tick it was last seen landing (standing after moving): hop gaps count from here.
     landed_frame : u32,
     was_moving : bool,
@@ -542,37 +569,79 @@ impl Bot {
         }
     }
 
-    // The step of the plan for now, None if there's no plan or it no longer holds.
-    fn plan_step(&self, state : &GameState, player : &PlayerState) -> Option<usize> {
+    // The step of the plan for now (where it should be standing), if the plan has one.
+    fn plan_index(&self, state : &GameState) -> Option<usize> {
         let elapsed = state.frame_id.wrapping_sub(self.plan_frame_id) as i32;
 
-        // The last step is where the plan ends: plan again from there.
-        let mut index = None;
+        // The step it's at, or waiting on: a wait can be many ticks (to the end of a hop gap), standing as it was.
+        // The last step is where the plan ends, not a step to take.
         for i in 0..self.plan_len.saturating_sub(1) {
-            if self.plan[i].t == elapsed {
-                index = Some(i);
-                break;
+            let at = self.plan[i].t == elapsed;
+            let waiting = self.plan[i].t < elapsed && self.plan[i].input == Input::None && self.plan[i + 1].t > elapsed;
+            if at || waiting {
+                return Some(i);
             }
         }
-        let index = index?;
-        let step = self.plan[index];
+        None
+    }
 
-        if step.expected != *player || state.rules_state.fst.get_screen_y() < step.screen_y {
-            return None;
+    // The step of the plan for now, or why it no longer holds.
+    fn plan_step(&self, state : &GameState, player : &PlayerState) -> Result<usize, Replan> {
+        if self.plan_len == 0 {
+            return Err(Replan::NoPlan);
         }
 
-        let y = player.pos.get_y_grid();
+        let elapsed = state.frame_id.wrapping_sub(self.plan_frame_id) as i32;
+        if elapsed >= self.plan[self.plan_len - 1].t {
+            return Err(Replan::Ended);
+        }
+
+        let index = self.plan_index(state).ok_or(Replan::NotWhereExpected)?;
+        let step = self.plan[index];
+
+        if step.expected != *player {
+            return Err(Replan::NotWhereExpected);
+        }
+
+        // The screen rising only matters if the rest of the plan goes near the bottom of it.
+        let screen_y = state.rules_state.fst.get_screen_y();
+        if screen_y < step.screen_y {
+            let danger_y = screen_y + SCREEN_SIZE + SCREEN_KILL_BUFFER - self.params.bottom_rows;
+            for i in index..self.plan_len {
+                if self.plan[i].expected.pos.get_y_grid() >= danger_y {
+                    return Err(Replan::ScreenRose);
+                }
+            }
+        }
+
+        // Someone moving only matters near the bot or the rest of its path.
+        let near = if self.params.kill_reward > 0 { REPLAN_NEAR_TILES.max(self.params.hunt_range_tiles) } else { REPLAN_NEAR_TILES };
         for (id, other) in state.player_states.iter() {
             if id == self.player_id {
                 continue;
             }
-            let moved = self.others[id.0 as usize] != Some(*other);
-            if moved && (other.pos.get_y_grid() - y).abs() <= REPLAN_NEAR_ROWS {
-                return None;
+            let now = heading(other);
+            let was = self.others[id.0 as usize];
+            if was == Some(now) {
+                continue;
+            }
+            if self.near_plan(index, now, near) || was.map_or(false, |was| self.near_plan(index, was, near)) {
+                return Err(Replan::OthersMoved);
             }
         }
 
-        Some(index)
+        Ok(index)
+    }
+
+    // Whether pos is within `near` tiles of where the plan has the bot from step `from` on. On a log only rows count
+    // (where the log is along them would need the map).
+    fn near_plan(&self, from : usize, pos : Pos, near : i32) -> bool {
+        for i in from..self.plan_len {
+            if tiles_near(self.plan[i].expected.pos, pos, near) {
+                return true;
+            }
+        }
+        false
     }
 
     // What to press at plan step `index`: the plan's input, unless this is a hop it gets wrong (mistake_shift). A late
@@ -591,11 +660,12 @@ impl Bot {
         }
 
         // Waiting here: the plan's next hop, if it's from here and due to be pressed early, is pressed now.
+        let elapsed = state.frame_id.wrapping_sub(self.plan_frame_id) as i32;
         let mut j = index + 1;
-        while j < self.plan_len && self.plan[j].expected.pos == step.expected.pos && self.plan[j].t - step.t <= self.params.mistake_max_ticks {
+        while j < self.plan_len && self.plan[j].expected.pos == step.expected.pos && self.plan[j].t - elapsed <= self.params.mistake_max_ticks {
             if self.plan[j].input != Input::None {
                 let shift = mistake_shift(&self.params, rand, self.plan_frame_id.wrapping_add(self.plan[j].t as u32));
-                if shift < 0 && step.t >= self.plan[j].t + shift {
+                if shift < 0 && elapsed >= self.plan[j].t + shift {
                     let input = self.plan[j].input;
                     self.plan_len = 0;
                     return (input, ThinkOutcome::Mistake);
@@ -652,8 +722,15 @@ pub struct BotSearch {
     seen : Box<[Seen]>,
     stamp : u32,
     field : Box<DistanceField>,
+    // The tick of the last search, and how many there have been on it: bots search at most MAX_SEARCHES_PER_TICK a
+    // tick between them.
+    search_frame : u32,
+    searches_this_frame : u32,
     pub last : ThinkStats,
 }
+
+// Searches a tick, between all the bots. Another bot that wants one follows its stale plan, or stands, a tick longer.
+const MAX_SEARCHES_PER_TICK : u32 = 1;
 
 impl BotSearch {
     pub fn new() -> Self {
@@ -674,6 +751,8 @@ impl BotSearch {
             seen : vec![Seen::default(); SEEN_CAPACITY].into_boxed_slice(),
             stamp : 0,
             field : Box::new(field),
+            search_frame : u32::MAX,
+            searches_this_frame : 0,
             last : ThinkStats::default(),
         }
     }
@@ -723,12 +802,40 @@ impl BotSearch {
             return input;
         }
 
-        if let Some(index) = bot.plan_step(state, &player) {
-            let (input, outcome) = bot.act_on_plan(index, state, &rand);
-            self.last.outcome = outcome;
-            self.last.input = Some(input);
-            return input;
+        match bot.plan_step(state, &player) {
+            Ok(index) => {
+                let (input, outcome) = bot.act_on_plan(index, state, &rand);
+                self.last.outcome = outcome;
+                self.last.input = Some(input);
+                return input;
+            }
+            Err(replan) => self.last.replan = Some(replan),
         }
+
+        // Another bot has already searched this tick: if this one's plan is only stale (others moved, the screen
+        // rose) it follows it a tick longer, and if it's at its plan's end (somewhere it can stand) it stands. Not
+        // where it expected, or without a plan, it searches anyway.
+        if self.search_frame != state.frame_id {
+            self.search_frame = state.frame_id;
+            self.searches_this_frame = 0;
+        }
+        if self.searches_this_frame >= MAX_SEARCHES_PER_TICK {
+            let deferred = match self.last.replan {
+                Some(Replan::OthersMoved) | Some(Replan::ScreenRose) => match bot.plan_index(state) {
+                    Some(index) => Some(bot.act_on_plan(index, state, &rand).0),
+                    None => None,
+                },
+                Some(Replan::Ended) => Some(Input::None),
+                _ => None,
+            };
+            if let Some(input) = deferred {
+                self.last.outcome = ThinkOutcome::Deferred;
+                self.last.replan = None;
+                self.last.input = Some(input);
+                return input;
+            }
+        }
+        self.searches_this_frame += 1;
 
         let params = bot.params;
         let mut world = World {
@@ -763,7 +870,7 @@ impl BotSearch {
         let y_top = screen_y - FIELD_ROWS_ABOVE_SCREEN;
         let y_bottom = (screen_y + SCREEN_SIZE + SCREEN_KILL_BUFFER).min(SCREEN_SIZE - 1);
         let rows = (y_bottom - y_top + 1).min(FIELD_ROWS as i32);
-        self.field.build(map, &state.rules_state, state.time_us, y_top, rows);
+        self.last.field_built = self.field.build(map, &state.rules_state, state.time_us, y_top, rows);
 
         if params.kill_reward > 0 {
             self.last.attack_tiles = self.field.build_attacks(&world, &player);
@@ -787,7 +894,7 @@ impl BotSearch {
         }
 
         let mut input = Input::None;
-        if let Some(index) = bot.plan_step(state, &player) {
+        if let Ok(index) = bot.plan_step(state, &player) {
             let (plan_input, outcome) = bot.act_on_plan(index, state, &world.rand);
             input = plan_input;
             if outcome == ThinkOutcome::Mistake {
@@ -859,13 +966,25 @@ impl BotSearch {
             }
 
             for input in [Input::None, Input::Up, Input::Left, Input::Right, Input::Down] {
-                if self.nodes.len() >= budget {
+                if self.nodes.len() >= budget || self.last.edge_ticks + self.last.stand_ticks >= world.params.tick_budget {
                     out_of_budget = true;
                     break;
                 }
 
-                // Still in its hop gap: it can only wait.
-                if input != Input::None && node.t < node.ready_t {
+                // Still in its hop gap: all it can do is wait, so that's one edge to the end of the gap (not a node a
+                // tick, which a long hesitation would spend the budget on).
+                if node.t < node.ready_t {
+                    if input != Input::None {
+                        break;
+                    }
+                    if let Some(mut child) = advance(world, &node, Input::None, node.ready_t - node.t, &mut self.last.edge_ticks) {
+                        child.parent = index;
+                        child.input = Input::None;
+                        child.h = self.h_score(world, &child);
+                        if self.try_see(node_key(&child), child.g) {
+                            self.add_node(child);
+                        }
+                    }
                     break;
                 }
 
@@ -962,7 +1081,7 @@ impl BotSearch {
         }
 
         for id in 0..MAX_PLAYERS {
-            bot.others[id] = state.player_states.get(PlayerId(id as u8)).copied();
+            bot.others[id] = state.player_states.get(PlayerId(id as u8)).map(heading);
         }
     }
 
@@ -1142,7 +1261,7 @@ fn step_tick(world : &World, node : &Node, input : Input, stepped_ticks : &mut u
     let (stepped, push) = next.player.step(&ctx, input, TICK_INTERVAL_US, world.map);
     next.player = stepped;
     if let Some(push) = push {
-        if !next.killed && world.params.kill_reward > 0 && push_kills(world, &push, &ctx, next.t, next.screen_y) {
+        if !next.killed && world.params.kill_reward > 0 && push_kills(world, &push, &ctx, next.t, next.screen_y, stepped_ticks) {
             next.g -= world.params.kill_reward;
             next.killed = true;
         }
@@ -1248,7 +1367,7 @@ fn standing_tile(player : &PlayerState) -> Option<CoordPos> {
 
 // Whether `push` (the bot hopping into someone, on tick t) kills them: the victim, frozen where they are, is pushed
 // and stepped on with no input until they've stood kill_window_ticks, with the rules' kill check each tick.
-fn push_kills(world : &World, push : &crate::player::Push, ctx : &StepContext, t : i32, screen_y : i32) -> bool {
+fn push_kills(world : &World, push : &crate::player::Push, ctx : &StepContext, t : i32, screen_y : i32, stepped_ticks : &mut u32) -> bool {
     let rules_state = &world.state.rules_state;
     let mut victim = match world.state.player_states.get(push.id) {
         Some(victim) => victim.push(push, ctx, world.map),
@@ -1272,6 +1391,7 @@ fn push_kills(world : &World, push : &crate::player::Push, ctx : &StepContext, t
         }
 
         t += 1;
+        *stepped_ticks += 1;
         let ctx = StepContext {
             time_us : tick_time(world, t),
             frame_id : world.state.frame_id.wrapping_add(t as u32),
@@ -1333,4 +1453,21 @@ fn threat_at(world : &World, coord : CoordPos) -> u8 {
         return 0;
     }
     world.threat[(coord.y - world.threat_y_top) as usize * FIELD_COLS + coord.x as usize]
+}
+
+// Where a player stands, or is hopping to.
+fn heading(player : &PlayerState) -> Pos {
+    match player.move_state {
+        MoveState::Moving(moving_state) => moving_state.target,
+        MoveState::Stationary => player.pos,
+    }
+}
+
+// Whether two positions are within `near` tiles of each other (rows only if either is on a log).
+fn tiles_near(a : Pos, b : Pos, near : i32) -> bool {
+    match (a, b) {
+        (Pos::Coord(a), Pos::Coord(b)) => (a.x - b.x).abs() <= near && (a.y - b.y).abs() <= near,
+        (Pos::Absolute(_), _) | (_, Pos::Absolute(_)) => false,
+        _ => (a.get_y_grid() - b.get_y_grid()).abs() <= near,
+    }
 }
