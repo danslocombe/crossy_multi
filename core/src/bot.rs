@@ -517,11 +517,11 @@ const REPLAN_NEAR_TILES : i32 = 2;
 // A node on a bot's plan: where it expects to be standing, and the screen it expects, so many ticks after the plan
 // was made, and what to press then.
 #[derive(Debug, Clone, Copy)]
-struct PlanStep {
-    t : i32,
-    expected : PlayerState,
-    screen_y : i32,
-    input : Input,
+pub struct PlanStep {
+    pub t : i32,
+    pub expected : PlayerState,
+    pub screen_y : i32,
+    pub input : Input,
 }
 
 // A bot: the player it drives, how it plays, and its plan. Cars and logs move exactly as the search saw, so a plan
@@ -540,6 +540,8 @@ pub struct Bot {
     was_moving : bool,
     // A planned hop it's holding to press late (a mistake): what, and on which tick.
     late_press : Option<(Input, u32)>,
+    // How its last search went (for debug views).
+    pub last_search : ThinkStats,
 }
 
 impl Bot {
@@ -566,7 +568,17 @@ impl Bot {
             landed_frame : 0,
             was_moving : false,
             late_press : None,
+            last_search : ThinkStats::default(),
         }
+    }
+
+    // The plan it's following: where it expects to stand, so many ticks after plan_frame_id.
+    pub fn plan(&self) -> &[PlanStep] {
+        &self.plan[..self.plan_len]
+    }
+
+    pub fn plan_frame_id(&self) -> u32 {
+        self.plan_frame_id
     }
 
     // The step of the plan for now (where it should be standing), if the plan has one.
@@ -892,6 +904,8 @@ impl BotSearch {
         if let Some(c) = chosen {
             self.keep_plan(bot, state, c);
         }
+
+        bot.last_search = self.last;
 
         let mut input = Input::None;
         if let Ok(index) = bot.plan_step(state, &player) {

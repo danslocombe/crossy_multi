@@ -9,6 +9,9 @@ use froggy_rand::FroggyGenArgs;
 
 #[derive(Debug, FieldsInspect)]
 pub struct BotConfig {
+    // Draw each bot's plan (set bot_debug).
+    pub debug_view: bool,
+
     // Playing like a person.
     pub hop_gap: FroggyGenArgs,
     pub hazard_hop_gap: FroggyGenArgs,
@@ -66,6 +69,7 @@ impl Default for BotConfig {
     fn default() -> Self {
         let params = BotParams::default();
         Self {
+            debug_view: false,
             hop_gap: no_range(),
             hazard_hop_gap: no_range(),
             hesitate_chance: 0.0,

@@ -1060,6 +1060,51 @@ impl Client {
     // Players behind the lobby raft's sail show as an outline drawn over it. Not in the reflection prepass.
     // @Incomplete the whole outline draws when the player's sprite overlaps the sail's bounding box, so
     // a player beside the sail's slanted edge gets an outline over the ground too.
+    // Debug view (set bot_debug): each bot's plan from now on, a line through where it expects to stand in its colour,
+    // and a mark where the plan ends: green a goal, yellow the best it could find in its budget, red no moves.
+    unsafe fn draw_bot_plans(&self) { unsafe {
+        let top = self.timeline.top_state();
+        for bot in self.player_input_controller.bots() {
+            let mut color = WHITE;
+            for player in self.entities.players.inner.iter() {
+                if player.player_id == bot.player_id {
+                    color = player.skin.color;
+                }
+            }
+
+            let mut prev: Option<raylib_sys::Vector2> = None;
+            for step in bot.plan() {
+                let frame = bot.plan_frame_id().wrapping_add(step.t as u32);
+                if frame < top.frame_id {
+                    continue;
+                }
+                let time_us = top.time_us + (frame - top.frame_id) * TICK_INTERVAL_US;
+                let point = match step.expected.pos {
+                    Pos::Coord(coord) => raylib_sys::Vector2 { x: coord.x as f32 * 8.0 + 4.0, y: coord.y as f32 * 8.0 + 4.0 },
+                    Pos::Lillipad(lillipad) => {
+                        let x = self.timeline.map.get_lillipad_screen_x(time_us, &lillipad, &top.rules_state.fst);
+                        raylib_sys::Vector2 { x: x as f32 * 8.0 + 4.0, y: lillipad.y as f32 * 8.0 + 4.0 }
+                    }
+                    Pos::Absolute(_) => continue,
+                };
+                if let Some(prev) = prev {
+                    raylib_sys::DrawLineV(prev, point, color);
+                }
+                prev = Some(point);
+            }
+
+            if let Some(end) = prev {
+                let mark = match bot.last_search.outcome {
+                    crossy_multi_core::bot::ThinkOutcome::Goal => raylib_sys::Color { r: 0, g: 228, b: 54, a: 255 },
+                    crossy_multi_core::bot::ThinkOutcome::Best => raylib_sys::Color { r: 255, g: 236, b: 39, a: 255 },
+                    crossy_multi_core::bot::ThinkOutcome::NoMoves => raylib_sys::Color { r: 255, g: 0, b: 77, a: 255 },
+                    _ => WHITE,
+                };
+                raylib_sys::DrawRectangle(end.x as i32 - 1, end.y as i32 - 1, 3, 3, mark);
+            }
+        }
+    }}
+
     unsafe fn draw_sail_cutouts(&self) {
         let cfg = sprites::outline_config();
         if !cfg.sail_cutout {
@@ -1164,6 +1209,10 @@ impl Client {
         self.draw_entities(true);
         drop(entities_block);
         self.draw_sail_cutouts();
+
+        if crate::bot_config::bot_config().debug_view {
+            self.draw_bot_plans();
+        }
 
         raylib_sys::EndMode2D();
 

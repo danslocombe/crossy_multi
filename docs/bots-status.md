@@ -33,7 +33,10 @@ December 2026, branch `bots`. A short summary; `docs/bots.md` has the design and
 3. **Difficulty presets** once the numbers feel right (per bot, `add_bot 2 hard`, or a lobby signpost).
 4. **Modes**: a bully picking a victim, a coward retreating, switching with hysteresis; rewards for pushes that
    endanger without killing.
-5. **A debug overlay** of each bot's plan and why it last replanned (`ThinkStats` has it).
+5. ~~**A debug overlay**~~ Done: `set bot_debug` draws each bot's plan and where it ends (green a goal, yellow the
+   best it found in its budget, red no moves). With `bots.ini`'s imperfections most ends are yellow: searches run
+   out of budget more than they reach a goal (`churn`: 44 goals, 242 fallbacks). Worth a look while tuning
+   (`climb_rows`, `tick_budget`).
 6. **The worst search** is still a few ms: a smaller `tick_budget`, cheaper ticks (cars are evaluated per tick per
    query), or spreading a search over frames.
 7. **Map generation**: some ice sections can't be crossed (generation checks them ignoring the walls of the rows

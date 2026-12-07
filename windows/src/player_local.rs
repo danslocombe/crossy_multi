@@ -67,6 +67,10 @@ impl PlayerInputController {
         self.bots.len()
     }
 
+    pub fn bots(&self) -> &[Bot] {
+        &self.bots
+    }
+
     pub fn remove(&mut self, remove_player_id: PlayerId) {
         for i in 0..self.bots.len() {
             if self.bots[i].player_id == remove_player_id {

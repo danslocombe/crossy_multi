@@ -135,5 +135,5 @@ frame on average (12ms over the worst 60 frames) to 0.1ms (0.8ms).
 
 - Bots in the lobby: board the raft (the field's goal the raft).
 - Personalities (aggressive, defensive) and presets once the numbers are tuned.
-- A debug overlay of each bot's plan.
+- ~~A debug overlay of each bot's plan.~~ `set bot_debug` (`BotConfig::debug_view`).
 - A bot sometimes falls well behind waiting on a log (`four_bots`, round 2): look at why.
