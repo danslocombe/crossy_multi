@@ -8,7 +8,9 @@ biome), and release the full game for free, ideally in time for the Steam couch 
 
 - **Screen movement**: a baseline upward scroll that starts after a short delay and gets progressively faster.
   Solves both stalled rounds (4.1) and flat difficulty (4.2).
-- **Bots**: naive bots for solo play and empty slots (4.3), starting from the old web client's `GoUpAI`.
+- **Bots**: built on the `bots` branch (a search over the bot's own moves, not the old `GoUpAI`): they play
+  rounds, can be made imperfect, aggressive or defensive, and are tuned in `bots.ini`. Next is the lobby (boarding
+  the raft, a way to add them). `docs/bots-status.md`.
 - **Unlocks on winning**: outfits (or hats) unlocked by winning games; worth trying. Biomes still to discuss.
 - **Remote Play Together**: an option for the festival if it feels good enough. Unlike the old rollback work it
   needs no netcode (the game only runs on the host; Steam streams video out and input back), so the risk is
@@ -16,8 +18,7 @@ biome), and release the full game for free, ideally in time for the Steam couch 
 
 ## 1. Loose ends (small, do first)
 
-- **Pick defaults** for the screen (`classic` / `crunda` / `soft`) and the water (default / `wave` / `mirror` /
-  `dither`); move the chosen values onto the plain lines in `rendering.ini` and drop the unwanted variants.
+- ~~**Pick defaults** for the screen and the water.~~ Done (`c3b74ec`: Dan's look, variants dropped).
 - **Gamepads can't pause.** `input::toggle_pause` only reads Escape without Steam Input (`@TODO @incomplete`).
   Map Start on every raylib pad. Matters for Remote Play guests and Steam Deck.
 - **"Rebind Controllers" does nothing** now Steam Input is off (it calls `steam::trigger_controller_rebinding`
@@ -25,11 +26,16 @@ biome), and release the full game for free, ideally in time for the Steam couch 
 - **Integer scaling.** The 160x160 framebuffer is scaled to fit the window, so at e.g. 1080p (6.75x) game pixels
   come out uneven sizes. Snap to whole multiples with black bars (Steam Deck's 800px height is exactly 5x).
 - **Separate the no-Steam dev build's output** (its own `--target-dir`, or an `.cargo/config.toml` alias) so a
-  Steam build doesn't overwrite the exe the tests run.
-- **Merge `multiplayer-replay-plan` into `main`** (it also carries the multiplayer docs commit).
-- **Decide on the replay stash** (`stash@{0}`): it won't pop cleanly any more, and the functional test harness
-  now covers part of what it was for (deterministic playback of real input through the client). Its headless
-  core replay is still the right base for any future online multiplayer; keep it as a patch in `docs/` or drop it.
+  Steam build doesn't overwrite the exe the tests run. (Bit us again in December: a Steam build left the tests
+  without a runnable exe.)
+- ~~**Merge `multiplayer-replay-plan` into `main`**.~~ Done: it's an ancestor of `main`.
+- **Decide on the replay prototype**: no longer a stash but the branch `multiplayer-replay-prototype` (`ccae424`).
+  It predates the console and `main.rs` changes; the functional test harness now covers part of what it was for.
+  Its headless core replay is still the right base for any future online multiplayer; keep the branch or drop it.
+- **Some ice sections can't be crossed.** Generation checks a section can be solved assuming you can enter and leave
+  it at any column inside the ice's walls, but the path rows above and below have their own (often wider) walls.
+  Seed `survey9`, round 1, rows -139 to -133 can't be crossed by anyone (checked with the real step). A generation
+  fix changes seeds: re-record the tests. Found by the bots (`docs/bots.md`).
 - **Reflection phase 2** (optional): players on logs and the raft reflect under themselves (each sprite flipped
   about its feet, clipped to the water); leave shadows out of the reflection.
 - **More recorded tests**: a log crossing, an ice section, pushes into traffic. Each is a few minutes of play with
@@ -77,10 +83,10 @@ From the code and the tests:
    speeds are random per row but don't depend on progress. There's no arc to a round: row 200 is as hard as row 20. Ramping obstacle density and car
    speed with distance gives each round a natural end and builds tension. Biomes (below) are the natural way to
    express it.
-3. **You can't play alone.** `minimum_players` is 2, so a single player can't start. For a free game, a solo mode
-   helps reviews and lets people try it before inviting friends: an endless run with a best distance, or bots.
-   There's a simple bot already in the old web client (`web-client/src/ai/go_up.rs`, `GoUpAI`) that could be
-   brought across as an input source (the scripted input layer is the right place to inject it).
+3. **You can't play alone.** `minimum_players` is 2, so a single player can't start. Bots (on the `bots` branch)
+   play rounds; what's missing is the lobby: bots boarding the raft and a way to add them, after which one person
+   can start a game with bots. Also needed with bots: ending a round soon once every human is dead (or the creeping
+   screen, 4.1), else people watch bots race for minutes.
 4. **Nothing carries across games.** After `EndWinner` everything resets in the lobby. A session scoreboard (games
    won per player, shown in the lobby) gives a reason to play one more.
 5. **Rounds-to-win is fixed at 3.** `GameConfig::required_win_count`; worth exposing in the lobby.
@@ -148,14 +154,11 @@ In `core` (simulation, so constants in code, not config):
 - Tests: rounds now end without anyone moving, so `game_winner` (p1 stands still) changes, and the recorded
   3-0 game probably won't replay the same any more; re-record it. Add a test that an idle round ends.
 
-## Bots: proposal
+## Bots
 
-- Port `GoUpAI` (`web-client/src/ai/go_up.rs`): it reads `GameState` and the map each tick and returns an
-  `Input`, with some randomness and "careful" waits.
-- A bot is another input source in `PlayerInputController`, next to the keyboards and pads; it joins like a
-  device does. Bots never record and are excluded from functional test device numbering.
-- Console `add_bot` / `remove_bot` first; a lobby signpost later. With bots, one player can start a game.
-- Bots also make good soak tests (long bot-only runs checked for determinism).
+Built: `docs/bots.md` (design, tuning, costs) and `docs/bots-status.md` (what's done, what's next). Open questions
+for the lobby: how players add and remove bots (a lobby spot, the pause menu, filling up a lone player's game), what
+happens when every human is dead, and whether bots look different.
 
 ## Suggested order
 
@@ -164,5 +167,5 @@ In `core` (simulation, so constants in code, not config):
 3. Biome structure (odds, palette and furniture per biome, sequence by distance), then the lava biome from
    `origin/lava`. Add functional tests per biome hazard as it lands.
 4. Lobby: settings signposts, scoreboard, respawn on drowning, practice lane.
-5. Solo mode or bots, if time allows.
+5. Bots in the lobby (boarding the raft, adding them), then difficulty presets.
 6. Release checklist (section 3).

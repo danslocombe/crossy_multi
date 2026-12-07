@@ -7,7 +7,8 @@
 | Branch | State |
 |---|---|
 | `main` | Everything: the Crunda port and tooling, scenes, the visual effects (river, grass, wear, road markings and air, reflections, ice and snow) and the performance work (`2f6db6a`). |
-| `multiplayer-replay-plan`, `multiplayer-replay-prototype` | The multiplayer investigation (below). Separate. |
+| `bots` | The map without a lock, the step refactor and bots (rows 21 to 25). Not merged yet. |
+| `multiplayer-replay-plan`, `multiplayer-replay-prototype` | The multiplayer investigation (below). `multiplayer-replay-plan` is in `main`; the prototype is separate. |
 | `river-water`, `heat-haze`, `reflections`, `snow`, `perf` | Merged into `main`; kept for history. |
 
 ## Why
@@ -61,9 +62,19 @@ about 6ms with several roads), the reflection prepass (1 to 2.5ms; it flushes th
 water simulation (up to about 1.7ms). Release builds are several times faster; `opt-level = 1` for dev builds and
 fewer pressure passes in the road air are the cheap next steps.
 
-The earlier multiplayer investigation (`575ec68`, `docs/multiplayer*`) is on the same branch. The replay-first
-prototype that followed it (the `replay/` crate and the `replay` console command) is in a local stash
-(`stash@{0}`), not on GitHub; it predates the console and `main.rs` changes and won't pop cleanly.
+### Bots (branch `bots`; `docs/bots.md`, `docs/bots-status.md`)
+
+| # | Change | Commits |
+|---|---|---|
+| 21 | The map without a lock: generated only by the `Timeline` between ticks (`generate_ahead`, 64 rows above the screen), read through `&Map` everywhere else; rows indexed by id with their own cars or logs; queries don't allocate; a read outside what's generated asserts. States, events and captures identical. | `0d1a9bd` |
+| 22 | `PlayerState::step` with a `StepContext` instead of a whole `GameState`; `should_kill` public and silent; `ice_slide_input` shared. So a bot can step itself at future ticks with the simulation's rules. | `6f5b028` |
+| 23 | Bots: weighted A* over a bot's own moves towards a distance field (solves ice), plans kept until stale, polite and giving way; `add_bot`. The map's read check caught a camera bug at round changes (`4df2cb0`). | `57f3101`, `4df2cb0` |
+| 24 | Bots like people (gaps, hesitation, a margin round cars, mistakes), aggression (kills checked with the rules, hunting) and defence (a threat map); `bots.ini`. | `1b0855d`, `7992ccd` |
+| 25 | Bot frame time: replanning only when it matters, one search a tick, a tick budget, core optimised in dev builds (debug client's `Bots` block 3.5ms to 0.1ms a frame). | `98a1b79` |
+
+The earlier multiplayer investigation (`575ec68`, `docs/multiplayer*`) is in `main`. The replay-first prototype that
+followed it (the `replay/` crate and the `replay` console command) is on the branch `multiplayer-replay-prototype`
+(`ccae424`); it predates the console and `main.rs` changes.
 
 ## Where things are
 
