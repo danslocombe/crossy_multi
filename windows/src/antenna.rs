@@ -1,7 +1,9 @@
-// The antenna bots wear: a short GrassStalk (grass.rs, Crunda's grass) rooted on the head, stood back up every tick and
-// left to wobble as the player hops, slides and gets pushed. Where it's rooted is one offset per skin (AntennaConfig),
-// in the sprite's pixels: the hop animation moves the head a pixel or two, too fast to see the root not following.
-// Visual only: ticked in tick_visuals, drawn just after the player's sprite (so reflections and clipping get it too).
+// The antenna bots wear: a short bent stalk (a GrassStalk, grass.rs, Crunda's grass) rooted on the head, leaning back
+// from the way the bot faces, with a light on the end: green while it's hopping, red while it stands still. Each tick
+// it's pushed back into its bent shape and left to wobble as the player hops, slides and gets pushed. Where it's
+// rooted is one offset per skin (AntennaConfig), in the sprite's pixels: the hop animation moves the head a pixel or
+// two, too fast to see the root not following. Visual only: ticked in tick_visuals, drawn just after the player's
+// sprite (so reflections and clipping get it too).
 
 use std::mem::MaybeUninit;
 
@@ -15,19 +17,23 @@ use crate::rope::RopeWorld;
 
 #[derive(Debug, Default, FieldsInspect)]
 pub struct AntennaConfig {
-    // The stalk: segments of segment_len pixels, straight up.
+    // The stalk: segments of segment_len pixels. The first leans `lean` degrees back from straight up (away from the
+    // way the bot faces), and each further one `bend` degrees more.
     pub segments: i32,
     pub segment_len: f32,
-    // Standing it back up each tick (GrassStalk::stand: the push on the first segment, and the fraction of it on
-    // each further one), and the velocity each node keeps a tick on top of RopeConfig's friction.
+    pub lean: f32,
+    pub bend: f32,
+    // Pushing it back into shape each tick (as GrassStalk::stand: the push on the first segment, and the fraction of
+    // it on each further one), and the velocity each node keeps a tick on top of RopeConfig's friction.
     pub stand: f32,
     pub stand_falloff: f32,
     pub damp: f32,
-    // Root to tip, and the one pixel bobble on the end.
+    // Root to tip, and the light on the end: while the bot hops, and while it stands still.
     pub stalk_color: ConfigColor,
     pub tip_color: ConfigColor,
-    pub bobble_color: ConfigColor,
-    // Per skin, the sprite pixel (from its top left, unflipped) the antenna grows from.
+    pub light_moving_color: ConfigColor,
+    pub light_still_color: ConfigColor,
+    // Per skin, the sprite pixel (from its top left, as drawn facing right) the antenna grows from.
     pub frog: V2,
     pub bird: V2,
     pub snake: V2,
@@ -67,6 +73,14 @@ pub fn root_for(skin: PlayerSkin, sprite_pos: V2, width: f32, x_flip: bool) -> V
     sprite_pos + V2::new(x + 0.5, offset.y)
 }
 
+// The way segment i points at rest: leaning back from straight up, more with each segment. A sprite faces right
+// unflipped, so back is left; flipped (facing left), right.
+fn rest_dir(cfg: &AntennaConfig, i: usize, x_flip: bool) -> V2 {
+    let angle = (cfg.lean + cfg.bend * i as f32).to_radians();
+    let back = if x_flip { 1.0 } else { -1.0 };
+    V2::new(back * angle.sin(), -angle.cos())
+}
+
 pub struct Antenna {
     rope_world: RopeWorld,
     stalk: GrassStalk,
@@ -84,47 +98,70 @@ impl std::fmt::Debug for Antenna {
 }
 
 impl Antenna {
-    // Standing straight up from root.
-    pub fn new(root: V2) -> Self {
+    // At rest, bent back from root for a sprite flipped or not.
+    pub fn new(root: V2, x_flip: bool) -> Self {
         let cfg = antenna_config();
         let segments = cfg.segments.max(1);
+
         let mut rope_world = RopeWorld::default();
-        let stalk = GrassStalk::create(&mut rope_world, root, V2::new(0.0, -1.0), segments as usize, cfg.segment_len);
+        let root_node = rope_world.add_node_p(root);
+        rope_world.nodes[root_node].node_type = crate::rope::NodeType::Fixed;
+        let mut child_ids = Vec::with_capacity(segments as usize);
+        let mut prev = root_node;
+        let mut p = root;
+        for i in 0..segments as usize {
+            p += rest_dir(cfg, i, x_flip) * cfg.segment_len;
+            let node = rope_world.add_node_p(p);
+            rope_world.add_rope(prev, node);
+            child_ids.push(node);
+            prev = node;
+        }
+
         Self {
             rope_world,
-            stalk,
+            stalk: GrassStalk {
+                root_node,
+                child_ids,
+                rest_dir: rest_dir(cfg, 0, x_flip),
+            },
             root,
             segments,
             segment_len: cfg.segment_len,
         }
     }
 
-    // A tick with the head at root: the root moves there and the rest follows, standing back up.
-    pub fn tick(&mut self, root: V2) {
+    // A tick with the head at root: the root moves there and the rest follows, pushed back into its bent shape.
+    pub fn tick(&mut self, root: V2, x_flip: bool) {
         let cfg = antenna_config();
 
-        // A jump (a new round, joining) rather than a move, or a new shape: start again, standing up.
+        // A jump (a new round, joining) rather than a move, or a new shape: start again, at rest.
         const JUMP_PX: f32 = 8.0;
         if root.dist(self.root) > JUMP_PX || self.segments != cfg.segments.max(1) || self.segment_len != cfg.segment_len {
-            *self = Self::new(root);
+            *self = Self::new(root, x_flip);
             return;
         }
 
         self.root = root;
         self.rope_world.nodes[self.stalk.root_node].pos = root;
-        self.stalk.stand(&mut self.rope_world, V2::new(0.0, -1.0), cfg.stand, cfg.stand_falloff);
-        for &id in self.stalk.child_ids.iter() {
+
+        // GrassStalk::stand, with each segment pushed its own way so it bends.
+        let mut push = cfg.stand;
+        for (i, &id) in self.stalk.child_ids.iter().enumerate() {
+            self.rope_world.nodes[id].pos += rest_dir(cfg, i, x_flip) * push;
+            push *= cfg.stand_falloff;
             self.rope_world.nodes[id].damp(cfg.damp);
         }
         self.rope_world.tick(1.0);
     }
 
-    pub fn draw(&self) {
+    // The light on the end is green while the bot hops (`moving`) and red while it stands.
+    pub fn draw(&self, moving: bool) {
         let cfg = antenna_config();
         self.stalk.draw(&self.rope_world, *cfg.stalk_color, *cfg.tip_color);
         if let Some(&tip) = self.stalk.child_ids.last() {
             let p = self.rope_world.nodes[tip].pos;
-            unsafe { raylib_sys::DrawPixel(p.x.floor() as i32, p.y.floor() as i32, *cfg.bobble_color) };
+            let light = if moving { *cfg.light_moving_color } else { *cfg.light_still_color };
+            unsafe { raylib_sys::DrawPixel(p.x.floor() as i32, p.y.floor() as i32, light) };
         }
     }
 }

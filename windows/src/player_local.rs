@@ -64,7 +64,7 @@ impl PlayerInputController {
 
         for player in players_local.inner.iter_mut() {
             if player.player_id == player_id {
-                player.antenna = Some(crate::antenna::Antenna::new(player.antenna_root()));
+                player.antenna = Some(crate::antenna::Antenna::new(player.antenna_root(), player.x_flip));
             }
         }
         self.bots.push(Bot::new(player_id, crate::bot_config::bot_config().to_params()));
@@ -741,8 +741,9 @@ impl IsEntity for PlayerLocal {
     fn tick_visuals(&mut self) {
         if self.antenna.is_some() {
             let root = self.antenna_root();
+            let x_flip = self.x_flip;
             if let Some(antenna) = self.antenna.as_mut() {
-                antenna.tick(root);
+                antenna.tick(root, x_flip);
             }
         }
     }
@@ -759,7 +760,7 @@ impl IsEntity for PlayerLocal {
         sprites::draw_with_flip(&self.skin.sprite, self.image_index as usize, self.pos.x * 8.0, self.pos.y * 8.0 - 2.0 + self.water_drop, self.x_flip);
 
         if let Some(antenna) = self.antenna.as_ref() {
-            antenna.draw();
+            antenna.draw(self.moving);
         }
 
         //export const hat_offsets = [
