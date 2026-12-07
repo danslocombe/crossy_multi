@@ -457,6 +457,7 @@ impl Client {
         self.river_life.tick(&mut self.water, &self.timeline.map);
         self.grass.tick(&self.timeline.map, top.get_round_id(), self.camera.y as i32 / 8, &self.entities.players.inner, &self.entities.cars.inner);
         self.wear.tick(&self.timeline.map, top, self.camera.y as i32 / 8, &self.entities.players.inner);
+        self.heat_haze.tick(&self.timeline.map, top.get_round_id(), self.camera.y as i32 / 8, &self.entities.cars.inner);
 
         // Players on the water (logs, the raft) sit at its level: wall_px lower, blended across a hop on or off.
         let drop = self.water.wall_px();
@@ -530,6 +531,30 @@ impl Client {
             }
         }
 
+        raylib_sys::EndMode2D();
+        raylib_sys::EndTextureMode();
+    }}
+
+    // The ground: the checkerboard and row furniture, wear, and the grass behind players. The main pass's first
+    // layer, and what the heat haze bends (draw_heat_prepass).
+    unsafe fn draw_ground(&self, screen_y: i32) { unsafe {
+        let ground = true;
+        let edge_cols = 0;
+        self.draw_background(screen_y, ground, edge_cols);
+        self.wear.draw();
+        self.grass.draw_back();
+    }}
+
+    // The ground into the heat haze's target, before the main pass, which draws it back bent by the heat over the
+    // roads (HeatHaze::draw). Nothing if no road is on screen.
+    pub unsafe fn draw_heat_prepass(&self) { unsafe {
+        if !self.heat_haze.active() {
+            return;
+        }
+        raylib_sys::BeginTextureMode(self.heat_haze.ground_target());
+        raylib_sys::ClearBackground(BLACK);
+        raylib_sys::BeginMode2D(self.camera.to_raylib());
+        self.draw_ground(self.camera.y as i32 / 8);
         raylib_sys::EndMode2D();
         raylib_sys::EndTextureMode();
     }}
@@ -939,10 +964,9 @@ impl Client {
         }
     }
 
-    // The world (everything but the overlays), into the bound framebuffer. reflection is this frame's prepass, if
-    // any. Doesn't change state, but the heat haze reads the last frame drawn (heat_haze.rs), so drawing a frame
-    // twice doesn't give the same picture.
-    pub unsafe fn draw_world(&self, reflection: Option<ReflectionScene>) { unsafe {
+    // The world and overlays, into the bound framebuffer. reflection is this frame's prepass, if any.
+    // Must not change state, so a frame can be drawn more than once (the reflection prepass draws it too).
+    pub unsafe fn draw(&self, reflection: Option<ReflectionScene>) { unsafe {
         let top = self.timeline.top_state();
 
         raylib_sys::BeginMode2D(self.camera.to_raylib());
@@ -951,11 +975,10 @@ impl Client {
         raylib_sys::ClearBackground(BLACK);
 
         let screen_y = self.camera.y as i32 / 8;
-        let ground = true;
-        let edge_cols = 0;
-        self.draw_background(screen_y, ground, edge_cols);
-        self.wear.draw();
-        self.grass.draw_back();
+        self.draw_ground(screen_y);
+        // The ground over the roads, bent by the heat; before the water, which it mustn't draw over.
+        let camera = self.camera.to_raylib();
+        self.heat_haze.draw(V2::new(camera.target.x, camera.target.y), self.visual_effects.t as f32);
 
         let blocks = crate::reflection::water_blocks(&self.timeline.map, top.get_round_id(), screen_y);
         if !blocks.is_empty() {
@@ -1003,15 +1026,8 @@ impl Client {
         self.draw_entities(true);
         self.draw_sail_cutouts();
 
-        let camera = self.camera.to_raylib();
-        self.heat_haze.draw(&self.timeline.map, top.get_round_id(), screen_y, V2::new(camera.target.x, camera.target.y), self.visual_effects.t as f32);
-
         raylib_sys::EndMode2D();
-    }}
 
-    // The overlays over the world (key hints, the title screen, big text, the whiteout, the pause menu), into the
-    // bound framebuffer, after draw_world. Doesn't change state.
-    pub unsafe fn draw_overlays(&self) { unsafe {
         if (self.entities.players.inner.len() == 0)
         {
             let bpos = V2::new(60.0, 60.0);

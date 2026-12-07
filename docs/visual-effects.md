@@ -69,6 +69,12 @@ Bushes and trees come alive when a player hops into or past them.
 
 ### 4. Heat shimmer over roads
 
+**Status: prototype on the `heat-haze` branch** (`heat_haze.rs`, `heat_haze.fs`, `HeatHazeConfig` in `effects.ini`): a
+heat field (CPU grid, per tick) that cars heat, more behind them, which rises, spreads and cools; the ground over
+the road and the row above is drawn into its own target and drawn back shifted sideways by a wave scaled by the
+heat, before the water and the entities, so markings and edges ripple behind cars and cars stay crisp. A first try
+that blended the last frame back over the road (feedback) greyed the road into sludge and was dropped.
+
 - A slight wobble (sub-pixel, scanline by scanline) over road rows only, stronger when the screen is calm.
 - **How**: either a pass in `Client::draw` that redraws the road rows with per-line offsets, or a road mask passed to `composite.fs`. The framebuffer pass keeps it pixel-crisp and in captures; try that first.
 - **Effort**: small.
