@@ -125,7 +125,7 @@ Animal Well's signature: an air field that everything visibly moves in. Map it o
 
 ### Later
 
-- **Ice**: reflections in the ice are in (`Reflection::draw_ice`); footprints in snow that fade, frost sparkles with bloom.
+- **Ice**: reflections in the ice and snow that players sweep away are in (`Reflection::draw_ice`, `snow.rs`); frost sparkles with bloom, snowfall slowly refilling swept paths.
 - **Transitions**: Crunda's `transition.fs` and `transition_move.fs`. Today's transitions are strong, so much later if at all.
 
 ## Suggested order

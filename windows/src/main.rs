@@ -47,6 +47,7 @@ mod audio;
 mod rope;
 mod grass;
 mod wear;
+mod snow;
 mod road_air;
 mod title_screen;
 mod raft;

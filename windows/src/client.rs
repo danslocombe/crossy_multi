@@ -35,6 +35,7 @@ pub struct Client {
     pub river_life: crate::river_life::RiverLife,
     pub grass: crate::grass::GrassField,
     pub wear: crate::wear::Wear,
+    pub snow: crate::snow::Snow,
     pub road_air: crate::road_air::RoadAir,
 
     pub big_text_controller: crate::bigtext::BigTextController,
@@ -191,6 +192,7 @@ impl Client {
             river_life: crate::river_life::RiverLife::new(),
             grass: crate::grass::GrassField::new(),
             wear: crate::wear::Wear::new(),
+            snow: crate::snow::Snow::new(),
             road_air: crate::road_air::RoadAir::load(),
             big_text_controller: Default::default(),
             player_input_controller: PlayerInputController::default(),
@@ -457,6 +459,7 @@ impl Client {
         self.river_life.tick(&mut self.water, &self.timeline.map);
         self.grass.tick(&self.timeline.map, top.get_round_id(), self.camera.y as i32 / 8, &self.entities.players.inner, &self.entities.cars.inner);
         self.wear.tick(&self.timeline.map, top, self.camera.y as i32 / 8, &self.entities.players.inner);
+        self.snow.tick(&self.timeline.map, top.get_round_id(), self.camera.y as i32 / 8, &self.entities.players.inner);
         self.road_air.tick(&self.timeline.map, top.get_round_id(), self.camera.y as i32 / 8, &self.entities.cars.inner, &self.entities.players.inner);
 
         // Players on the water (logs, the raft) sit at its level: wall_px lower, blended across a hop on or off.
@@ -1063,6 +1066,8 @@ impl Client {
         if let Some(scene) = reflection {
             self.reflection.draw_ice(&self.ice_tiles(screen_y), scene, self.visual_effects.t as f32);
         }
+        // Snow over the ice and its reflections, swept away where players have been.
+        self.snow.draw();
 
         let blocks = crate::reflection::water_blocks(&self.timeline.map, top.get_round_id(), screen_y);
         if !blocks.is_empty() {

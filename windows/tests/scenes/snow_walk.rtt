@@ -1,0 +1,10 @@
+# Round: p1 hops up onto the snowed-over ice above the start line (on_ice), up and across it, sweeping a path
+# (across), then back down (back).
+seed r3
+ticks 520
+controllers 2
+start round
+mark on_ice on hop p1 6
+mark across on hop p1 8
+mark back on hop p1 9
+p1 9w8w8w8w8w224w20w20w20d20d20a20s20s
