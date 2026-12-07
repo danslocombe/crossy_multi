@@ -24,6 +24,7 @@ Run cargo from `windows/` (or pass `--manifest-path windows/Cargo.toml`).
 - `cargo build --no-default-features` — dev build without Steam (no `steam_api64.dll` needed). Prefer this for agent work.
 - `cargo build` — default features are `demo` and `steam`; running needs `windows/dependencies/steam_api64.dll` next to the exe or on `PATH`.
 - `prepare_build.bat` — release build with `publish,demo,steam` into `windows/builds/`.
+- Dev builds compile `core` optimised (`[profile.dev.package.crossy_multi_core] opt-level = 3` in `windows/Cargo.toml`): bot searches are ~7x slower without, and it costs nothing in build time. For stepping through core in a debugger, set it to 0 for a while.
 
 Resources (sprites, sounds, fonts, shaders) live in `windows/resources/`, found at startup by `resource_dir.rs`: next to the exe, then up from `target/<profile>/`, then relative to the working directory. A resource dir is marked by `roadtoads.resource_info`. Shaders are in `windows/resources/shaders/`.
 

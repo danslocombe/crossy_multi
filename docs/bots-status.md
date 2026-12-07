@@ -18,7 +18,7 @@ December 2026, branch `bots`. A short summary; `docs/bots.md` has the design and
   a threat map that keeps it out of others' pushing reach. Polite by default (pushes cost), giving way to lower ids.
 - **In the game**: `add_bot [count]` then `start_round`; tuning in `windows/config/bots.ini`, hot reloaded. Scenes
   `bots` and `bots_race`.
-- **Cost**: core is compiled optimised in dev builds too, so debug and release bots cost the same. Bots replan only
+- **Cost**: core is compiled optimised in dev builds too (no slower to build), so debug and release bots cost the same. Bots replan only
   when it matters (someone moving near their path, the screen rising near their plan's bottom), at most one search a
   tick between them, and a search's work is capped (`tick_budget`). Three bots: ~0.1ms a frame on average; one search
   at most a few ms.

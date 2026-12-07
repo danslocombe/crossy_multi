@@ -98,7 +98,11 @@ With the values first put in `bots.ini` (gaps 2-12 and 0-4, hesitating 10% of la
 - **A search's work is capped** by `tick_budget` (ticks stepped: edges, standing checks, kill checks) as well as
   `node_budget`, so its time is bounded whatever its nodes cost. A stepped tick costs ~0.1us optimised.
 - **Core is optimised in dev builds** (`[profile.dev.package.crossy_multi_core]` in `windows/Cargo.toml`): searches
-  were ~7x slower unoptimised. Results are identical either way (checked: every scene's states and captures).
+  were ~7x slower unoptimised. Results are identical either way (checked: every scene's states and captures). It
+  doesn't slow the build: only core is optimised (not its dependencies or the client), rebuilding after a change to
+  core took 5-6s against 8-12s unoptimised, and a client-only change doesn't rebuild core. Stepping through core in a
+  debugger is worse (values optimised out): set `opt-level = 0` there while you do. Core's own `cargo test` (in
+  `core/`) isn't affected.
 - **Allocation**: thinking is meant not to allocate (a guide, not a rule): the node pool, heap, seen table
   (generation stamps), fields and plans are made once. `core/tests/bot_alloc.rs` allows a handful over ten seconds of
   two bots, to catch allocating per node or per search.
