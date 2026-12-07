@@ -1,4 +1,3 @@
-use std::collections::{VecDeque};
 use std::hash::Hash;
 
 use icy::IcyDescr;
@@ -11,12 +10,15 @@ pub mod obstacle_row;
 pub mod bushes;
 pub mod icy;
 
+#[cfg(test)]
+mod tests;
+
 use road::Road;
 use river::{River};
 use obstacle_row::{ObstaclePublic, ObstacleRowDescr};
 use bushes::BushDescr;
 
-use crate::crossy_ruleset::{CrossyRulesetFST, LobbyState, RulesState};
+use crate::crossy_ruleset::{CrossyRulesetFST, RulesState};
 use crate::game::CoordPos;
 use crate::SCREEN_SIZE;
 use crate::{Pos, PreciseCoords, Input};
@@ -77,27 +79,56 @@ pub struct PathDescr {
     pub wall_width : u32,
 }
 
-#[derive(Debug)]
+// How far above the top of the screen (the rules' screen_y) the map is generated, in rows. Map reads never
+// generate: Timeline::tick generates this far ahead after each tick (Map::generate_ahead), and everything that
+// reads the map (the simulation, the client, bots) must stay within it. Players move at most a row per hop and the
+// screen only follows them, so a tick's reads move by much less than a row; the margin is for the furthest reader:
+// the client reads about 13 rows above its camera (cars and logs near the screen, up a road or river's rows), and
+// its camera pans down from up to 44 rows above the start before a round (CAMERA_MAX_ROWS_ABOVE_SCREEN).
+pub const GENERATE_AHEAD_ROWS : i32 = 64;
+
+// The bottom of the level: rows below it are never generated (and asking for them is a bug).
+pub const LEVEL_BOTTOM_Y : i32 = SCREEN_SIZE;
+
+// What a read past what's generated gets in release builds, after logging once. (Debug builds assert.)
+static FALLBACK_ROW : Row = Row {
+    row_id : RowId(0),
+    row_type : RowType::Path { wall_width : 0 },
+};
+
+static mut G_REPORTED_MISSING_ROW : bool = false;
+
+// What moves along a row: a road's cars or a river's logs.
+#[derive(Debug, Clone)]
+enum RowObstacles {
+    None,
+    Road(Road),
+    River(River),
+}
+
+#[derive(Debug, Clone)]
+struct MapRow {
+    row : Row,
+    obstacles : RowObstacles,
+}
+
+#[derive(Debug, Clone)]
 struct MapRound {
     seed : u32,
     round_id : u8,
     gen_state_wall_width : i32,
-    roads : Vec<(i32, Road)>,
-    rivers : Vec<(i32, River)>,
-    rows : VecDeque<Row>,
+    // Indexed by row id: rows[0] is the bottom of the level (y = 20), each next one a row further up.
+    rows : Vec<MapRow>,
 }
 
-#[derive(Debug)]
-pub struct MapInner {
-    // todo better structure
-    seed : u32,
-    rounds : Vec<MapRound>,
-}
-
+// The level for every round of a game, generated from the seed as far as Map::generate_ahead has been asked to
+// go. Reading it never generates (it's plain data, &self), so the simulation, the client and bots can all read it
+// freely; only the Timeline, which owns it, generates more, between ticks.
 #[derive(Clone, Debug)]
-pub struct Map{
-   seed : u32,
-   inner : std::sync::Arc<std::sync::Mutex<MapInner>>,
+pub struct Map {
+    seed : u32,
+    // Indexed by round id. Round 0 is the lobby, always generated with seed 0.
+    rounds : Vec<MapRound>,
 }
 
 impl Map {
@@ -107,9 +138,14 @@ impl Map {
     }
 
     pub fn exact_seed(seed : u32) -> Self {
+        let mut rounds = Vec::with_capacity(8);
+
+        // Always set first map seed to zero
+        rounds.push(MapRound::new(0, 0));
+
         Self {
             seed,
-            inner: std::sync::Arc::new(std::sync::Mutex::new(MapInner::new(seed))),
+            rounds,
         }
     }
 
@@ -117,52 +153,122 @@ impl Map {
         self.seed
     }
 
-    /*
-    Premature optimisation, add back in if we need
-    pub fn update_min_y(&mut self, min_y : i32) {
-        if min_y > SCREEN_SIZE {
-            panic!("Tried to generate from below the map");
+    // Generates round_id (and any rounds before it) up to GENERATE_AHEAD_ROWS above screen_y. Rows only depend on
+    // the seed, the round and the rows below them, so when this runs doesn't change what's generated.
+    pub fn generate_ahead(&mut self, round_id : u8, screen_y : i32) {
+        while self.rounds.len() <= round_id as usize {
+            let rid = self.rounds.len() as u8;
+            self.rounds.push(MapRound::new(self.seed, rid));
         }
-        let screen_bottom_row_id = RowId::from_y(min_y + SCREEN_SIZE);
-        let mut guard = self.inner.lock().unwrap();
-        guard.update_min_row_id(screen_bottom_row_id);
-    }
-    */
 
-    pub fn get_row(&self, round : u8, y : i32) -> Row {
-        let mut guard = self.inner.lock().unwrap();
-        guard.get_mut(round).get_row(RowId::from_y(y))
+        self.rounds[round_id as usize].generate_to_y(RowId::from_y(screen_y - GENERATE_AHEAD_ROWS));
     }
 
+    // The row at y, or None if it isn't generated (or is below the bottom of the level).
+    fn try_map_row(&self, round_id : u8, y : i32) -> Option<&MapRow> {
+        if y > LEVEL_BOTTOM_Y {
+            return None;
+        }
+
+        let round = self.rounds.get(round_id as usize)?;
+        round.rows.get((LEVEL_BOTTOM_Y - y) as usize)
+    }
+
+    // The row at y, reporting a read of a row that isn't generated: that's a bug (see GENERATE_AHEAD_ROWS).
+    fn map_row(&self, round_id : u8, y : i32) -> Option<&MapRow> {
+        let row = self.try_map_row(round_id, y);
+        if row.is_none() {
+            self.report_missing_row(round_id, y);
+        }
+        row
+    }
+
+    fn report_missing_row(&self, round_id : u8, y : i32) {
+        let generated_to = match self.rounds.get(round_id as usize) {
+            Some(round) => LEVEL_BOTTOM_Y + 1 - round.rows.len() as i32,
+            None => LEVEL_BOTTOM_Y + 1,
+        };
+
+        debug_assert!(false,
+            "Read map row y={} of round {} which isn't generated (generated up to y={}, bottom y={}); reads must stay within GENERATE_AHEAD_ROWS of the screen",
+            y, round_id, generated_to, LEVEL_BOTTOM_Y);
+
+        unsafe {
+            if !G_REPORTED_MISSING_ROW {
+                G_REPORTED_MISSING_ROW = true;
+                crate::debug_logline(&format!("Error: read map row y={} of round {} which isn't generated (generated up to y={})", y, round_id, generated_to));
+            }
+        }
+    }
+
+    pub fn get_row(&self, round : u8, y : i32) -> &Row {
+        match self.map_row(round, y) {
+            Some(map_row) => &map_row.row,
+            None => &FALLBACK_ROW,
+        }
+    }
+
+    // Every car on every road generated so far this round. (Grows as the round goes on: prefer get_cars_in_rows.)
     pub fn get_cars(&self, round : u8, time_us : u32) -> Vec<ObstaclePublic> {
-        let mut guard = self.inner.lock().unwrap();
-        guard.get(round).get_cars(time_us)
+        let mut cars = Vec::with_capacity(8);
+        if let Some(map_round) = self.rounds.get(round as usize) {
+            for map_row in &map_round.rows {
+                if let RowObstacles::Road(road) = &map_row.obstacles {
+                    cars.extend(road.get_cars_public(time_us));
+                }
+            }
+        }
+        cars
     }
 
+    // Every log on every river generated so far this round. (Grows as the round goes on: prefer
+    // get_lillipads_in_rows.)
     pub fn get_lillipads(&self, round : u8, time_us : u32) -> Vec<ObstaclePublic> {
-        let mut guard = self.inner.lock().unwrap();
-        guard.get(round).get_lillipads(time_us)
+        let mut lillipads = Vec::with_capacity(32);
+        if let Some(map_round) = self.rounds.get(round as usize) {
+            for map_row in &map_round.rows {
+                if let RowObstacles::River(river) = &map_row.obstacles {
+                    lillipads.extend(river.get_lillipads_public(time_us));
+                }
+            }
+        }
+        lillipads
     }
 
-    // The cars on roads in rows y_min to y_max (inclusive): what's on and near the screen, without working out the
-    // cars of every road generated so far this round (which grow without limit as a round goes on).
+    // The cars on roads in rows y_min to y_max (inclusive, clamped to the bottom of the level), bottom row first.
     pub fn get_cars_in_rows(&self, round : u8, time_us : u32, y_min : i32, y_max : i32) -> Vec<ObstaclePublic> {
-        let mut guard = self.inner.lock().unwrap();
-        guard.get(round).get_cars_in_rows(time_us, y_min, y_max)
+        let mut cars = Vec::with_capacity(8);
+        let mut y = y_max.min(LEVEL_BOTTOM_Y);
+        while y >= y_min {
+            if let Some(map_row) = self.map_row(round, y) {
+                if let RowObstacles::Road(road) = &map_row.obstacles {
+                    cars.extend(road.get_cars_public(time_us));
+                }
+            }
+            y -= 1;
+        }
+        cars
     }
 
-    // The logs on rivers in rows y_min to y_max (inclusive), as get_cars_in_rows.
+    // The logs on rivers in rows y_min to y_max (inclusive, clamped to the bottom of the level), bottom row first.
     pub fn get_lillipads_in_rows(&self, round : u8, time_us : u32, y_min : i32, y_max : i32) -> Vec<ObstaclePublic> {
-        let mut guard = self.inner.lock().unwrap();
-        guard.get(round).get_lillipads_in_rows(time_us, y_min, y_max)
+        let mut lillipads = Vec::with_capacity(32);
+        let mut y = y_max.min(LEVEL_BOTTOM_Y);
+        while y >= y_min {
+            if let Some(map_row) = self.map_row(round, y) {
+                if let RowObstacles::River(river) = &map_row.obstacles {
+                    lillipads.extend(river.get_lillipads_public(time_us));
+                }
+            }
+            y -= 1;
+        }
+        lillipads
     }
 
     pub fn collides_car(&self, time_us : u32, round : u8, pos : CoordPos) -> bool {
-        let mut guard = self.inner.lock().unwrap();
-        guard.get_mut(round).generate_to_y(RowId::from_y(pos.y));
-        for (_y, road) in &guard.get(round).roads {
-            if (road.collides_car(time_us, pos)) {
-                return true;
+        if let Some(map_row) = self.map_row(round, pos.y) {
+            if let RowObstacles::Road(road) = &map_row.obstacles {
+                return road.collides_car(time_us, pos);
             }
         }
 
@@ -184,29 +290,29 @@ impl Map {
             return true;
         }
 
-        let mut guard = self.inner.lock().unwrap();
         let round_id = rule_state.fst.get_round_id();
-        let round = guard.get_mut(round_id);
-
-        if (round.seed == 0 && pos.y < 0) {
-            return true;
+        if let Some(map_round) = self.rounds.get(round_id as usize) {
+            if (map_round.seed == 0 && pos.y < 0) {
+                return true;
+            }
         }
 
-        round.get_row(RowId::from_y(pos.y)).solid(time_us, rule_state, pos)
+        match self.map_row(round_id, pos.y) {
+            Some(map_row) => map_row.row.solid(time_us, rule_state, pos),
+            None => true,
+        }
     }
 
     pub fn lillipad_at_pos(&self, round_id : u8, time_us : u32, pos : PreciseCoords, rule_state : &RulesState) -> Option<crate::LillipadId> {
-        let mut guard = self.inner.lock().unwrap();
-        let row_id = RowId::from_y(pos.y);
-        guard.get_mut(round_id).generate_to_y(row_id);
+        let map_row = self.map_row(round_id, pos.y)?;
 
-        for (_i, (_y, river)) in guard.get(round_id).rivers.iter().enumerate() {
+        if let RowObstacles::River(river) = &map_row.obstacles {
             if let Some(lid) = river.lillipad_at_pos(round_id, time_us, pos) {
                 return Some(lid);
             }
         }
 
-        if let RowType::LobbyRiver = &guard.get_mut(round_id).get_row(row_id).row_type {
+        if let RowType::LobbyRiver = &map_row.row.row_type {
             return river::lobby_raft_at_pos(round_id, pos, &rule_state.fst);
         }
 
@@ -214,24 +320,15 @@ impl Map {
     }
 
     pub fn get_lillipad_screen_x(&self, time_us : u32, lillipad : &crate::LillipadId, ruleset_fst : &CrossyRulesetFST) -> f64 {
-        let mut guard = self.inner.lock().unwrap();
-        let round_id = lillipad.round_id;
-
-        let row_id = RowId::from_y(lillipad.y);
-
-        // Do we need this gen to?
-        // Dont really as we fetch the row below, but good to be explicit?
-        guard.get_mut(round_id).generate_to_y(row_id);
-
-        if let RowType::LobbyRiver = &guard.get_mut(round_id).get_row(row_id).row_type {
-            if let CrossyRulesetFST::Lobby { raft_pos, .. } = &ruleset_fst {
-                return *raft_pos as f64 + lillipad.id as f64;
+        if let Some(map_row) = self.map_row(lillipad.round_id, lillipad.y) {
+            if let RowType::LobbyRiver = &map_row.row.row_type {
+                if let CrossyRulesetFST::Lobby { raft_pos, .. } = &ruleset_fst {
+                    return *raft_pos as f64 + lillipad.id as f64;
+                }
             }
-        }
 
-        for (y, river) in &guard.get(round_id).rivers {
-            if (*y == lillipad.y) {
-                return river.get_lillipad_screen_x(time_us, lillipad)
+            if let RowObstacles::River(river) = &map_row.obstacles {
+                return river.get_lillipad_screen_x(time_us, lillipad);
             }
         }
 
@@ -290,48 +387,13 @@ impl Map {
     }
 }
 
-impl MapInner {
-    fn new(seed : u32) -> Self {
-        let mut rounds = Vec::with_capacity(8);
-
-        // Always set first map seed to zero
-        rounds.push(MapRound::new(0, 0));
-
-        Self {
-            seed,
-            rounds,
-        }
-    }
-
-    fn gen_to(&mut self, i : usize) {
-        while i >= self.rounds.len() {
-            let rid = self.rounds.len() as u8;
-            self.rounds.push(MapRound::new(self.seed, rid));
-        }
-    }
-
-    fn get(&mut self, round_id : u8) -> &MapRound {
-        let i = round_id as usize;
-        self.gen_to(i);
-        &self.rounds[round_id as usize]
-    }
-
-    fn get_mut(&mut self, round_id : u8) -> &mut MapRound {
-        let i = round_id as usize;
-        self.gen_to(i);
-        &mut self.rounds[round_id as usize]
-    }
-}
-
 impl MapRound {
     fn new(seed : u32, round_id : u8) -> Self {
         let mut round = Self {
             seed,
             round_id,
             gen_state_wall_width : 0,
-            roads : Vec::with_capacity(24),
-            rivers : Vec::with_capacity(24),
-            rows : VecDeque::with_capacity(64),
+            rows : Vec::with_capacity(256),
         };
 
         if (round_id == 0) {
@@ -344,109 +406,60 @@ impl MapRound {
         round
     }
 
-    /*
-    fn update_min_row_id(&mut self, row_id : RowId) {
-        while let Some(row) = self.rows.back() {
-            if row.row_id.0 < row_id.0 {
-                self.rows.pop_back();
-            }
-            else {
-                return;
-            }
-        }
-    }
-    */
-
-    fn get_row(&mut self, row_id : RowId) -> Row {
-        let need_to_generate = self.rows.front().map(|row| row_id.0 > row.row_id.0).unwrap_or(true);
-
-        if need_to_generate {
-            self.generate_to_y(row_id);
-        }
-
-        self.get_row_unchecked(row_id)
+    // The id the next row pushed gets.
+    fn next_row_id(&self) -> RowId {
+        RowId(self.rows.len() as u32)
     }
 
-    fn get_row_unchecked(&mut self, row_id : RowId) -> Row {
-        let head_row_id = self.rows.front().unwrap().row_id;
-        let diff = head_row_id.0 - row_id.0;
-        self.rows[diff as usize].clone()
+    fn push_row(&mut self, row_type : RowType, obstacles : RowObstacles) {
+        let row_id = self.next_row_id();
+        self.rows.push(MapRow {
+            row : Row {
+                row_id,
+                row_type,
+            },
+            obstacles,
+        });
     }
 
     fn initial_generate(&mut self) {
         const STANDS_HEIGHT : u32 = 8;
-        for i in 0..STANDS_HEIGHT {
-            self.rows.push_front(Row {
-                row_id : RowId(i),
-                row_type : RowType::Stands,
-            });
+        for _ in 0..STANDS_HEIGHT {
+            self.push_row(RowType::Stands, RowObstacles::None);
         }
 
-        self.rows.push_front(Row {
-            row_id : RowId(STANDS_HEIGHT),
-            row_type : RowType::StartingBarrier,
-        })
+        self.push_row(RowType::StartingBarrier, RowObstacles::None);
     }
 
     fn generate_lobby(&mut self) {
         // One extra in lobby as we dont have the starting barrier
-        for i in 0..3 {
-            self.rows.push_front(Row {
-                row_id : RowId(i),
-                row_type : RowType::LobbyRiverBankLower,
-            });
+        for _ in 0..3 {
+            self.push_row(RowType::LobbyRiverBankLower, RowObstacles::None);
         }
 
-        for i in 0..4 {
-            self.rows.push_front(Row {
-                row_id : RowId(self.rows.len() as u32),
-                row_type : RowType::LobbyRiver,
-            });
+        for _ in 0..4 {
+            self.push_row(RowType::LobbyRiver, RowObstacles::None);
         }
 
-        //for i in 0..9 {
-        //    self.rows.push_front(Row {
-        //        row_id : RowId(i),
-        //        row_type : RowType::LobbyStands,
-        //    });
-        //}
-
-        for i in 0..10 {
-            self.rows.push_front(Row {
-                row_id : RowId(self.rows.len() as u32),
-                row_type: RowType::LobbyMain,
-            })
+        for _ in 0..10 {
+            self.push_row(RowType::LobbyMain, RowObstacles::None);
         }
 
-        self.rows.push_front(Row {
-            row_id : RowId(self.rows.len() as u32),
-            row_type: RowType::Lobby,
-        });
-        self.rows.push_front(Row {
-            row_id : RowId(self.rows.len() as u32),
-            row_type: RowType::Lobby,
-        });
-
-        self.rows.push_front(Row {
-            row_id : RowId(self.rows.len() as u32),
-            row_type: RowType::LobbyRiverBankLower,
-        })
+        self.push_row(RowType::Lobby, RowObstacles::None);
+        self.push_row(RowType::Lobby, RowObstacles::None);
+        self.push_row(RowType::LobbyRiverBankLower, RowObstacles::None);
     }
 
     fn generate_to_y(&mut self, row_id_target : RowId) {
-        while self.rows.front().map(|row| row_id_target.0 > row.row_id.0).unwrap_or(true) {
-            let row_id = RowId(self.rows.front().map(|row| row.row_id.0 + 1).unwrap_or(0));
+        while self.next_row_id().0 <= row_id_target.0 {
+            let row_id = self.next_row_id();
             let rng = FroggyRand::from_hash((self.seed, self.round_id, row_id));
 
             verbose_log!("Generating at {:?}, y={} | {:?}", row_id, row_id.to_y(), &rng);
 
             // Lobby
             if (self.seed == 0) {
-                self.rows.push_front(Row {
-                    row_id,
-                    row_type: RowType::Lobby,
-                });
-
+                self.push_row(RowType::Lobby, RowObstacles::None);
                 continue;
             }
 
@@ -455,22 +468,26 @@ impl MapRound {
             if (self.seed != 0 && rng.gen_unit("gen_feature") < 0.25) {
                 verbose_log!("Generating obtacle row at y={}", row_id.to_y());
 
-                let prev_was_icy = self.rows.front().map(|x| if let RowType::River(_) = x.row_type {true} else {false}).unwrap_or(false);
+                let prev_was_icy = match self.rows.last() {
+                    Some(map_row) => matches!(map_row.row.row_type, RowType::River(_)),
+                    None => false,
+                };
                 if !prev_was_icy && rng.gen_unit("feature_type") < 0.15
                 {
-                    //if let Some(new_gen_to) = icy::try_gen_icy_section(rng, row_id, &mut self.rows)
-                    if icy::try_gen_icy_section(rng, row_id, &mut self.rows)
+                    let mut icy_rows = Vec::new();
+                    if icy::try_gen_icy_section(rng, row_id, &mut icy_rows)
                     {
                         // Success!
+                        for row in icy_rows {
+                            debug_assert!(row.row_id.0 == self.next_row_id().0);
+                            self.push_row(row.row_type, RowObstacles::None);
+                        }
                         continue;
                     }
                     else {
-                        self.rows.push_front(Row {
-                            row_id,
-                            row_type: RowType::Path{
-                                wall_width : self.gen_state_wall_width as u32,
-                            },
-                        });
+                        self.push_row(RowType::Path {
+                            wall_width : self.gen_state_wall_width as u32,
+                        }, RowObstacles::None);
                         continue;
                     }
                 }
@@ -482,33 +499,15 @@ impl MapRound {
 
                     verbose_log!("lanes {}, initial_direction {}", lanes, initial_direction);
 
-                    for i in 0..lanes {
-                        let rid = RowId(row_id.0 + i);
-                        let y = rid.to_y();
+                    for i in 0..(2 * lanes) {
+                        let inverted = if i < lanes { initial_direction } else { !initial_direction };
+                        let y = self.next_row_id().to_y();
                         verbose_log!("Adding road at {}", y);
-                        let road = Road::new(self.seed, self.round_id, y, initial_direction);
-                        verbose_log!("Road {:?}", &road);
-                        self.roads.push((y, road));
-                        self.rows.push_front(Row {
-                            row_id: rid,
-                            row_type: RowType::Road(ObstacleRowDescr {
-                                seed: self.seed,
-                                inverted: initial_direction,
-                        })});
-                    }
-                    for i in 0..lanes {
-                        let rid = RowId(row_id.0 + lanes + i);
-                        let y = rid.to_y();
-                        verbose_log!("Adding road inverted at {}", y);
-                        let road = Road::new(self.seed, self.round_id, y, !initial_direction);
-                        verbose_log!("Road {:?}", &road);
-                        self.roads.push((y, road));
-                        self.rows.push_front(Row {
-                            row_id: rid,
-                            row_type: RowType::Road(ObstacleRowDescr {
-                                seed: self.seed,
-                                inverted: !initial_direction,
-                        })});
+                        let road = Road::new(self.seed, self.round_id, y, inverted);
+                        self.push_row(RowType::Road(ObstacleRowDescr {
+                            seed: self.seed,
+                            inverted,
+                        }), RowObstacles::Road(road));
                     }
                 }
                 else {
@@ -519,20 +518,14 @@ impl MapRound {
 
                     verbose_log!("lanes {}, river_direction {}", lanes, river_direction);
 
-                    for i in 0..lanes {
-                        let rid = RowId(row_id.0 + i);
-                        let y = rid.to_y();
-
+                    for _ in 0..lanes {
+                        let y = self.next_row_id().to_y();
                         verbose_log!("Adding river at {}", y);
                         let river = River::new(self.seed, self.round_id, y, river_direction);
-                        verbose_log!("River {:?}", &river);
-                        self.rivers.push((y, river));
-                        self.rows.push_front(Row {
-                            row_id: rid,
-                            row_type: RowType::River(ObstacleRowDescr {
-                                seed: self.seed,
-                                inverted: river_direction,
-                        })});
+                        self.push_row(RowType::River(ObstacleRowDescr {
+                            seed: self.seed,
+                            inverted: river_direction,
+                        }), RowObstacles::River(river));
                     }
                 }
             }
@@ -549,76 +542,20 @@ impl MapRound {
                 if (self.seed != 0 && rng.gen_unit("gen_bushes") < 0.25)
                 {
                     let seed = rng.gen("bush_seed") as u32;
-                    self.rows.push_front(Row {
-                        row_id,
-                        row_type: RowType::Bushes(BushDescr { 
-                            path_descr,
-                            seed,
-                            y : row_id.to_y(),
-                        }),
-                    });
+                    self.push_row(RowType::Bushes(BushDescr {
+                        path_descr,
+                        seed,
+                        y : row_id.to_y(),
+                    }), RowObstacles::None);
                 }
-                //else if (self.seed != 0 && rng.gen_unit("gen_icy") < 0.25)
-                //else if (self.seed != 0 && rng.gen_unit("gen_icy") < 0.85)
-                //{
-                //    println!("Icy {}", row_id.to_y());
-                //    let seed = rng.gen("bush_seed") as u32;
-                //    self.rows.push_front(Row {
-                //        row_id,
-                //        row_type: RowType::IcyRow{
-                //            wall_width: 4,
-                //        }
-                //    });
-                //}
                 else
                 {
-                    self.rows.push_front(Row {
-                        row_id,
-                        row_type: RowType::Path{
-                            wall_width : self.gen_state_wall_width as u32,
-                        },
-                    });
+                    self.push_row(RowType::Path {
+                        wall_width : self.gen_state_wall_width as u32,
+                    }, RowObstacles::None);
                 }
             }
         }
-    }
-
-    fn get_cars_in_rows(&self, time_us : u32, y_min : i32, y_max : i32) -> Vec<ObstaclePublic> {
-        let mut cars = Vec::with_capacity(8);
-        for (y, road) in &self.roads {
-            if *y >= y_min && *y <= y_max {
-                cars.extend(road.get_cars_public(time_us));
-            }
-        }
-        cars
-    }
-
-    fn get_lillipads_in_rows(&self, time_us : u32, y_min : i32, y_max : i32) -> Vec<ObstaclePublic> {
-        let mut lillipads = Vec::with_capacity(32);
-        for (y, river) in self.rivers.iter() {
-            if *y >= y_min && *y <= y_max {
-                lillipads.extend(river.get_lillipads_public(time_us));
-            }
-        }
-        lillipads
-    }
-
-    fn get_cars(&self, time_us : u32) -> Vec<ObstaclePublic> {
-        let mut cars = Vec::with_capacity(8);
-        for (_y, road) in &self.roads {
-            // TODO y offset
-            cars.extend(road.get_cars_public(time_us));
-        }
-        cars
-    }
-
-    fn get_lillipads(&self, time_us : u32) -> Vec<ObstaclePublic> {
-        let mut lillipads = Vec::with_capacity(32);
-        for (i, (_y, river)) in self.rivers.iter().enumerate() {
-            // TODO y offset
-            lillipads.extend(river.get_lillipads_public(time_us));
-        }
-        lillipads
     }
 }
 

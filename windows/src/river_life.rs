@@ -248,7 +248,7 @@ impl RiverLife {
 
         // Downstream: the way the row's logs go (from the map, as the measured current is zero on a round's first
         // tick). The lobby river is still; pick a way per row.
-        let downstream = match map.get_row(round_id, row).row_type {
+        let downstream = match &map.get_row(round_id, row).row_type {
             RowType::River(descr) => if descr.inverted { -1.0 } else { 1.0 },
             _ => if rand.gen_unit("still_way") < 0.5 { -1.0 } else { 1.0 },
         };

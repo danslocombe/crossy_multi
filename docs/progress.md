@@ -118,7 +118,8 @@ Console (backtick): `help`, `start_round [n]`, `skip_title`, `set <variant> [val
   seed's map and break replays and tests.
 - **Tests use fixed seeds.** They're deliberately coupled to map generation, so a generation change shows up as
   failures to check and re-record.
-- **Never ask the map for rows below y = 20.** It generates forever.
+- **The map is generated only between ticks.** `Timeline` generates `GENERATE_AHEAD_ROWS` above the screen after each
+  tick; everything else reads `&Map` without locks and stays within that (and never below y = 20).
 - The Steam and no-Steam builds write the same exe; build `--no-default-features` before running tests.
 - **Visual effects are client-only and tick-driven** (`FroggyRand` keyed off ticks, rows and positions; state
   stepped in `Client::tick`, drawing only reads), so scene captures are identical run to run and at any tick rate.

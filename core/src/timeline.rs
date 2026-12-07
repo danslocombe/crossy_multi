@@ -45,19 +45,23 @@ impl Timeline {
     pub fn new(config : GameConfig) -> Self {
         let mut states = VecDeque::new();
         states.push_front(GameState::new(config));
-        Timeline {
+        let mut timeline = Timeline {
             states,
             map : Map::new(0),
-        }
+        };
+        timeline.generate_map_ahead();
+        timeline
     }
 
     pub fn from_seed(config : GameConfig, seed: &str) -> Self {
         let mut states = VecDeque::new();
         states.push_front(GameState::new(config));
-        Timeline {
+        let mut timeline = Timeline {
             states,
             map : Map::new(seed),
-        }
+        };
+        timeline.generate_map_ahead();
+        timeline
     }
 
     pub fn set_game_id(&mut self, game_id: u32) {
@@ -74,10 +78,12 @@ impl Timeline {
     ) -> Self {
         let mut states = VecDeque::new();
         states.push_front(GameState::from_server_parts(frame_id, time_us, player_states, rules_state));
-        Timeline {
+        let mut timeline = Timeline {
             states,
             map: Map::new(seed),
-        }
+        };
+        timeline.generate_map_ahead();
+        timeline
     }
 
     pub fn from_server_parts_exact_seed(
@@ -89,16 +95,26 @@ impl Timeline {
     ) -> Self {
         let mut states = VecDeque::new();
         states.push_front(GameState::from_server_parts(frame_id, time_us, player_states, rules_state));
-        Timeline {
+        let mut timeline = Timeline {
             states,
             map: Map::exact_seed(seed),
-        }
+        };
+        timeline.generate_map_ahead();
+        timeline
     }
 
     pub fn tick(&mut self, input: Option<PlayerInputs>, dt_us: u32) {
         let state = self.states.get(0).unwrap();
         let new = state.simulate(input, dt_us, &self.map);
         self.push_state(new);
+        self.generate_map_ahead();
+    }
+
+    // The map is only generated here, between ticks (the simulation and everything else only read it): far enough
+    // above the top state's screen for anything to read until the next tick. See map::GENERATE_AHEAD_ROWS.
+    fn generate_map_ahead(&mut self) {
+        let top = self.states.front().unwrap();
+        self.map.generate_ahead(top.get_round_id(), top.rules_state.fst.get_screen_y());
     }
 
     pub fn get_last_player_inputs(&self) -> PlayerInputs {
@@ -267,6 +283,7 @@ impl Timeline {
             let before = self.current_state().clone();
             let start_frame_offset = self.frame_id_to_frame_offset(resim_id).unwrap();
             self.simulate_up_to_date(start_frame_offset, is_server);
+            self.generate_map_ahead();
 
             if (self.current_state().player_states == before.player_states) {
                 //debug_log!("Resimulating produced the same top state, probably a problem");

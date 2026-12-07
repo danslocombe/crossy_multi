@@ -128,6 +128,11 @@ impl ObstacleRow {
         cars
     }
 
+    pub fn obstacle_count(&self) -> usize {
+        self.obstacles0.len()
+    }
+
+    // Obstacle i at time_us: as get_obstacles_onscreen()[i], without building the list.
     pub fn get_obstacle(&self, time_us : u32, i : usize) -> Obstacle {
         self.obstacles0[i].at_time(self.time_scale * time_us as f64)
     }

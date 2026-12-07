@@ -113,10 +113,17 @@ fn feature(row_type: &RowType) -> Option<Feature> {
     }
 }
 
+// Round 1's map, generated as the Timeline would at its start.
+fn round_1_map(seed: &str) -> Map {
+    let mut map = Map::new(seed);
+    map.generate_ahead(1, 0);
+    map
+}
+
 // The first river, road or ice going up from the start line on round 1's first screen, and its row.
 fn first_feature(scene_name: &str) -> Option<(Feature, i32)> {
     let scene = load(&scene_path(scene_name)).unwrap();
-    let map = Map::new(&scene.seed);
+    let map = round_1_map(&scene.seed);
     let mut y = FIRST_ROW_ABOVE_START;
     while y >= 0 {
         if let Some(f) = feature(&map.get_row(1, y).row_type) {
@@ -140,7 +147,7 @@ fn place_scenes_start_with_their_feature() {
 #[test]
 fn rivers_has_two_rivers_on_the_first_screen() {
     let scene = load(&scene_path("rivers")).unwrap();
-    let map = Map::new(&scene.seed);
+    let map = round_1_map(&scene.seed);
     let mut rivers = 0;
     let mut in_river = false;
     for y in 0..=FIRST_ROW_ABOVE_START {

@@ -1,4 +1,4 @@
-use std::{collections::{BTreeMap, BTreeSet, VecDeque}, num::Wrapping, time::Instant};
+use std::{collections::{BTreeMap, BTreeSet}, num::Wrapping, time::Instant};
 
 use froggy_rand::FroggyRand;
 use serde::{Deserialize, Serialize};
@@ -15,7 +15,8 @@ pub struct IcyDescr {
     pub blocks: BitMap,
 }
 
-pub fn try_gen_icy_section(rand: FroggyRand, row_id_0: RowId, rows: &mut VecDeque<Row>) -> bool {
+// On success, pushes the section's rows onto rows, bottom row (row_id_0) first.
+pub fn try_gen_icy_section(rand: FroggyRand, row_id_0: RowId, rows: &mut Vec<Row>) -> bool {
     // Icy
     println!("Icy seed = {}", rand.get_seed());
     let start = Instant::now();
@@ -65,7 +66,7 @@ pub fn try_gen_icy_section(rand: FroggyRand, row_id_0: RowId, rows: &mut VecDequ
                         let y = rid.to_y();
                         let seed = rand.gen("icy_seed") as u32;
                         let blocks = map.inner[row as usize];
-                        rows.push_front(Row {
+                        rows.push(Row {
                             row_id: rid,
                             row_type: RowType::IcyRow(IcyDescr {
                                 path_descr: PathDescr {
@@ -762,10 +763,10 @@ mod tests {
     //#[test]
     fn test_harness() {
         let rand = FroggyRand::new(12375972415461437779);
-        let mut rows = Default::default();
+        let mut rows = Vec::new();
         try_gen_icy_section(rand, RowId::from_y(0), &mut rows);
 
-        for row in rows.iter() {
+        for row in rows.iter().rev() {
             if let RowType::IcyRow(descr) = &row.row_type {
                 for x in 0..20 {
                     if x < descr.path_descr.wall_width {

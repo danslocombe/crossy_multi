@@ -127,7 +127,6 @@ pub const INTRO_COUNTDOWN_TIME_US : u32 = 6 * 1_000_000;
 const COUNTDOWN_TIME_US : u32 = 3 * 1_000_000;
 const COOLDOWN_TIME_US : u32 = 4 * 1_000_000;
 pub const WINNER_TIME_US : u32 = 3 * 1_000_000;
-const RIVER_SPAWN_Y_OFFSET : i32 = 12;
 
 use CrossyRulesetFST::*;
 
@@ -273,11 +272,6 @@ impl CrossyRulesetFST
                 }
 
                 let alive_player_count = new_state.alive_states.iter().filter(|(_, x)| **x == AliveState::Alive).count();
-
-                // Update spawn times
-                // Force evaluation up to screen top
-                let spawn_to_y = new_state.screen_y - RIVER_SPAWN_Y_OFFSET;
-                let _ = map.get_row(new_state.round_id, spawn_to_y);
 
                 if (alive_player_count < game_config.minimum_players as usize) {
                     RoundCooldown(CooldownState {

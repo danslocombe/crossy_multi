@@ -4,7 +4,7 @@ use crate::crossy_ruleset::CrossyRulesetFST;
 use crate::map::obstacle_row::*;
 use crate::{LillipadId};
 
-#[derive(Debug)]
+#[derive(Debug, Clone)]
 pub struct River {
     row : ObstacleRow,
 }
@@ -72,8 +72,9 @@ impl River {
         let mut closest = None;
         let mut closest_dist = f64::MAX;
 
-        for lillipad in self.row.get_obstacles_onscreen(time_us)
+        for i in 0..self.row.obstacle_count()
         {
+            let lillipad = self.row.get_obstacle(time_us, i);
             let realised = self.row.realise_obstacle(&lillipad);
             let dist = (frog_centre - realised).abs();
 

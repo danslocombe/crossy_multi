@@ -11,6 +11,11 @@ use crate::reflection::ReflectionScene;
 const NEAR_ROWS_ABOVE: i32 = 12;
 const NEAR_ROWS_BELOW: i32 = 2;
 
+// How far above the rules' screen the camera can go, in rows (the title screen, the pan down before a round). The
+// client reads the map up to NEAR_ROWS_ABOVE (and a road's rows) above the camera, which has to stay within what's
+// generated: map::GENERATE_AHEAD_ROWS above the screen.
+const CAMERA_MAX_ROWS_ABOVE_SCREEN: i32 = crossy_multi_core::map::GENERATE_AHEAD_ROWS - NEAR_ROWS_ABOVE - 8;
+
 pub struct Client {
     t: i32,
 
@@ -279,10 +284,11 @@ impl Client {
             else {
                 // @Hacky
                 let camera_cfg = camera_config();
+                let title_y = camera_cfg.title_y.max(-(CAMERA_MAX_ROWS_ABOVE_SCREEN * 8) as f32);
                 self.camera.k = camera_cfg.title_k;
-                self.camera.y = camera_cfg.title_y;
-                self.camera.y_mod = camera_cfg.title_y;
-                self.camera.target_y = camera_cfg.title_y;
+                self.camera.y = title_y;
+                self.camera.y_mod = title_y;
+                self.camera.target_y = title_y;
                 self.entities.tick_visuals();
                 return;
             }
@@ -1223,7 +1229,7 @@ impl Camera {
                 CrossyRulesetFST::RoundWarmup(state) => {
                     let remaining_s = state.remaining_us as f32 / 1_000_000.0;
                     let t = ((remaining_s - cfg.warmup_pan_start_s) / cfg.warmup_pan_duration_s).max(0.0);
-                    -cfg.warmup_pan_rows * (t * t)
+                    (-cfg.warmup_pan_rows * (t * t)).max(-CAMERA_MAX_ROWS_ABOVE_SCREEN as f32)
                 },
                 CrossyRulesetFST::Round(round_state) => {
                     round_state.screen_y as f32
@@ -1626,7 +1632,7 @@ fn road_direction(map: &crossy_multi_core::map::Map, round_id: u8, y: i32) -> Op
     if y >= 20 {
         return None;
     }
-    match map.get_row(round_id, y).row_type {
+    match &map.get_row(round_id, y).row_type {
         RowType::Road(descr) => Some(descr.inverted),
         _ => None,
     }

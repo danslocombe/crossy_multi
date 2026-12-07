@@ -3,7 +3,7 @@ use crate::map::obstacle_row::*;
 
 use froggy_rand::FroggyRand;
 
-#[derive(Debug)]
+#[derive(Debug, Clone)]
 pub struct Road {
     row : ObstacleRow,
 }
@@ -67,12 +67,12 @@ impl Road {
 
         let frog_centre = frog_pos.x as f64 + 0.5;
 
-        for car in &self.row.get_obstacles_onscreen(time_us) {
+        for i in 0..self.row.obstacle_count() {
             // Be a little kind
             const MARGIN : f64 = CAR_WIDTH / 2.25;
-            let realised_car = self.row.realise_obstacle(car);
+            let car = self.row.get_obstacle(time_us, i);
+            let realised_car = self.row.realise_obstacle(&car);
             if (frog_centre - realised_car).abs() < MARGIN {
-                debug_log!("Killing, Collided with car {} {:?}", realised_car, frog_pos);
                 return true;
             }
         }

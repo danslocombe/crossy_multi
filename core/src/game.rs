@@ -429,6 +429,13 @@ impl GameState {
 mod tests {
     use super::*;
 
+    // The lobby's map, generated as the Timeline would for the start of a game.
+    fn test_map() -> Map {
+        let mut map = Map::new(0);
+        map.generate_ahead(0, 0);
+        map
+    }
+
     fn make_gamestate(states : Vec<PlayerState>) -> GameState {
         let player_states = PlayerIdMap::from_definition(states.into_iter().map(|x| (x.id, x)).collect());
         GameState {
@@ -456,7 +463,7 @@ mod tests {
         inputs.set(PlayerId(0), Input::Down);
 
         let world = make_gamestate(players);
-        let map = Map::new(0);
+        let map = test_map();
         let new = world.simulate(Some(inputs), 100_000, &map);
 
         let new_player = new.get_player(PlayerId(0)).unwrap();
@@ -491,7 +498,7 @@ mod tests {
         inputs.set(PlayerId(0), Input::Down);
 
         let world = make_gamestate(players);
-        let map = Map::new(0);
+        let map = test_map();
         let new = world.simulate(Some(inputs), 100_000, &map);
 
         let new_player = new.get_player(PlayerId(0)).unwrap();
@@ -526,7 +533,7 @@ mod tests {
         inputs.set(PlayerId(0), Input::Down);
 
         let world = make_gamestate(players);
-        let map = Map::new(0);
+        let map = test_map();
         let new = world.simulate(Some(inputs), 100_000, &map);
 
         let new_player = new.get_player(PlayerId(0)).unwrap();
@@ -560,7 +567,7 @@ mod tests {
         inputs.set(PlayerId(0), Input::Down);
 
         let world = make_gamestate(players);
-        let map = Map::new(0);
+        let map = test_map();
         let new = world.simulate(Some(inputs), 10_000, &map);
 
         let new_player = new.get_player(PlayerId(0)).unwrap();
