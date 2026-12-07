@@ -122,13 +122,11 @@ fn ice_sections(map : &Map, y_min : i32) -> Vec<(i32, i32)> {
     sections
 }
 
-// Not a check, a report: how many generated ice sections can't be crossed. cargo test --release ice_audit -- --ignored --nocapture
-#[test]
-#[ignore]
-fn ice_audit() {
+// The ice sections of round 1 on `seeds` seeds, up to 400 rows up, that can't be crossed.
+fn uncrossable_ice(seeds : u32) -> (u32, Vec<(String, i32, i32)>) {
     let mut sections = 0;
     let mut stuck = Vec::new();
-    for i in 0..100 {
+    for i in 0..seeds {
         let seed = format!("ice_audit{}", i);
         let mut map = Map::new(&seed);
         map.generate_ahead(1, -400);
@@ -139,7 +137,24 @@ fn ice_audit() {
             }
         }
     }
-    println!("{} ice sections, {} can't be crossed ({:.0}%)", sections, stuck.len(), 100.0 * stuck.len() as f64 / sections.max(1) as f64);
+    (sections, stuck)
+}
+
+// Every ice section can be crossed: generation checks its puzzle against the walls of the rows around it, the right
+// way up. (It used to check the puzzle upside down, ignoring those walls, and let sections stack: 7% couldn't be.)
+#[test]
+fn ice_sections_can_be_crossed() {
+    let (sections, stuck) = uncrossable_ice(30);
+    assert!(sections > 50, "only {} ice sections", sections);
+    assert!(stuck.is_empty(), "{} of {} ice sections can't be crossed: {:?}", stuck.len(), sections, stuck);
+}
+
+// Not a check, a report: the same over many more seeds. cargo test --release ice_audit -- --ignored --nocapture
+#[test]
+#[ignore]
+fn ice_audit() {
+    let (sections, stuck) = uncrossable_ice(1000);
+    println!("{} ice sections, {} can't be crossed ({:.1}%)", sections, stuck.len(), 100.0 * stuck.len() as f64 / sections.max(1) as f64);
     for (seed, y_top, y_bottom) in stuck.iter().take(10) {
         println!("  {} rows {} to {}", seed, y_top, y_bottom);
     }

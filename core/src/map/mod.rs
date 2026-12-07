@@ -479,20 +479,32 @@ impl MapRound {
             if (self.seed != 0 && rng.gen_unit("gen_feature") < 0.25) {
                 verbose_log!("Generating obtacle row at y={}", row_id.to_y());
 
+                // No ice straight after a river or more ice: a section's puzzle is checked stopping on a row below and
+                // above it, and you'd slide from one section straight into the next.
                 let prev_was_icy = match self.rows.last() {
-                    Some(map_row) => matches!(map_row.row.row_type, RowType::River(_)),
+                    Some(map_row) => matches!(map_row.row.row_type, RowType::River(_) | RowType::IcyRow(_)),
                     None => false,
                 };
                 if !prev_was_icy && rng.gen_unit("feature_type") < 0.15
                 {
+                    // The puzzle has to be solvable entering from the open columns of the row below.
+                    let mut entry_open = [true; SCREEN_SIZE as usize];
+                    if let Some(below) = self.rows.last() {
+                        entry_open = open_columns(&below.row);
+                    }
+
                     let mut icy_rows = Vec::new();
-                    if icy::try_gen_icy_section(rng, row_id, &mut icy_rows)
+                    if icy::try_gen_icy_section(rng, row_id, &entry_open, &mut icy_rows)
                     {
                         // Success!
                         for row in icy_rows {
                             debug_assert!(row.row_id.0 == self.next_row_id().0);
                             self.push_row(row.row_type, RowObstacles::None);
                         }
+
+                        // And leaving it upwards anywhere: the walls of the path above are no wider than the ice's
+                        // (the next path row's walls are this, plus or minus one).
+                        self.gen_state_wall_width = self.gen_state_wall_width.min(icy::ICE_WALL_WIDTH - 1);
                         continue;
                     }
                     else {
@@ -581,6 +593,23 @@ impl RowId {
     }
 }
 
+
+// Which columns of a row a player can stand on (in a round, with the starting barrier down), for checking an ice
+// section above it can be entered.
+fn open_columns(row : &Row) -> [bool; SCREEN_SIZE as usize] {
+    const STANDS_WIDTH : i32 = 6;
+    let mut open = [true; SCREEN_SIZE as usize];
+    for x in 0..SCREEN_SIZE {
+        open[x as usize] = match &row.row_type {
+            RowType::Path { wall_width } => !outside_walls(x, *wall_width as i32),
+            RowType::Bushes(descr) => !outside_walls(x, descr.path_descr.wall_width as i32),
+            RowType::IcyRow(descr) => !(outside_walls(x, descr.path_descr.wall_width as i32) || descr.blocks.get(x)),
+            RowType::StartingBarrier | RowType::Stands => !outside_walls(x, STANDS_WIDTH),
+            _ => true,
+        };
+    }
+    open
+}
 
 fn outside_walls(x : i32, wall_width : i32) -> bool {
     x <= wall_width as i32 || x >= (SCREEN_SIZE - 1 - wall_width as i32)

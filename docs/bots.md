@@ -125,11 +125,7 @@ frame on average (12ms over the worst 60 frames) to 0.1ms (0.8ms).
 
 ## Found on the way
 
-- **Some ice sections can't be crossed.** Generation checks a section can be solved assuming you can enter it from
-  below and leave it above at any column inside the ice's walls (x 5 to 14), but the path rows above and below have
-  their own, often wider, walls. Seed `survey9`, round 1, rows -139 to -133: nothing reaches row -140 (checked with the
-  real step). A round there stalls for everyone. The fix is in map generation (verify against the neighbouring rows),
-  which changes seeds, so it needs its own change and re-recorded tests.
+- **Some ice sections couldn't be crossed** (7% of them): fixed on the branch `ice-fix`, see `docs/next-steps.md`.
 
 ## Next
 

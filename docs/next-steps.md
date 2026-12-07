@@ -32,10 +32,14 @@ biome), and release the full game for free, ideally in time for the Steam couch 
 - **Decide on the replay prototype**: no longer a stash but the branch `multiplayer-replay-prototype` (`ccae424`).
   It predates the console and `main.rs` changes; the functional test harness now covers part of what it was for.
   Its headless core replay is still the right base for any future online multiplayer; keep the branch or drop it.
-- **Some ice sections can't be crossed.** Generation checks a section can be solved assuming you can enter and leave
-  it at any column inside the ice's walls, but the path rows above and below have their own (often wider) walls.
-  Seed `survey9`, round 1, rows -139 to -133 can't be crossed by anyone (checked with the real step). A generation
-  fix changes seeds: re-record the tests. Found by the bots (`docs/bots.md`).
+- **Some ice sections couldn't be crossed** (7%, `ice_audit` in `core/src/map/tests.rs`). Fixed on the branch
+  `ice-fix` (to merge after `bots`): generation checked each puzzle upside down (the block map's last row is the one
+  it enters from, but it was placed at the top of the section), ignored the walls of the row below (and the row above
+  could have wider ones), and let two sections stack (you'd slide from one into the next). Now none of 5738 sections
+  over 1000 seeds can't be crossed, and `ice_sections_can_be_crossed` checks 30 seeds with the real step. Every
+  seed's ice is laid out differently: `snow_walk` walks a different path (its marks still happen), `long_run` and
+  `recorded_3_0` diverge late (tick 1797, tick 3016 of 3473; the functional tests still pass, but re-record
+  `recorded_3_0` sometime).
 - **Reflection phase 2** (optional): players on logs and the raft reflect under themselves (each sprite flipped
   about its feet, clipped to the water); leave shadows out of the reflection.
 - **More recorded tests**: a log crossing, an ice section, pushes into traffic. Each is a few minutes of play with

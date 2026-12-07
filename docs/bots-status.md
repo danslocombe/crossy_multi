@@ -39,7 +39,7 @@ December 2026, branch `bots`. A short summary; `docs/bots.md` has the design and
    (`climb_rows`, `tick_budget`).
 6. **The worst search** is still a few ms: a smaller `tick_budget`, cheaper ticks (cars are evaluated per tick per
    query), or spreading a search over frames.
-7. **Map generation**: some ice sections can't be crossed (generation checks them ignoring the walls of the rows
-   around them; seed `survey9`). A generation fix, so it changes seeds and needs re-recorded tests.
+7. **Map generation**: some ice sections couldn't be crossed; fixed on the branch `ice-fix` (changes every seed's
+   ice; merge after `bots`).
 8. **Recording and tests with bots**: `.rtt` scenes rerun bots deterministically from `bots.ini`, so tuning changes
    them; a fixed parameter set for tests would decouple them.

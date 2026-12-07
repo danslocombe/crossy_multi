@@ -7,6 +7,9 @@ use crate::{bitmap::BitMap, map::RowType, CoordPos, Input, ALL_INPUTS, SCREEN_SI
 
 use super::{PathDescr, Row, RowId};
 
+// Ice sections' walls: columns 0 to 4 and 15 to 19 are solid.
+pub const ICE_WALL_WIDTH : i32 = 4;
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct IcyDescr {
     pub path_descr : PathDescr,
@@ -15,8 +18,10 @@ pub struct IcyDescr {
     pub blocks: BitMap,
 }
 
-// On success, pushes the section's rows onto rows, bottom row (row_id_0) first.
-pub fn try_gen_icy_section(rand: FroggyRand, row_id_0: RowId, rows: &mut Vec<Row>) -> bool {
+// On success, pushes the section's rows onto rows, bottom row (row_id_0) first. entry_open says which columns of the row
+// below the section are open: the puzzle has to be solvable entering from those (the row above is made open by the
+// caller, see MapRound::generate_to_y).
+pub fn try_gen_icy_section(rand: FroggyRand, row_id_0: RowId, entry_open: &[bool], rows: &mut Vec<Row>) -> bool {
     // Icy
     println!("Icy seed = {}", rand.get_seed());
     let start = Instant::now();
@@ -24,11 +29,11 @@ pub fn try_gen_icy_section(rand: FroggyRand, row_id_0: RowId, rows: &mut Vec<Row
 
     'outer: for i in 0..256 {
         let rand = rand.subrand(i);
-        let mut map = generate_ice_single(rand, 20, 4, height);
+        let mut map = generate_ice_single(rand, 20, ICE_WALL_WIDTH, height);
 
         for j in 0..8 {
             //if (verify_ice(&map)) {
-            match (verify_ice_graph(&map)) {
+            match (verify_ice_graph(&map, entry_open)) {
                 VerifyResult::Bad_Zork => {
                     continue 'outer;
                 },
@@ -65,13 +70,14 @@ pub fn try_gen_icy_section(rand: FroggyRand, row_id_0: RowId, rows: &mut Vec<Row
                         let rid = RowId(row_id_0.0 + row as u32);
                         let y = rid.to_y();
                         let seed = rand.gen("icy_seed") as u32;
-                        let blocks = map.inner[row as usize];
+                        // The block map's last row is the one it's entered from (verify_ice_graph slides up from
+                        // it), the bottom of the section.
+                        let blocks = map.inner[(height - 1 - row) as usize];
                         rows.push(Row {
                             row_id: rid,
                             row_type: RowType::IcyRow(IcyDescr {
                                 path_descr: PathDescr {
-                                    // @TODO, do properly
-                                    wall_width: 4,
+                                    wall_width: ICE_WALL_WIDTH as u32,
                                 },
                                 seed,
                                 y,
@@ -239,10 +245,14 @@ fn generate_ice_single(rand: FroggyRand, full_width: i32, wall_width: i32, heigh
     }
 }
 
-pub fn build_graph(block_map: &BlockMap) -> IcyGraph {
+// entry_open: which columns of the row below the section (the start) are open, to enter from and slide back down to.
+pub fn build_graph(block_map: &BlockMap, entry_open: &[bool]) -> IcyGraph {
     let mut graph = IcyGraph::default();
 
     for x in 0..block_map.full_width {
+        if !column_open(entry_open, x) {
+            continue;
+        }
         let input = Input::Up;
         let mut pos = CoordPos::new(x, block_map.height() - 1);
         let mut prev = None;
@@ -317,8 +327,13 @@ pub fn build_graph(block_map: &BlockMap) -> IcyGraph {
                         break;
                     }
                     if (p.y == block_map.height()) {
-                        // Hit the start
-                        graph.add_edge(Node::pos(pos), Node::start());
+                        // Hit the start, or a wall in it (stopping on the section's bottom row)
+                        if column_open(entry_open, p.x) {
+                            graph.add_edge(Node::pos(pos), Node::start());
+                        }
+                        else {
+                            graph.add_edge(Node::pos(pos), Node::pos(last));
+                        }
                         break;
                     }
 
@@ -507,8 +522,12 @@ impl PosWithDir {
     }
 }
 
-pub fn verify_ice_graph(block_map: &BlockMap) -> VerifyResult {
-    let graph = build_graph(&block_map);
+fn column_open(entry_open: &[bool], x: i32) -> bool {
+    x >= 0 && (x as usize) < entry_open.len() && entry_open[x as usize]
+}
+
+pub fn verify_ice_graph(block_map: &BlockMap, entry_open: &[bool]) -> VerifyResult {
+    let graph = build_graph(&block_map, entry_open);
 
     if let Some(edges) = graph.edges.get(&Node::start()) {
         if (edges.contains(&Node::end())) {
@@ -541,6 +560,8 @@ pub enum VerifyResult {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    const ALL_OPEN: [bool; 22] = [true; 22];
 
     #[test]
     fn test_pos_with_dir_roundtrip() {
@@ -669,7 +690,7 @@ mod tests {
         ];
 
         let map = generate_map(&rows);
-        let mut graph = build_graph(&map);
+        let mut graph = build_graph(&map, &ALL_OPEN);
         println!("{:#?}", graph);
         //assert_eq!(graph.nodes, Vec::default());
         let marked = graph.mark_forward_from_start();
@@ -685,7 +706,7 @@ mod tests {
         ];
 
         let map = generate_map(&rows);
-        let graph = build_graph(&map);
+        let graph = build_graph(&map, &ALL_OPEN);
         //println!("{:#?}", graph);
         let mut reachable = graph.mark_forward_from_start();
 
@@ -708,7 +729,7 @@ mod tests {
         ];
 
         let map = generate_map(&rows);
-        let mut graph = build_graph(&map);
+        let mut graph = build_graph(&map, &ALL_OPEN);
         //println!("{:#?}", graph);
 
         let mut marked = graph.mark_forward_from_start();
@@ -737,7 +758,7 @@ mod tests {
         ];
 
         let map = generate_map(&rows);
-        let mut graph = build_graph(&map);
+        let mut graph = build_graph(&map, &ALL_OPEN);
 
         let mut marked = graph.mark_forward_from_start();
         assert!(marked.contains(&Node::end()));
@@ -754,7 +775,7 @@ mod tests {
         ];
 
         let map = generate_map(&rows);
-        let mut graph = build_graph(&map);
+        let mut graph = build_graph(&map, &ALL_OPEN);
         let marked = graph.mark_forward_from_start();
         //println!("{:#?}", graph);
         assert!(!marked.contains(&Node::end()));
@@ -764,7 +785,7 @@ mod tests {
     fn test_harness() {
         let rand = FroggyRand::new(12375972415461437779);
         let mut rows = Vec::new();
-        try_gen_icy_section(rand, RowId::from_y(0), &mut rows);
+        try_gen_icy_section(rand, RowId::from_y(0), &ALL_OPEN, &mut rows);
 
         for row in rows.iter().rev() {
             if let RowType::IcyRow(descr) = &row.row_type {
