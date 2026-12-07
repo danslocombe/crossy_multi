@@ -118,7 +118,7 @@ impl IsEntity for RaftSail {
     }
 
     fn draw(&self) {
-        const brown_frame: raylib_sys::Color = crate::hex_color("8f563b".as_bytes());
+        let brown_frame = crate::lerp_color_rgba(crate::BROWN, crate::DARKGREY, 0.356);
 
         unsafe {
             let base_pos = self.pos + V2::new(2.0, 16.0);

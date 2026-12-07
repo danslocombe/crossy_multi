@@ -379,8 +379,7 @@ impl Lattice {
             for x in 1..w {
                 let quad = self.get_quad(rope_world, x, y);
 
-                //const curtain_lighter: raylib_sys::Color = crate::hex_color("e94476".as_bytes());
-                const curtain_darker: raylib_sys::Color = crate::hex_color("be3d64".as_bytes());
+                let curtain_darker = crate::lerp_color_rgba(crate::RED, crate::LILAC, 0.48);
 
                 let col = if x % 2 == 0 {
                     curtain_darker

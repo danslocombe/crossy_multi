@@ -32,7 +32,7 @@ impl std::ops::Deref for ConfigColor {
     }
 }
 
-pub const NAMED_COLORS: [(&str, Color); 17] = [
+pub const NAMED_COLORS: [(&str, Color); 32] = [
     ("BLACK", crate::BLACK),
     ("BLUE", crate::BLUE),
     ("PURPLE", crate::PURPLE),
@@ -54,6 +54,23 @@ pub const NAMED_COLORS: [(&str, Color); 17] = [
 
     ("GREEN_TREE", crate::GREEN_TREE),
     ("BEIGE_TREE", crate::BEIGE_TREE),
+
+    ("GRASS", crate::GRASS),
+    ("PATH", crate::PATH),
+    ("RIVER", crate::RIVER),
+    ("RIVER_DARK", crate::RIVER_DARK),
+    ("ROAD", crate::ROAD),
+    ("ICE", crate::ICE),
+
+    ("FROG", crate::FROG),
+    ("BIRD", crate::BIRD),
+    ("SNAKE", crate::SNAKE),
+    ("DUCK", crate::DUCK),
+    ("MOUSE", crate::MOUSE),
+    ("WOSH", crate::WOSH),
+    ("FROG_ALT", crate::FROG_ALT),
+    ("FROG_3", crate::FROG_3),
+    ("SAUSAGE", crate::SAUSAGE),
 ];
 
 pub const TRANSPARENT: Color = Color { r: 0, g: 0, b: 0, a: 0 };

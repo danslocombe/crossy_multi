@@ -802,6 +802,25 @@ pub const PINK: raylib_sys::Color = hex_color("ff77a8".as_bytes());
 pub const BEIGE: raylib_sys::Color = hex_color("ffccaa".as_bytes());
 pub const BEIGE_TREE: raylib_sys::Color = hex_color("ffeed5".as_bytes());
 
+// The board: each row type's checker colour (the other tile is a lerp of it, but the river's, too close to blend).
+pub const GRASS: raylib_sys::Color = hex_color("c4e6b5".as_bytes());
+pub const PATH: raylib_sys::Color = hex_color("d1bfdb".as_bytes());
+pub const RIVER: raylib_sys::Color = hex_color("6c6ce2".as_bytes());
+pub const RIVER_DARK: raylib_sys::Color = hex_color("5b5be7".as_bytes());
+pub const ROAD: raylib_sys::Color = hex_color("646469".as_bytes());
+pub const ICE: raylib_sys::Color = hex_color("cbdbfc".as_bytes());
+
+// The characters (Skin::color), one per PlayerSkin.
+pub const FROG: raylib_sys::Color = hex_color("4aef5c".as_bytes());
+pub const BIRD: raylib_sys::Color = hex_color("ff4040".as_bytes());
+pub const SNAKE: raylib_sys::Color = hex_color("80ffff".as_bytes());
+pub const DUCK: raylib_sys::Color = hex_color("d9a066".as_bytes());
+pub const MOUSE: raylib_sys::Color = hex_color("884835".as_bytes());
+pub const WOSH: raylib_sys::Color = hex_color("e3abd1".as_bytes());
+pub const FROG_ALT: raylib_sys::Color = hex_color("819ecf".as_bytes());
+pub const FROG_3: raylib_sys::Color = hex_color("cab56a".as_bytes());
+pub const SAUSAGE: raylib_sys::Color = hex_color("734529".as_bytes());
+
 const fn hex_color(s: &[u8]) -> raylib_sys::Color {
     //assert_eq!(s.len(), 6);
     let r = parse_u8_hex([s[0], s[1]]);
