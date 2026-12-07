@@ -20,7 +20,9 @@ fn named_color_parse() {
     assert!(same(try_parse_color("WHITE").unwrap(), crate::WHITE));
     assert!(same(try_parse_color("  green  ").unwrap(), crate::GREEN));
     assert!(same(try_parse_color("transparent").unwrap(), TRANSPARENT));
-    assert_eq!(named_color_index("beige_tree"), Some(NAMED_COLORS.len() - 1));
+    assert!(same(try_parse_color("RIVER_DARK").unwrap(), crate::RIVER_DARK));
+    assert!(same(try_parse_color("wosh").unwrap(), crate::WOSH));
+    assert_eq!(named_color_index("sausage"), Some(NAMED_COLORS.len() - 1));
 }
 
 #[test]
