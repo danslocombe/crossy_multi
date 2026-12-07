@@ -18,6 +18,13 @@ pub struct BotConfig {
     pub mistake_chance: f32,
     pub mistake_max_ticks: i32,
 
+    // Aggression and defence (scores in ticks).
+    pub kill_reward: f32,
+    pub kill_window_ticks: i32,
+    pub hunt_range_tiles: i32,
+    pub threat_per_tick: f32,
+    pub threat_reach_per_tick: f32,
+
     // The search.
     pub horizon_ticks: i32,
     pub node_budget: usize,
@@ -65,6 +72,11 @@ impl Default for BotConfig {
             car_margin_tiles: 0.0,
             mistake_chance: 0.0,
             mistake_max_ticks: 0,
+            kill_reward: score_to_ticks(params.kill_reward),
+            kill_window_ticks: params.kill_window_ticks,
+            hunt_range_tiles: params.hunt_range_tiles,
+            threat_per_tick: score_to_ticks(params.threat_per_tick),
+            threat_reach_per_tick: score_to_ticks(params.threat_reach_per_tick),
             horizon_ticks: params.horizon_ticks,
             node_budget: params.node_budget,
             climb_rows: params.climb_rows,
@@ -99,6 +111,11 @@ impl BotConfig {
             car_margin_tiles: self.car_margin_tiles as f64,
             mistake_chance: self.mistake_chance as f64,
             mistake_max_ticks: self.mistake_max_ticks,
+            kill_reward: ticks_to_score(self.kill_reward),
+            kill_window_ticks: self.kill_window_ticks,
+            hunt_range_tiles: self.hunt_range_tiles,
+            threat_per_tick: ticks_to_score(self.threat_per_tick),
+            threat_reach_per_tick: ticks_to_score(self.threat_reach_per_tick),
         }
     }
 }

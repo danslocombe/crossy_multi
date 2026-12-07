@@ -236,11 +236,21 @@ fn think_timing() {
     }
 }
 
-// Not a check, a report: four bots playing whole games (minimum players 2, so rounds end).
-// cargo test --release four_bots -- --ignored --nocapture
+// Not a check, a report: four bots playing whole games (minimum players 2, so rounds end), polite and then
+// aggressive and defensive. cargo test --release four_bots -- --ignored --nocapture
 #[test]
 #[ignore]
 fn four_bots() {
+    four_bots_with("polite", &BotParams::default());
+    let mut params = BotParams::default();
+    params.kill_reward = 100 * SCORE_PER_TICK;
+    params.push_cost = 20 * SCORE_PER_TICK;
+    params.threat_per_tick = 2 * SCORE_PER_TICK;
+    params.threat_reach_per_tick = SCORE_PER_TICK / 2;
+    four_bots_with("aggressive and defensive", &params);
+}
+
+fn four_bots_with(label : &str, params : &BotParams) {
     let mut config = GameConfig::default();
     config.bypass_lobby = true;
 
@@ -249,13 +259,18 @@ fn four_bots() {
     for i in 0..4u8 {
         let id = PlayerId(i + 1);
         timeline.add_player(id, Pos::new_coord(5 + i as i32 * 2, 10));
-        bots.push(Bot::new(id, BotParams::default()));
+        bots.push(Bot::new(id, *params));
     }
     let mut search = BotSearch::new();
 
-    let mut round_start = 0;
     let mut last_alive = [true; 4];
     let mut last_round = 0;
+    let mut rounds = 0;
+    let mut round_ticks = 0;
+    let mut round_start = 0;
+    let mut pushed_deaths = 0;
+    let mut other_deaths = 0;
+    let mut last_pushed = [0u32; 4];
     for tick in 0..20000u32 {
         let mut inputs = PlayerInputs::new();
         for bot in bots.iter_mut() {
@@ -267,29 +282,37 @@ fn four_bots() {
         let top = timeline.top_state();
         let fst = &top.rules_state.fst;
         if fst.get_round_id() != last_round {
+            if last_round != 0 {
+                rounds += 1;
+                round_ticks += tick - round_start;
+            }
             last_round = fst.get_round_id();
             round_start = tick;
             last_alive = [true; 4];
-            println!("t{} round {} {:?}", tick, last_round, fst.winner_counts());
         }
         if let CrossyRulesetFST::Round(_) | CrossyRulesetFST::RoundCooldown(_) = fst {
             for i in 0..4 {
                 let id = PlayerId(i as u8 + 1);
                 let alive = fst.get_player_alive(id) == AliveState::Alive;
+                if top.get_player(id).unwrap().is_being_pushed() {
+                    last_pushed[i] = tick;
+                }
                 if last_alive[i] && !alive {
-                    let p = top.get_player(id).unwrap();
-                    let row = timeline.map.get_row(fst.get_round_id(), p.pos.get_y_grid());
-                    let kind = match &row.row_type { RowType::Road(_) => "road", RowType::River(_) => "river", _ => "land" };
-                    println!("  t{} (+{}) p{} died at {:?} on {} (screen {})", tick, tick - round_start, i + 1, p.pos, kind, fst.get_screen_y());
+                    if last_pushed[i] + 15 >= tick && last_pushed[i] > 0 {
+                        pushed_deaths += 1;
+                    }
+                    else {
+                        other_deaths += 1;
+                    }
                 }
                 last_alive[i] = alive;
             }
         }
-        if let CrossyRulesetFST::EndWinner(state) = fst {
-            println!("t{} winner {:?}", tick, state.winner_id);
+        if let CrossyRulesetFST::EndWinner(_) = fst {
             break;
         }
     }
+    println!("{}: {} rounds, mean {} ticks; deaths pushed {}, other {}", label, rounds, round_ticks / rounds.max(1), pushed_deaths, other_deaths);
 }
 
 #[test]
@@ -430,3 +453,88 @@ fn survey_imperfect() {
     }
     println!("deaths {} of 30, mean climbed {}", deaths, climbed / 30);
 }
+
+// Round 1 on rt10 (a river straight above the start line, row 11), with the bot (player 1) and an idle player 2 put
+// where given.
+fn bank_scene(bot_at : CoordPos, idle_at : CoordPos) -> Timeline {
+    let mut timeline = start_round("rt10", 2);
+    let state = timeline.top_state_mut_unsafe();
+    state.get_player_mut(PlayerId(1)).unwrap().reset_to_pos(Pos::Coord(bot_at));
+    state.get_player_mut(PlayerId(2)).unwrap().reset_to_pos(Pos::Coord(idle_at));
+    timeline
+}
+
+// The tick the idle player 2 dies on, if they do within `ticks`, with player 1 a bot with `params`.
+fn idle_dies(params : &BotParams, bot_at : CoordPos, ticks : u32) -> Option<u32> {
+    let mut timeline = bank_scene(bot_at, CoordPos::new(9, 12));
+    let mut search = BotSearch::new();
+    let mut bot = Bot::new(PlayerId(1), *params);
+    for tick in 1..=ticks {
+        let mut inputs = PlayerInputs::new();
+        inputs.set(PlayerId(1), search.think(&mut bot, timeline.top_state(), &timeline.map));
+        timeline.tick(Some(inputs), TICK_INTERVAL_US);
+        if timeline.top_state().rules_state.fst.get_player_alive(PlayerId(2)) != AliveState::Alive {
+            return Some(tick);
+        }
+    }
+    None
+}
+
+#[test]
+fn aggressive_bot_pushes_someone_into_the_river() {
+    let mut params = BotParams::default();
+    params.kill_reward = 200 * SCORE_PER_TICK;
+
+    // Straight behind them: pushes at once.
+    let died = idle_dies(&params, CoordPos::new(9, 13), 300);
+    assert!(died.is_some() && died.unwrap() < 15, "the idle player wasn't pushed in: {:?}", died);
+
+    // Hunts: from two over and one down, it has to get behind them first.
+    let died = idle_dies(&params, CoordPos::new(11, 14), 300);
+    assert!(died.is_some() && died.unwrap() < 60, "the idle player wasn't hunted down: {:?}", died);
+
+    // A polite bot goes round them.
+    assert_eq!(idle_dies(&BotParams::default(), CoordPos::new(9, 13), 300), None);
+}
+
+// Ticks the bot spends on the bank tiles the idle player behind it could push it into the river from (x 8 to 10:
+// from where they stand, or one hop away), before it's on the river.
+fn ticks_in_reach(params : &BotParams) -> u32 {
+    let mut timeline = bank_scene(CoordPos::new(9, 12), CoordPos::new(9, 13));
+    let mut search = BotSearch::new();
+    let mut bot = Bot::new(PlayerId(1), *params);
+    let mut in_reach = 0;
+    for _ in 0..600 {
+        let player = *timeline.top_state().get_player(PlayerId(1)).unwrap();
+        if let Pos::Coord(coord) = player.pos {
+            if coord.y < 12 {
+                break;
+            }
+            if coord.y == 12 && coord.x >= 8 && coord.x <= 10 {
+                in_reach += 1;
+            }
+        }
+        else {
+            break;
+        }
+
+        let mut inputs = PlayerInputs::new();
+        inputs.set(PlayerId(1), search.think(&mut bot, timeline.top_state(), &timeline.map));
+        timeline.tick(Some(inputs), TICK_INTERVAL_US);
+    }
+    in_reach
+}
+
+#[test]
+fn defensive_bot_keeps_out_of_reach() {
+    let mut params = BotParams::default();
+    // Waits before it hops on, so there's waiting to do somewhere.
+    params.hop_gap = TickRange { min : 30, max : 30, n : 1 };
+    let polite = ticks_in_reach(&params);
+    params.threat_per_tick = 4 * SCORE_PER_TICK;
+    params.threat_reach_per_tick = 2 * SCORE_PER_TICK;
+    let defensive = ticks_in_reach(&params);
+    println!("in reach: polite {} defensive {}", polite, defensive);
+    assert!(defensive < polite, "polite {} defensive {}", polite, defensive);
+}
+

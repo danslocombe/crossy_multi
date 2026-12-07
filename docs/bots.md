@@ -35,8 +35,32 @@ It's what solves ice puzzles and routes round walls. Tiles that can't reach the 
 `FIELD_STUCK_TICKS`, so it still points up as far as it can get. h is weighted by `h_weight_percent` (200): plain A*
 tried every wait everywhere before committing to a long crossing (twenty lanes of road) and ran out of budget.
 
-Personalities come later as weights on more terms, all in the same search (see the design discussion): a kill reward
-and an attack-tile field for aggressive bots, a threat map for defensive ones, and a mode selector that picks weights.
+## Aggression and defence
+
+Both are terms in the same search, off in core's defaults and set in `bots.ini`.
+
+- **Kills.** When a hop on a path pushes someone, the search checks it with the rules: the victim (frozen where they
+  are) is `PlayerState::push`ed and stepped on with `should_kill` until they've stood `kill_window_ticks` after
+  landing (a car may be coming). A kill takes `kill_reward` off the path's score, once per path, and counts as a goal
+  (it plans again after, everyone having moved); any other push costs `push_cost`.
+- **Hunting.** Attack tiles are where a hop would push a player within `hunt_range_tiles` onto a road or river (a tile
+  behind them, not a wall). A second field over the climb field's moves gives, from every tile, the ticks to the top
+  by way of one (to the attack tile, the hop, the climb from the victim's tile), and h is the lesser of that, weighted,
+  less the reward (unweighted, as the push takes off), and the plain climb. A big reward pulls the bot to a victim by
+  the water; the fallback compares how far nodes have to go less the reward they've had, so a planned kill isn't
+  passed over when the budget runs out.
+- **Threats.** A threat map per search: tiles another player could push the bot from onto a road or river, from where
+  they stand now (`threat_per_tick` a tick) or from one hop away (`threat_reach_per_tick`). A defensive bot waits for
+  its log away from players behind it.
+
+Tests: `aggressive_bot_pushes_someone_into_the_river` (straight behind an idle player on the bank, and hunting them
+from two tiles over; a polite bot goes round), `defensive_bot_keeps_out_of_reach` (fewer ticks in reach of an idle
+player behind it on the bank). `four_bots` reports whole games: polite, every death is falling behind; aggressive
+and defensive, 8 of 9 deaths are pushes and rounds are half as long. With `bots.ini`'s first values the `bots` scene's
+three bots push each other off the first bank within seconds.
+
+Still to come: modes (a bully picking victims, a coward retreating) as weight presets, and rewards for pushes that
+put someone in danger without killing them outright.
 
 ## Playing like a person
 

@@ -61,6 +61,9 @@ fn thinking_does_not_allocate() {
     params.car_margin_tiles = 0.3;
     params.mistake_chance = 0.05;
     params.mistake_max_ticks = 6;
+    params.kill_reward = 100 * crossy_multi_core::bot::SCORE_PER_TICK;
+    params.threat_per_tick = 2 * crossy_multi_core::bot::SCORE_PER_TICK;
+    params.threat_reach_per_tick = crossy_multi_core::bot::SCORE_PER_TICK;
 
     let mut bots = Vec::new();
     for i in 0..2u8 {

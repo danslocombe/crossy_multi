@@ -19,6 +19,16 @@
 //               everywhere first (a twenty lane road needs a plan for the whole crossing), at the cost of paths
 //               that can be a little slower than the best.
 //
+// Aggression and defence (BotParams, off by default):
+//
+//   kill_reward:  a push that kills someone (checked with the rules: the victim, frozen where they are, pushed and
+//                 followed until they've stood kill_window_ticks) takes kill_reward off the path's score, once per
+//                 path; other pushes cost push_cost. To find kills, h is the lesser of the ticks to the top and the
+//                 ticks to the top by way of an attack tile (where a hop would push someone within hunt_range_tiles
+//                 onto a road or river), less the reward: a big reward pulls the bot to a victim by the water.
+//   threat:       ticks on a tile where another player could push the bot onto a road or river cost
+//                 threat_per_tick (they're next to it now) or threat_reach_per_tick (one hop from that).
+//
 // A node is a goal once it has climbed climb_rows or reached horizon_ticks, standing on safe ground (not a road or
 // river, so it plans whole crossings) where standing safe_wait_ticks more doesn't kill it. The bot presses the first
 // input on the path to the first goal popped. Out of budget (or nodes), it goes towards the node that got furthest
@@ -116,6 +126,16 @@ pub struct BotParams {
     // The chance each planned hop is pressed early or late, by 1 to mistake_max_ticks ticks.
     pub mistake_chance : f64,
     pub mistake_max_ticks : i32,
+
+    // Score taken off for pushing someone to their death (counted if they die before they've stood kill_window_ticks
+    // after landing), and how far away (tiles, either way) it looks for someone to push.
+    pub kill_reward : i32,
+    pub kill_window_ticks : i32,
+    pub hunt_range_tiles : i32,
+    // Extra score for each tick on a tile another player could push it from onto a road or river: from where they
+    // are now, and from one hop away.
+    pub threat_per_tick : i32,
+    pub threat_reach_per_tick : i32,
 }
 
 impl Default for BotParams {
@@ -138,6 +158,11 @@ impl Default for BotParams {
             car_margin_tiles : 0.0,
             mistake_chance : 0.0,
             mistake_max_ticks : 0,
+            kill_reward : 0,
+            kill_window_ticks : 6,
+            hunt_range_tiles : 4,
+            threat_per_tick : 0,
+            threat_reach_per_tick : 0,
         }
     }
 }
@@ -170,10 +195,13 @@ pub struct ThinkStats {
     pub edge_ticks : u32,
     pub stand_ticks : u32,
     pub stand_checks : u32,
-    // The chosen node: its tick, score and estimate.
+    // The chosen node: its tick, score and estimate, and whether its path kills someone.
     pub chosen_t : i32,
     pub chosen_g : i32,
     pub chosen_h : i32,
+    pub chosen_kills : bool,
+    // Attack tiles found (players it could push to their death from there).
+    pub attack_tiles : u32,
 }
 
 pub const MAX_NODES : usize = 8192;
@@ -204,6 +232,8 @@ struct Node {
     screen_y : i32,
     // The first tick it may hop again: its hop gap after landing.
     ready_t : i32,
+    // Its path has pushed someone to their death (rewarded once).
+    killed : bool,
     // The node this one was reached from (NO_PARENT for the root), and what was pressed there.
     parent : u32,
     input : Input,
@@ -237,6 +267,9 @@ struct DistanceField {
     solid : [bool; FIELD_TILES],
     moves : [[FieldMove; 4]; FIELD_TILES],
     dist : [i32; FIELD_TILES],
+    // Ticks to the nearest attack tile (built each search, by the same moves), and whether there are any.
+    attack_dist : [i32; FIELD_TILES],
+    has_attacks : bool,
 }
 
 impl DistanceField {
@@ -325,16 +358,7 @@ impl DistanceField {
     }
 
     fn relax(&mut self, i : usize) -> bool {
-        let mut best = self.dist[i];
-        for m in self.moves[i] {
-            if m.tile != NO_TILE {
-                let through = self.dist[m.tile as usize];
-                if through < FIELD_UNREACHABLE && through + (m.ticks as i32) < best {
-                    best = through + m.ticks as i32;
-                }
-            }
-        }
-
+        let best = Self::relaxed(&self.dist, &self.moves[i], self.dist[i]);
         if best < self.dist[i] {
             self.dist[i] = best;
             true
@@ -342,6 +366,107 @@ impl DistanceField {
         else {
             false
         }
+    }
+
+    fn relaxed(dist : &[i32; FIELD_TILES], moves : &[FieldMove; 4], current : i32) -> i32 {
+        let mut best = current;
+        for m in moves {
+            if m.tile != NO_TILE {
+                let through = dist[m.tile as usize];
+                if through < FIELD_UNREACHABLE && through + (m.ticks as i32) < best {
+                    best = through + m.ticks as i32;
+                }
+            }
+        }
+        best
+    }
+
+    fn in_field(&self, coord : CoordPos) -> bool {
+        self.in_rows(coord.y) && coord.x >= 0 && coord.x < FIELD_COLS as i32
+    }
+
+    // Attack tiles: where the bot could hop into a player within hunt_range_tiles of it and push them onto a road or
+    // river (a tile, not a wall, behind them). Then from every tile the ticks to the top by way of one: to the attack
+    // tile by the same moves as the climb, the hop, then the climb from where the victim stood. Players on logs are
+    // left out.
+    fn build_attacks(&mut self, world : &World, bot : &PlayerState) -> u32 {
+        let tiles = self.rows as usize * FIELD_COLS;
+        for i in 0..tiles {
+            self.attack_dist[i] = FIELD_UNREACHABLE;
+        }
+        self.has_attacks = false;
+
+        let bot_coord = match bot.pos {
+            Pos::Coord(coord) => coord,
+            _ => return 0,
+        };
+
+        let mut count = 0;
+        for (id, other) in world.state.player_states.iter() {
+            if id == bot.id || world.state.rules_state.fst.get_player_alive(id) != AliveState::Alive {
+                continue;
+            }
+            let victim = match standing_tile(other) {
+                Some(victim) => victim,
+                None => continue,
+            };
+            if (victim.x - bot_coord.x).abs() > world.params.hunt_range_tiles || (victim.y - bot_coord.y).abs() > world.params.hunt_range_tiles {
+                continue;
+            }
+
+            for dir in ALL_INPUTS {
+                let behind = victim.apply_input(dir);
+                let from = victim.apply_input(dir.invert());
+                if !self.in_field(behind) || !self.in_field(from) {
+                    continue;
+                }
+                if !is_hazard_row(world, behind.y) || self.solid[self.tile(behind.x, behind.y)] || self.solid[self.tile(from.x, from.y)] {
+                    continue;
+                }
+                // From here: the hop (pushing them), then the climb from where they stood.
+                let via = HOP_TICKS + self.dist[self.tile(victim.x, victim.y)];
+                let tile = self.tile(from.x, from.y);
+                if via < self.attack_dist[tile] {
+                    self.attack_dist[tile] = via;
+                }
+                self.has_attacks = true;
+                count += 1;
+            }
+        }
+
+        if self.has_attacks {
+            let mut changed = true;
+            let mut sweeps = 0;
+            while changed && sweeps < 4 * FIELD_ROWS {
+                changed = false;
+                for i in 0..tiles {
+                    let best = Self::relaxed(&self.attack_dist, &self.moves[i], self.attack_dist[i]);
+                    if best < self.attack_dist[i] {
+                        self.attack_dist[i] = best;
+                        changed = true;
+                    }
+                }
+                for i in (0..tiles).rev() {
+                    let best = Self::relaxed(&self.attack_dist, &self.moves[i], self.attack_dist[i]);
+                    if best < self.attack_dist[i] {
+                        self.attack_dist[i] = best;
+                        changed = true;
+                    }
+                }
+                sweeps += 1;
+            }
+        }
+
+        count
+    }
+
+    // Ticks from (x, y) to the top by way of an attack tile, None if there's none it can get to.
+    fn ticks_to_attack(&self, x : i32, y : i32) -> Option<i32> {
+        if !self.has_attacks || !self.in_rows(y) {
+            return None;
+        }
+        let dist = self.attack_dist[self.tile(x.clamp(0, FIELD_COLS as i32 - 1), y)];
+        if dist < FIELD_UNREACHABLE { Some(dist) } else { None }
     }
 
     // Ticks from (x, y) to the top. Above the field counts as there; below it or boxed in, H_UNREACHABLE_TICKS.
@@ -513,6 +638,11 @@ struct World<'a> {
     give_way : [CoordPos; 2 * MAX_PLAYERS],
     give_way_count : usize,
     rand : FroggyRand,
+    // Per field tile (rows from threat_y_top), how easily another player could push the bot from it onto a road or
+    // river: 2 they could now, 1 they could from one hop away, 0 not.
+    threat : [u8; FIELD_TILES],
+    threat_y_top : i32,
+    threat_rows : i32,
 }
 
 // Scratch for thinking, shared by every bot (they think one after another). Allocated once.
@@ -534,6 +664,8 @@ impl BotSearch {
             solid : [false; FIELD_TILES],
             moves : [[FieldMove { tile : NO_TILE, ticks : 0 }; 4]; FIELD_TILES],
             dist : [FIELD_UNREACHABLE; FIELD_TILES],
+            attack_dist : [FIELD_UNREACHABLE; FIELD_TILES],
+            has_attacks : false,
         };
 
         Self {
@@ -607,6 +739,9 @@ impl BotSearch {
             give_way : [CoordPos::new(0, 0); 2 * MAX_PLAYERS],
             give_way_count : 0,
             rand,
+            threat : [0; FIELD_TILES],
+            threat_y_top : 0,
+            threat_rows : 0,
         };
         for (id, other) in state.player_states.iter() {
             if id.0 >= player_id.0 || fst.get_player_alive(id) != AliveState::Alive {
@@ -629,6 +764,17 @@ impl BotSearch {
         let y_bottom = (screen_y + SCREEN_SIZE + SCREEN_KILL_BUFFER).min(SCREEN_SIZE - 1);
         let rows = (y_bottom - y_top + 1).min(FIELD_ROWS as i32);
         self.field.build(map, &state.rules_state, state.time_us, y_top, rows);
+
+        if params.kill_reward > 0 {
+            self.last.attack_tiles = self.field.build_attacks(&world, &player);
+        }
+        else {
+            self.field.has_attacks = false;
+        }
+
+        if params.threat_per_tick > 0 || params.threat_reach_per_tick > 0 {
+            build_threat(&mut world, &self.field, player_id);
+        }
 
         // Its hop gap from its last landing (which may be long over).
         let gap = landing_gap(&world, bot.landed_frame, player.pos);
@@ -668,6 +814,7 @@ impl BotSearch {
             h : 0,
             screen_y,
             ready_t,
+            killed : false,
             parent : NO_PARENT,
             input : Input::None,
         };
@@ -691,13 +838,14 @@ impl BotSearch {
             self.last.expanded += 1;
 
             if index != 0 {
-                if self.further(&node, best_any) {
+                if self.further(world, &node, best_any) {
                     best_any = Some(index as usize);
                 }
 
-                // can_stand steps safe_wait_ticks ahead: only ask where the answer matters.
-                let reached = start_y - node.player.pos.get_y_grid() >= world.params.climb_rows || node.t >= world.params.horizon_ticks;
-                if (reached || self.further_safe(&node, best_safe)) && can_stand(world, &node, &mut self.last) {
+                // can_stand steps safe_wait_ticks ahead: only ask where the answer matters. A kill is a goal too (it
+                // plans again after, everyone having moved).
+                let reached = start_y - node.player.pos.get_y_grid() >= world.params.climb_rows || node.t >= world.params.horizon_ticks || node.killed;
+                if (reached || self.further_safe(world, &node, best_safe)) && can_stand(world, &node, &mut self.last) {
                     if reached {
                         goal = Some(index as usize);
                         break;
@@ -776,6 +924,7 @@ impl BotSearch {
             self.last.chosen_t = node.t;
             self.last.chosen_g = node.g;
             self.last.chosen_h = node.h;
+            self.last.chosen_kills = node.killed;
         }
         chosen
     }
@@ -817,12 +966,17 @@ impl BotSearch {
         }
     }
 
-    // Whether node got further than the node at `than`: lower h, then lower g.
-    fn further(&self, node : &Node, than : Option<usize>) -> bool {
+    // How far a node has still to go: h, less the reward its path has already had (h before a kill counts it).
+    fn to_go(&self, world : &World, node : &Node) -> i32 {
+        if node.killed { node.h - world.params.kill_reward } else { node.h }
+    }
+
+    // Whether node got further than the node at `than`: less to go, then lower g.
+    fn further(&self, world : &World, node : &Node, than : Option<usize>) -> bool {
         match than {
             Some(b) => {
                 let other = &self.nodes[b];
-                (node.h, node.g) < (other.h, other.g)
+                (self.to_go(world, node), node.g) < (self.to_go(world, other), other.g)
             }
             None => true,
         }
@@ -830,11 +984,11 @@ impl BotSearch {
 
     // As further, but among nodes it can stand at the later the better: waiting there longer is as good, and the
     // plan lasts longer before it has to search again.
-    fn further_safe(&self, node : &Node, than : Option<usize>) -> bool {
+    fn further_safe(&self, world : &World, node : &Node, than : Option<usize>) -> bool {
         match than {
             Some(b) => {
                 let other = &self.nodes[b];
-                (node.h, -node.t) < (other.h, -other.t)
+                (self.to_go(world, node), -node.t) < (self.to_go(world, other), -other.t)
             }
             None => true,
         }
@@ -855,7 +1009,17 @@ impl BotSearch {
             }
             Pos::Absolute(_) => return H_UNREACHABLE_TICKS * SCORE_PER_TICK,
         };
-        self.field.ticks_to_top(x, y) * SCORE_PER_TICK * world.params.h_weight_percent / 100
+        let weight = SCORE_PER_TICK * world.params.h_weight_percent / 100;
+        let mut h = self.field.ticks_to_top(x, y) * weight;
+
+        // Or by way of a kill, less its reward (not weighted: the push takes off just the reward).
+        if !node.killed {
+            if let Some(via_attack) = self.field.ticks_to_attack(x, y) {
+                h = h.min(via_attack.min(H_UNREACHABLE_TICKS) * weight - world.params.kill_reward);
+            }
+        }
+
+        h
     }
 
     fn next_stamp(&mut self) {
@@ -901,7 +1065,7 @@ impl BotSearch {
 // A node is the bot standing still somewhere at a tick, so many ticks from the end of its hop gap: those are all that
 // differ.
 fn node_key(node : &Node) -> u64 {
-    pos_key(node.player.pos, node.t, node.ready_t - node.t)
+    pos_key(node.player.pos, node.t, node.ready_t - node.t) | ((node.killed as u64) << 56)
 }
 
 fn pos_key(pos : Pos, t : i32, gap_left : i32) -> u64 {
@@ -977,8 +1141,14 @@ fn step_tick(world : &World, node : &Node, input : Input, stepped_ticks : &mut u
     };
     let (stepped, push) = next.player.step(&ctx, input, TICK_INTERVAL_US, world.map);
     next.player = stepped;
-    if push.is_some() {
-        next.g += world.params.push_cost;
+    if let Some(push) = push {
+        if !next.killed && world.params.kill_reward > 0 && push_kills(world, &push, &ctx, next.t, next.screen_y) {
+            next.g -= world.params.kill_reward;
+            next.killed = true;
+        }
+        else {
+            next.g += world.params.push_cost;
+        }
     }
 
     // As the rules do: the screen follows, then whoever's off it or hit dies.
@@ -1046,6 +1216,14 @@ fn tick_score(world : &World, player : &PlayerState, screen_y : i32) -> i32 {
         _ => {}
     }
 
+    if let Pos::Coord(coord) = player.pos {
+        match threat_at(world, coord) {
+            2 => score += params.threat_per_tick,
+            1 => score += params.threat_reach_per_tick,
+            _ => {}
+        }
+    }
+
     // Dies once y > kill_y.
     let kill_y = screen_y + SCREEN_SIZE + SCREEN_KILL_BUFFER;
     let rows_left = kill_y - y;
@@ -1054,4 +1232,105 @@ fn tick_score(world : &World, player : &PlayerState, screen_y : i32) -> i32 {
     }
 
     score
+}
+
+// The tile a player stands on, or is hopping to (where they can push from next). None on a log.
+fn standing_tile(player : &PlayerState) -> Option<CoordPos> {
+    match (player.move_state, player.pos) {
+        (MoveState::Moving(moving_state), _) => match moving_state.target {
+            Pos::Coord(coord) => Some(coord),
+            _ => None,
+        },
+        (MoveState::Stationary, Pos::Coord(coord)) => Some(coord),
+        _ => None,
+    }
+}
+
+// Whether `push` (the bot hopping into someone, on tick t) kills them: the victim, frozen where they are, is pushed
+// and stepped on with no input until they've stood kill_window_ticks, with the rules' kill check each tick.
+fn push_kills(world : &World, push : &crate::player::Push, ctx : &StepContext, t : i32, screen_y : i32) -> bool {
+    let rules_state = &world.state.rules_state;
+    let mut victim = match world.state.player_states.get(push.id) {
+        Some(victim) => victim.push(push, ctx, world.map),
+        None => return false,
+    };
+
+    let mut t = t;
+    let mut stood = 0;
+    // A push is shorter than a hop; this bounds it whatever happens.
+    for _ in 0..(4 * HOP_TICKS + world.params.kill_window_ticks) {
+        let time_us = tick_time(world, t);
+        if should_kill(time_us, world.round_id, world.map, &victim, screen_y, &rules_state.fst) {
+            return true;
+        }
+
+        if victim.can_move() {
+            stood += 1;
+            if stood > world.params.kill_window_ticks {
+                return false;
+            }
+        }
+
+        t += 1;
+        let ctx = StepContext {
+            time_us : tick_time(world, t),
+            frame_id : world.state.frame_id.wrapping_add(t as u32),
+            rules_state,
+            player_states : &world.state.player_states,
+        };
+        victim = victim.step(&ctx, Input::None, TICK_INTERVAL_US, world.map).0;
+    }
+
+    false
+}
+
+// Marks the tiles other players could push the bot from onto a road or river (see World::threat): from where each
+// stands (or is hopping to) now, and from each tile one hop from there.
+fn build_threat(world : &mut World, field : &DistanceField, bot_id : PlayerId) {
+    world.threat_y_top = field.y_top;
+    world.threat_rows = field.rows;
+
+    for (id, other) in world.state.player_states.iter() {
+        if id == bot_id || world.state.rules_state.fst.get_player_alive(id) != AliveState::Alive {
+            continue;
+        }
+        let origin = match standing_tile(other) {
+            Some(origin) => origin,
+            None => continue,
+        };
+
+        mark_threats_from(world, field, origin, 2);
+        for dir in ALL_INPUTS {
+            let near = origin.apply_input(dir);
+            if field.in_field(near) && !field.solid[field.tile(near.x, near.y)] {
+                mark_threats_from(world, field, near, 1);
+            }
+        }
+    }
+}
+
+// A player at `from` hopping into the bot at from + dir pushes it to from + 2 dir: threatening if that's a road or
+// river and nothing's in the way.
+fn mark_threats_from(world : &mut World, field : &DistanceField, from : CoordPos, level : u8) {
+    for dir in ALL_INPUTS {
+        let victim = from.apply_input(dir);
+        let landing = victim.apply_input(dir);
+        if !field.in_field(victim) || !field.in_field(landing) {
+            continue;
+        }
+        if field.solid[field.tile(victim.x, victim.y)] || field.solid[field.tile(landing.x, landing.y)] || !is_hazard_row(world, landing.y) {
+            continue;
+        }
+        let tile = field.tile(victim.x, victim.y);
+        if world.threat[tile] < level {
+            world.threat[tile] = level;
+        }
+    }
+}
+
+fn threat_at(world : &World, coord : CoordPos) -> u8 {
+    if coord.y < world.threat_y_top || coord.y >= world.threat_y_top + world.threat_rows || coord.x < 0 || coord.x >= FIELD_COLS as i32 {
+        return 0;
+    }
+    world.threat[(coord.y - world.threat_y_top) as usize * FIELD_COLS + coord.x as usize]
 }
