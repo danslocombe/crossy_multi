@@ -6,11 +6,9 @@
 
 | Branch | State |
 |---|---|
-| `main` | Everything up to reflections about where things stand, with ice reflections and their falloff (`84c2404`). |
-| `snow` | `main` plus snow on the ice (drifts, swept paths, drawn in one pass). Pushed, not merged. |
-| `perf` | `snow` plus profiling (Crunda's debug events, `--perf-log`, `long_climb`) and pruning off-screen cars, logs and props. Pushed, not merged; the one to merge next (it includes `snow`). |
+| `main` | Everything: the Crunda port and tooling, scenes, the visual effects (river, grass, wear, road markings and air, reflections, ice and snow) and the performance work (`2f6db6a`). |
 | `multiplayer-replay-plan`, `multiplayer-replay-prototype` | The multiplayer investigation (below). Separate. |
-| `river-water`, `heat-haze`, `reflections` | Merged into `main`; kept for history. |
+| `river-water`, `heat-haze`, `reflections`, `snow`, `perf` | Merged into `main`; kept for history. |
 
 ## Why
 
@@ -47,11 +45,11 @@ never let a change in one game break the other.
 | 13 | Road markings: yellow edge lines inset from the edges, a dashed centre line where the traffic changes direction (`RoadMarkingsConfig`). | `ef6b8a7` |
 | 14 | Road air (`road_air.rs`, `road_air.fs`, `heat_haze.fs`): a small CPU fluid sim per road. Cars are moving bodies with exhaust, players push the air, hot air rises; the fumes draw in solid bands under the cars and players, and the temperature bends the ground over the road (heat shimmer). Tried first: blending the last frame back over the road (greyed it), and a heat-only grid. | `adf8e08`..`b21bbd4` |
 | 15 | Cleanup before merging: the CRT look collapsed to Dan's values, unshipped variants removed (reflection looks, halo, leaves, deep patches, the mirrors under logs that never showed). | `c3b74ec` |
-| 16 | `river-water` (and later `heat-haze`) fast-forwarded into `main`. | |
+| 16 | Each branch (`river-water`, `heat-haze`, `reflections`, `snow`, `perf`) fast-forwarded into `main` when done. | |
 | 17 | Reflections about where things stand: the prepass draws each sprite upside down about its own base (a transform, so draw code doesn't know), fading out 12px below it, and the water samples it as it is, shifted by the bank's height. Trees further back no longer reflect into the middle of the river; players on the bank reflect whole. Reflections on ice. | `da117ce`, `84c2404` |
-| 18 | Snow on the ice (`snow.rs`, `snow.fs`): drifted against the blocks and edges, thin in the open so ice shows; players sweep paths through it; drawn in one pass from a texture. Branch `snow`. | `7a4dacd`..`5f91e01` |
+| 18 | Snow on the ice (`snow.rs`, `snow.fs`): drifted against the blocks and edges, thin in the open so ice shows; players sweep paths through it; drawn in one pass from a texture. | `7a4dacd`..`5f91e01` |
 
-### Performance (branch `perf`)
+### Performance
 
 | # | Change | Commits |
 |---|---|---|
