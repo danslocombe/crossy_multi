@@ -45,6 +45,7 @@ mod bigtext;
 mod player_local;
 mod audio;
 mod bot_config;
+mod antenna;
 mod rope;
 mod grass;
 mod wear;

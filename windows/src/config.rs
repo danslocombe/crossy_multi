@@ -82,6 +82,7 @@ pub fn init_config_watcher() {
         register_config!(registrations, SnowConfig, crate::snow::g_snow_config);
         register_config!(registrations, RoadAirConfig, crate::road_air::g_road_air_config);
         register_config!(registrations, BotConfig, crate::bot_config::g_bot_config);
+        register_config!(registrations, AntennaConfig, crate::antenna::g_antenna_config);
 
         let config_directory = config_directory();
         let mut manager = ConfigManager::init(registrations);

@@ -16,6 +16,8 @@ December 2026, on `main` (branch `bots`, merged). A short summary; `docs/bots.md
   round cars, mistakes (hops pressed early or late off the plan, which is how bots die), foresight.
 - **Aggression and defence**: kills checked with the real rules and rewarded, hunting via an attack-tile field;
   a threat map that keeps it out of others' pushing reach. Polite by default (pushes cost), giving way to lower ids.
+- **They look like bots**: an antenna (`antenna.rs`), a `GrassStalk` rooted on the head (one offset per skin in
+  `bots.ini`) that wobbles as they hop and settles back up.
 - **In the game**: `add_bot [count]` then `start_round`; tuning in `windows/config/bots.ini`, hot reloaded. Scenes
   `bots` and `bots_race`.
 - **Cost**: core is compiled optimised in dev builds too (no slower to build), so debug and release bots cost the same. Bots replan only

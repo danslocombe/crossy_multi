@@ -24,6 +24,8 @@ pub struct PlayerLocal {
     // Pixels lower than the grid while on the water (logs, the raft), which sits below the far bank's face. Set by
     // Client::tick from the water.
     pub water_drop: f32,
+    // Bots wear one (antenna.rs).
+    pub antenna: Option<crate::antenna::Antenna>,
 }
 
 const MOVE_T : i32 = 7 * (1000 * 1000 / 60);
@@ -58,6 +60,12 @@ impl PlayerInputController {
 
         if self.bot_search.is_none() {
             self.bot_search = Some(Box::new(BotSearch::new()));
+        }
+
+        for player in players_local.inner.iter_mut() {
+            if player.player_id == player_id {
+                player.antenna = Some(crate::antenna::Antenna::new(player.antenna_root()));
+            }
         }
         self.bots.push(Bot::new(player_id, crate::bot_config::bot_config().to_params()));
         Some(player_id)
@@ -435,6 +443,13 @@ impl PlayerLocal {
         self.alive_state != AliveState::NotInGame && self.visible && !self.created_corpse
     }
 
+    // Where the antenna grows from: the skin's offset on the sprite as draw draws it.
+    pub fn antenna_root(&self) -> V2 {
+        let sprite = sprites::get_sprite(self.skin.sprite)[self.image_index as usize];
+        let sprite_pos = V2::new(self.pos.x * 8.0, self.pos.y * 8.0 - 2.0 + self.water_drop);
+        crate::antenna::root_for(self.skin.player_skin, sprite_pos, sprite.width as f32, self.x_flip)
+    }
+
     // The outline of the player's sprite as draw draws it.
     pub fn draw_outline(&self, col: raylib_sys::Color) {
         sprites::draw_outline_with_flip(&self.skin.sprite, self.image_index as usize, self.pos.x * 8.0, self.pos.y * 8.0 - 2.0 + self.water_drop, self.x_flip, col);
@@ -464,6 +479,7 @@ impl PlayerLocal {
             steam_controller_id: None,
             alive_state: AliveState::NotInGame,
             water_drop: 0.0,
+            antenna: None,
         }
     }
 
@@ -722,6 +738,15 @@ impl IsEntity for PlayerLocal {
         self.pos.y as i32 * 8
     }
 
+    fn tick_visuals(&mut self) {
+        if self.antenna.is_some() {
+            let root = self.antenna_root();
+            if let Some(antenna) = self.antenna.as_mut() {
+                antenna.tick(root);
+            }
+        }
+    }
+
     fn draw(&self) {
         if !self.is_drawn() {
             return;
@@ -732,6 +757,10 @@ impl IsEntity for PlayerLocal {
         //    println!("image index {}", self.image_index);
         //}
         sprites::draw_with_flip(&self.skin.sprite, self.image_index as usize, self.pos.x * 8.0, self.pos.y * 8.0 - 2.0 + self.water_drop, self.x_flip);
+
+        if let Some(antenna) = self.antenna.as_ref() {
+            antenna.draw();
+        }
 
         //export const hat_offsets = [
         //    [3, 4, 2, 1, 2, 2],
