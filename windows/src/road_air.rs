@@ -56,12 +56,26 @@ pub struct RoadAirConfig {
     pub road_heat: f32,
     pub buoyancy: f32,
 
-    // Fumes: invisible below fumes_threshold, full at fumes_full, in fumes_levels dithered steps up to fumes_opacity.
+    // How the fumes draw: FUMES_DITHERED, FUMES_TRANSPARENT or FUMES_THRESHOLD.
+    pub fumes_style: i32,
+    // Dithered and transparent: fumes_color, invisible below fumes_threshold, full (fumes_opacity) at fumes_full;
+    // dithered in fumes_levels steps, transparent smoothly.
     pub fumes_color: ConfigColor,
     pub fumes_threshold: f32,
     pub fumes_full: f32,
     pub fumes_levels: i32,
     pub fumes_opacity: f32,
+    // Threshold: solid bands; density from fumes_band_N draws fumes_band_N_color at fumes_band_N_opacity (the
+    // highest band reached wins).
+    pub fumes_band_1: f32,
+    pub fumes_band_1_color: ConfigColor,
+    pub fumes_band_1_opacity: f32,
+    pub fumes_band_2: f32,
+    pub fumes_band_2_color: ConfigColor,
+    pub fumes_band_2_opacity: f32,
+    pub fumes_band_3: f32,
+    pub fumes_band_3_color: ConfigColor,
+    pub fumes_band_3_opacity: f32,
 
     // The shimmer: pixels of sideways shift per unit of temperature, along a wave (radians per pixel down the
     // screen, radians per tick, moving upward).
@@ -72,6 +86,10 @@ pub struct RoadAirConfig {
     // Shows the temperature (red) and fumes (blue) instead.
     pub debug_view: bool,
 }
+
+pub const FUMES_DITHERED: i32 = 0;
+pub const FUMES_TRANSPARENT: i32 = 1;
+pub const FUMES_THRESHOLD: i32 = 2;
 
 pub static mut g_road_air_config: MaybeUninit<RoadAirConfig> = MaybeUninit::uninit();
 
@@ -712,6 +730,9 @@ struct FumesShader {
     loc_full: i32,
     loc_levels: i32,
     loc_opacity: i32,
+    loc_style: i32,
+    loc_bands: i32,
+    loc_band_colors: i32,
     loc_debug_view: i32,
 }
 
@@ -730,6 +751,9 @@ impl FumesShader {
             loc_full: location(shader, "full"),
             loc_levels: location(shader, "levels"),
             loc_opacity: location(shader, "opacity"),
+            loc_style: location(shader, "style"),
+            loc_bands: location(shader, "bands"),
+            loc_band_colors: location(shader, "band_colors"),
             loc_debug_view: location(shader, "debug_view"),
         }
     }
@@ -752,6 +776,24 @@ impl FumesShader {
         set_float(self.shader, self.loc_full, cfg.fumes_full.max(cfg.fumes_threshold + 0.001));
         set_int(self.shader, self.loc_levels, cfg.fumes_levels.max(1));
         set_float(self.shader, self.loc_opacity, cfg.fumes_opacity.clamp(0.0, 1.0));
+        set_int(self.shader, self.loc_style, cfg.fumes_style);
+        let bands = [cfg.fumes_band_1, cfg.fumes_band_2, cfg.fumes_band_3];
+        let mut band_colors = [0.0f32; 12];
+        let colors = [
+            crate::sprites::with_opacity(*cfg.fumes_band_1_color, cfg.fumes_band_1_opacity),
+            crate::sprites::with_opacity(*cfg.fumes_band_2_color, cfg.fumes_band_2_opacity),
+            crate::sprites::with_opacity(*cfg.fumes_band_3_color, cfg.fumes_band_3_opacity),
+        ];
+        for (k, c) in colors.iter().enumerate() {
+            band_colors[k * 4] = c.r as f32 / 255.0;
+            band_colors[k * 4 + 1] = c.g as f32 / 255.0;
+            band_colors[k * 4 + 2] = c.b as f32 / 255.0;
+            band_colors[k * 4 + 3] = c.a as f32 / 255.0;
+        }
+        unsafe {
+            raylib_sys::SetShaderValue(self.shader, self.loc_bands, bands.as_ptr().cast(), raylib_sys::ShaderUniformDataType::SHADER_UNIFORM_VEC3 as i32);
+            raylib_sys::SetShaderValueV(self.shader, self.loc_band_colors, band_colors.as_ptr().cast(), raylib_sys::ShaderUniformDataType::SHADER_UNIFORM_VEC4 as i32, 3);
+        }
         set_int(self.shader, self.loc_debug_view, if cfg.debug_view { 1 } else { 0 });
     }
 }
