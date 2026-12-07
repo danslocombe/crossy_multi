@@ -1,10 +1,10 @@
 // Bots think without allocating: a counting allocator around every BotSearch::think over a minute of a round with
-// four bots. (Its own test binary, since the allocator is global.)
+// four bots, every imperfection on. (Its own test binary, since the allocator is global.)
 
 use std::alloc::{GlobalAlloc, Layout, System};
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 
-use crossy_multi_core::bot::{Bot, BotParams, BotSearch};
+use crossy_multi_core::bot::{Bot, BotParams, BotSearch, TickRange};
 use crossy_multi_core::crossy_ruleset::{CrossyRulesetFST, GameConfig};
 use crossy_multi_core::timeline::{Timeline, TICK_INTERVAL_US};
 use crossy_multi_core::{PlayerId, PlayerInputs, Pos};
@@ -50,11 +50,22 @@ fn thinking_does_not_allocate() {
     config.bypass_lobby = true;
 
     let mut timeline = Timeline::from_seed(config, "survey9");
+
+    // With every imperfection on, so their paths are covered too.
+    let mut params = BotParams::default();
+    params.hop_gap = TickRange { min : 2, max : 12, n : 2 };
+    params.hazard_hop_gap = TickRange { min : 0, max : 4, n : 2 };
+    params.hesitate_chance = 0.1;
+    params.hesitate = TickRange { min : 20, max : 60, n : 2 };
+    params.car_margin_tiles = 0.3;
+    params.mistake_chance = 0.05;
+    params.mistake_max_ticks = 6;
+
     let mut bots = Vec::new();
     for i in 0..4u8 {
         let id = PlayerId(i + 1);
         timeline.add_player(id, Pos::new_coord(5 + i as i32 * 2, 10));
-        bots.push(Bot::new(id, BotParams::default()));
+        bots.push(Bot::new(id, params));
     }
     let mut search = BotSearch::new();
 

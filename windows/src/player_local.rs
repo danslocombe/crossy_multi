@@ -1,4 +1,4 @@
-use crossy_multi_core::{bot::{Bot, BotParams, BotSearch}, crossy_ruleset::{player_in_lobby_ready_zone, AliveState, CrossyRulesetFST}, game, map::RowType, math::V2, player::PlayerStatePublic, timeline::{Timeline, TICK_INTERVAL_US}, CoordPos, GameState, Input, PlayerId, PlayerInputs, Pos};
+use crossy_multi_core::{bot::{Bot, BotSearch}, crossy_ruleset::{player_in_lobby_ready_zone, AliveState, CrossyRulesetFST}, game, map::RowType, math::V2, player::PlayerStatePublic, timeline::{Timeline, TICK_INTERVAL_US}, CoordPos, GameState, Input, PlayerId, PlayerInputs, Pos};
 use froggy_rand::FroggyRand;
 use strum_macros::EnumString;
 
@@ -59,7 +59,7 @@ impl PlayerInputController {
         if self.bot_search.is_none() {
             self.bot_search = Some(Box::new(BotSearch::new()));
         }
-        self.bots.push(Bot::new(player_id, BotParams::default()));
+        self.bots.push(Bot::new(player_id, crate::bot_config::bot_config().to_params()));
         Some(player_id)
     }
 
@@ -196,7 +196,9 @@ impl PlayerInputController {
 
         if let Some(search) = self.bot_search.as_mut() {
             let _b = crate::timed_block!("Bots");
+            let params = crate::bot_config::bot_config().to_params();
             for bot in self.bots.iter_mut() {
+                bot.params = params;
                 let input = search.think(bot, timeline.top_state(), &timeline.map);
                 let mut registration = Some(bot.player_id);
                 Self::process_input(&mut registration, input, &mut player_inputs, timeline, players_local, outfit_switchers, &mut new_players, None, None);

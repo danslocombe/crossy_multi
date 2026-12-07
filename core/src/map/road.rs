@@ -10,6 +10,10 @@ pub struct Road {
 
 const CAR_WIDTH : f64 = 24.0 / 8.0;
 
+// A frog whose centre is closer than this to a car's centre is run over, in tiles. "Be a little kind": a little under
+// half a car's width.
+pub const CAR_KILL_DISTANCE : f64 = CAR_WIDTH / 2.25;
+
 const R_WIDTH_MIN : f64 = 0.11;
 const R_WIDTH_MAX : f64 = 0.31;
 const TIME_SCALE : f64 = 8_500_000.0;
@@ -68,15 +72,33 @@ impl Road {
         let frog_centre = frog_pos.x as f64 + 0.5;
 
         for i in 0..self.row.obstacle_count() {
-            // Be a little kind
-            const MARGIN : f64 = CAR_WIDTH / 2.25;
             let car = self.row.get_obstacle(time_us, i);
             let realised_car = self.row.realise_obstacle(&car);
-            if (frog_centre - realised_car).abs() < MARGIN {
+            if (frog_centre - realised_car).abs() < CAR_KILL_DISTANCE {
                 return true;
             }
         }
 
         false
+    }
+
+    // How far a frog at frog_pos is from the nearest car on its row (centre to centre, in tiles), None if it's not on
+    // this row.
+    pub fn nearest_car_distance(&self, time_us : u32, frog_pos : CoordPos) -> Option<f64> {
+        if (frog_pos.y != self.row.y) {
+            return None;
+        }
+
+        let frog_centre = frog_pos.x as f64 + 0.5;
+        let mut nearest = f64::MAX;
+        for i in 0..self.row.obstacle_count() {
+            let car = self.row.get_obstacle(time_us, i);
+            let distance = (frog_centre - self.row.realise_obstacle(&car)).abs();
+            if distance < nearest {
+                nearest = distance;
+            }
+        }
+
+        Some(nearest)
     }
 }

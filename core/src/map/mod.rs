@@ -275,6 +275,17 @@ impl Map {
         false
     }
 
+    // How far pos is from the nearest car on its row (centre to centre, in tiles), None if its row isn't a road.
+    pub fn nearest_car_distance(&self, time_us : u32, round : u8, pos : CoordPos) -> Option<f64> {
+        if let Some(map_row) = self.map_row(round, pos.y) {
+            if let RowObstacles::Road(road) = &map_row.obstacles {
+                return road.nearest_car_distance(time_us, pos);
+            }
+        }
+
+        None
+    }
+
     pub fn solid(&self, time_us : u32, rule_state : &RulesState, pos : CoordPos) -> bool {
         if pos.x < 0 || pos.x >= SCREEN_SIZE {
             return true;

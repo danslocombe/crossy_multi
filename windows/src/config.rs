@@ -46,6 +46,7 @@ const CONFIGS: &[(&str, &[u8])] = &[
     config_entry!("entities"),
     config_entry!("audio"),
     config_entry!("ui"),
+    config_entry!("bots"),
 ];
 
 static mut g_config_manager: MaybeUninit<ConfigManager> = MaybeUninit::uninit();
@@ -80,6 +81,7 @@ pub fn init_config_watcher() {
         register_config!(registrations, DrawAnalysisConfig, crate::draw_analysis::g_draw_analysis_config);
         register_config!(registrations, SnowConfig, crate::snow::g_snow_config);
         register_config!(registrations, RoadAirConfig, crate::road_air::g_road_air_config);
+        register_config!(registrations, BotConfig, crate::bot_config::g_bot_config);
 
         let config_directory = config_directory();
         let mut manager = ConfigManager::init(registrations);

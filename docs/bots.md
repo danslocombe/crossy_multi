@@ -38,6 +38,28 @@ tried every wait everywhere before committing to a long crossing (twenty lanes o
 Personalities come later as weights on more terms, all in the same search (see the design discussion): a kill reward
 and an attack-tile field for aggressive bots, a threat map for defensive ones, and a mode selector that picks weights.
 
+## Playing like a person
+
+`BotParams::default()` is the best bot (what core's tests check); the imperfections are all off there and set from
+`windows/config/bots.ini` (`BotConfig`, `windows/src/bot_config.rs`, hot reloaded and copied into every bot each tick,
+scores in ticks). Random draws come from the bot's own `FroggyRand` (map seed and player id) keyed by tick, so the
+search and the game agree on them and runs are deterministic.
+
+- `hop_gap`, `hazard_hop_gap`: ticks it waits after landing before hopping again, on safe ground and on a road or
+  river (keep the second short: a long wait in every lane makes busy roads uncrossable, and the bot stalls before
+  them). In the search (each node carries the first tick it may hop), so it slows the bot but never kills it.
+- `hesitate_chance`, `hesitate`: now and then on safe ground a much longer wait instead. Also in the search.
+- `car_margin_tiles`: the search treats cars as this much wider each side (`Map::nearest_car_distance`), so it never
+  cuts it finer.
+- `mistake_chance`, `mistake_max_ticks`: a planned hop is pressed 1 to N ticks early (while waiting for it) or late
+  (held), off the plan, which is dropped (it plans again once it lands). Outside the search, so it can kill: this is
+  how bots get run over.
+- `horizon_ticks`, `node_budget`: foresight. Short ones miss long routes across logs.
+
+With the values first put in `bots.ini` (gaps 2-12 and 0-4, hesitating 10% of landings for 20-60 ticks, margin 0.3,
+3% mistakes of up to 6 ticks), a lone bot climbs ~138 rows a minute instead of ~215 and died once in 30 minutes
+(`survey_imperfect`).
+
 ## Cost
 
 Nothing allocates once the `BotSearch` (shared, made with the first bot) and each `Bot` exist: fixed node pool, heap,
@@ -49,10 +71,13 @@ about five times that: three bots in the client average 3.5ms a frame (F1's `Bot
 ## Checks
 
 - `cargo test bot::` (core): a lone bot climbs 30 rows on the place scenes' seeds (road `r2`, ice `r3`, rivers `r8`,
-  river `rt10`) without dying.
+  river `rt10`) without dying; each imperfection does what it says (gaps kept, hesitation on safe ground only, room
+  left for cars, mistakes made and sometimes fatal).
 - Reports, `cargo test --release <name> -- --ignored --nocapture`: `survey` (one bot, a minute each on 30 seeds: no
-  deaths, ~215 rows a minute), `think_timing`, `four_bots` (whole games; the deaths are bots falling off the bottom
-  behind the leader).
+  deaths, ~215 rows a minute), `survey_imperfect` (the same with imperfections), `think_timing`, `four_bots` (whole
+  games; the deaths are bots falling off the bottom behind the leader).
+- Scenes: `bots` (three bots and an idle p1), `bots_race` (two bots race until round 2 starts far up the level: the
+  camera bug the map's read check caught; slow, ~70s).
 
 ## Found on the way
 
@@ -65,6 +90,6 @@ about five times that: three bots in the client average 3.5ms a frame (F1's `Bot
 ## Next
 
 - Bots in the lobby: board the raft (the field's goal the raft).
-- Personalities and noise for difficulty.
+- Personalities (aggressive, defensive) and presets once the numbers are tuned.
 - A debug overlay of each bot's plan.
 - A bot sometimes falls well behind waiting on a log (`four_bots`, round 2): look at why.

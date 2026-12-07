@@ -24,13 +24,27 @@
 // input on the path to the first goal popped. Out of budget (or nodes), it goes towards the node that got furthest
 // (lowest h, then the latest), preferring nodes that would be goals but for climbing: safe ground it can stand on.
 //
+// Playing like a person, rather than perfectly (BotParams, all off by default):
+//
+//   hop_gap, hazard_hop_gap, hesitate: after landing a bot waits a while before it hops again (less on roads and
+//                       rivers, and on safe ground now and then much longer). Drawn from the bot's own random numbers keyed by the tick it landed, inside the
+//                       search, which plans round them: they slow a bot down but never kill it.
+//   car_margin_tiles:   the search treats cars as wider than they are, so a cautious bot never cuts it fine.
+//   mistakes:           now and then a planned hop is pressed a few ticks early or late, off the plan (it plans again
+//                       once it lands). This is how bots misjudge a gap and die.
+//   horizon_ticks, node_budget: how far ahead it looks.
+//
 // Nothing allocates once a BotSearch is made: the nodes, the open heap and the seen table are fixed size.
 
 use std::cmp::Reverse;
 use std::collections::BinaryHeap;
+use std::hash::Hash;
+
+use froggy_rand::FroggyRand;
 
 use crate::crossy_ruleset::{should_kill, AliveState, CrossyRulesetFST, RulesState, SCREEN_KILL_BUFFER, SCREEN_Y_BUFFER};
 use crate::game::{CoordPos, GameState, Input, PlayerId, Pos, ALL_INPUTS};
+use crate::map::road::CAR_KILL_DISTANCE;
 use crate::map::{Map, RowType};
 use crate::player::{ice_slide_input, MoveState, PlayerState, StepContext};
 use crate::timeline::TICK_INTERVAL_US;
@@ -45,6 +59,27 @@ pub const SCORE_PER_TICK : i32 = 16;
 // A hop pressed on one tick lands (and can hop again) nine ticks later; each tile more it slides on ice takes eight.
 const HOP_TICKS : i32 = 9;
 const SLIDE_TICKS : i32 = 8;
+
+// A random number of ticks from min to max: the sum of n uniform draws (as froggy_rand's gen_froggy and the client's
+// FroggyGenArgs), so n = 1 is uniform and more bunches towards the middle.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct TickRange {
+    pub min : i32,
+    pub max : i32,
+    pub n : u32,
+}
+
+impl TickRange {
+    pub const ZERO : TickRange = TickRange { min : 0, max : 0, n : 1 };
+
+    fn sample<T : Hash>(self, rand : &FroggyRand, key : T) -> i32 {
+        if self.max <= self.min {
+            return self.min.max(0);
+        }
+        let x = rand.gen_froggy(key, self.min as f64, self.max as f64 + 1.0, self.n.max(1));
+        (x.floor() as i32).clamp(self.min, self.max).max(0)
+    }
+}
 
 #[derive(Debug, Clone, Copy)]
 pub struct BotParams {
@@ -67,6 +102,19 @@ pub struct BotParams {
     pub node_budget : usize,
     // How much h counts against g: 100 is plain A*, more is greedier.
     pub h_weight_percent : i32,
+
+    // Ticks it waits after landing before it hops again: on safe ground, and on a road or river (where people hurry;
+    // a long gap there makes busy roads impossible to cross).
+    pub hop_gap : TickRange,
+    pub hazard_hop_gap : TickRange,
+    // The chance, landing on safe ground, that it waits `hesitate` instead.
+    pub hesitate_chance : f64,
+    pub hesitate : TickRange,
+    // Cars count as this many tiles wider on each side than the rules make them.
+    pub car_margin_tiles : f64,
+    // The chance each planned hop is pressed early or late, by 1 to mistake_max_ticks ticks.
+    pub mistake_chance : f64,
+    pub mistake_max_ticks : i32,
 }
 
 impl Default for BotParams {
@@ -82,6 +130,13 @@ impl Default for BotParams {
             crowd_per_tick : 2 * SCORE_PER_TICK,
             node_budget : 2048,
             h_weight_percent : 200,
+            hop_gap : TickRange::ZERO,
+            hazard_hop_gap : TickRange::ZERO,
+            hesitate_chance : 0.0,
+            hesitate : TickRange::ZERO,
+            car_margin_tiles : 0.0,
+            mistake_chance : 0.0,
+            mistake_max_ticks : 0,
         }
     }
 }
@@ -100,6 +155,8 @@ pub enum ThinkOutcome {
     NoMoves,
     // Pressed the next input of a plan that still holds.
     FollowPlan,
+    // Pressing a planned hop early, or holding it to press it late.
+    Mistake,
 }
 
 #[derive(Debug, Clone, Copy, Default)]
@@ -144,6 +201,8 @@ struct Node {
     h : i32,
     // The rules' screen_y as the bot moves it (others are frozen, so only the bot moves it up).
     screen_y : i32,
+    // The first tick it may hop again: its hop gap after landing.
+    ready_t : i32,
     // The node this one was reached from (NO_PARENT for the root), and what was pressed there.
     parent : u32,
     input : Input,
@@ -323,6 +382,11 @@ pub struct Bot {
     plan : Box<[PlanStep]>,
     // The players as they were when the plan was made, by id.
     others : [Option<PlayerState>; MAX_PLAYERS],
+    // The tick it was last seen landing (standing after moving): hop gaps count from here.
+    landed_frame : u32,
+    was_moving : bool,
+    // A planned hop it's holding to press late (a mistake): what, and on which tick.
+    late_press : Option<(Input, u32)>,
 }
 
 impl Bot {
@@ -346,22 +410,26 @@ impl Bot {
             plan_len : 0,
             plan : vec![empty; MAX_PLAN_STEPS].into_boxed_slice(),
             others : [None; MAX_PLAYERS],
+            landed_frame : 0,
+            was_moving : false,
+            late_press : None,
         }
     }
 
-    // What the plan says to press now, None if there's no plan or it no longer holds.
-    fn follow_plan(&self, state : &GameState, player : &PlayerState) -> Option<Input> {
+    // The step of the plan for now, None if there's no plan or it no longer holds.
+    fn plan_step(&self, state : &GameState, player : &PlayerState) -> Option<usize> {
         let elapsed = state.frame_id.wrapping_sub(self.plan_frame_id) as i32;
 
         // The last step is where the plan ends: plan again from there.
-        let mut step = None;
+        let mut index = None;
         for i in 0..self.plan_len.saturating_sub(1) {
             if self.plan[i].t == elapsed {
-                step = Some(self.plan[i]);
+                index = Some(i);
                 break;
             }
         }
-        let step = step?;
+        let index = index?;
+        let step = self.plan[index];
 
         if step.expected != *player || state.rules_state.fst.get_screen_y() < step.screen_y {
             return None;
@@ -378,8 +446,59 @@ impl Bot {
             }
         }
 
-        Some(step.input)
+        Some(index)
     }
+
+    // What to press at plan step `index`: the plan's input, unless this is a hop it gets wrong (mistake_shift). A late
+    // one is held (late_press); an early one is the next hop pressed while still waiting for it.
+    fn act_on_plan(&mut self, index : usize, state : &GameState, rand : &FroggyRand) -> (Input, ThinkOutcome) {
+        let step = self.plan[index];
+
+        if step.input != Input::None {
+            let shift = mistake_shift(&self.params, rand, self.plan_frame_id.wrapping_add(step.t as u32));
+            if shift > 0 {
+                self.late_press = Some((step.input, state.frame_id.wrapping_add(shift as u32)));
+                self.plan_len = 0;
+                return (Input::None, ThinkOutcome::Mistake);
+            }
+            return (step.input, ThinkOutcome::FollowPlan);
+        }
+
+        // Waiting here: the plan's next hop, if it's from here and due to be pressed early, is pressed now.
+        let mut j = index + 1;
+        while j < self.plan_len && self.plan[j].expected.pos == step.expected.pos && self.plan[j].t - step.t <= self.params.mistake_max_ticks {
+            if self.plan[j].input != Input::None {
+                let shift = mistake_shift(&self.params, rand, self.plan_frame_id.wrapping_add(self.plan[j].t as u32));
+                if shift < 0 && step.t >= self.plan[j].t + shift {
+                    let input = self.plan[j].input;
+                    self.plan_len = 0;
+                    return (input, ThinkOutcome::Mistake);
+                }
+                break;
+            }
+            j += 1;
+        }
+
+        (Input::None, ThinkOutcome::FollowPlan)
+    }
+}
+
+// The bot's own random numbers: the same for a player id on a map, so the search and the game agree on them.
+fn bot_rand(map : &Map, player_id : PlayerId) -> FroggyRand {
+    FroggyRand::from_hash((map.get_seed(), player_id.0, "bot"))
+}
+
+// Ticks a planned hop on tick `frame` is pressed off by: 0 (on time), negative (early) or positive (late).
+fn mistake_shift(params : &BotParams, rand : &FroggyRand, frame : u32) -> i32 {
+    if params.mistake_chance <= 0.0 || params.mistake_max_ticks <= 0 {
+        return 0;
+    }
+    if rand.gen_unit(("mistake", frame)) >= params.mistake_chance {
+        return 0;
+    }
+
+    let ticks = (1 + (rand.gen_unit(("mistake_ticks", frame)) * params.mistake_max_ticks as f64) as i32).min(params.mistake_max_ticks);
+    if rand.gen_unit(("mistake_early", frame)) < 0.5 { -ticks } else { ticks }
 }
 
 // What one think reads: the state it's planning from and the bot.
@@ -392,6 +511,7 @@ struct World<'a> {
     // hopping to), as they are now.
     give_way : [CoordPos; 2 * MAX_PLAYERS],
     give_way_count : usize,
+    rand : FroggyRand,
 }
 
 // Scratch for thinking, shared by every bot (they think one after another). Allocated once.
@@ -431,22 +551,48 @@ impl BotSearch {
         self.last = ThinkStats::default();
         let player_id = bot.player_id;
 
-        let fst = &state.rules_state.fst;
-        let in_round = matches!(fst, CrossyRulesetFST::Round(_) | CrossyRulesetFST::RoundCooldown(_));
-        if !in_round || fst.get_player_alive(player_id) != AliveState::Alive {
-            return Input::None;
-        }
-
         let player = match state.get_player(player_id) {
             Some(player) => *player,
             None => return Input::None,
         };
+
+        // Hop gaps count from the tick it's first seen standing after moving.
+        if player.can_move() {
+            if bot.was_moving {
+                bot.landed_frame = state.frame_id;
+            }
+            bot.was_moving = false;
+        }
+        else {
+            bot.was_moving = true;
+        }
+
+        let fst = &state.rules_state.fst;
+        let in_round = matches!(fst, CrossyRulesetFST::Round(_) | CrossyRulesetFST::RoundCooldown(_));
+        if !in_round || fst.get_player_alive(player_id) != AliveState::Alive {
+            bot.late_press = None;
+            return Input::None;
+        }
+
         if !player.can_move() {
             return Input::None;
         }
 
-        if let Some(input) = bot.follow_plan(state, &player) {
-            self.last.outcome = ThinkOutcome::FollowPlan;
+        let rand = bot_rand(map, player_id);
+
+        if let Some((input, frame)) = bot.late_press {
+            self.last.outcome = ThinkOutcome::Mistake;
+            if state.frame_id < frame {
+                return Input::None;
+            }
+            bot.late_press = None;
+            self.last.input = Some(input);
+            return input;
+        }
+
+        if let Some(index) = bot.plan_step(state, &player) {
+            let (input, outcome) = bot.act_on_plan(index, state, &rand);
+            self.last.outcome = outcome;
             self.last.input = Some(input);
             return input;
         }
@@ -459,6 +605,7 @@ impl BotSearch {
             round_id : fst.get_round_id(),
             give_way : [CoordPos::new(0, 0); 2 * MAX_PLAYERS],
             give_way_count : 0,
+            rand,
         };
         for (id, other) in state.player_states.iter() {
             if id.0 >= player_id.0 || fst.get_player_alive(id) != AliveState::Alive {
@@ -482,19 +629,30 @@ impl BotSearch {
         let rows = (y_bottom - y_top + 1).min(FIELD_ROWS as i32);
         self.field.build(map, &state.rules_state, state.time_us, y_top, rows);
 
-        let chosen = self.search(&world, player, screen_y);
+        // Its hop gap from its last landing (which may be long over).
+        let gap = landing_gap(&world, bot.landed_frame, player.pos);
+        let ready_t = (bot.landed_frame as i64 + gap as i64 - state.frame_id as i64).max(0) as i32;
+
+        let chosen = self.search(&world, player, screen_y, ready_t);
         bot.plan_len = 0;
         if let Some(c) = chosen {
             self.keep_plan(bot, state, c);
         }
 
-        let input = bot.follow_plan(state, &player).unwrap_or(Input::None);
+        let mut input = Input::None;
+        if let Some(index) = bot.plan_step(state, &player) {
+            let (plan_input, outcome) = bot.act_on_plan(index, state, &world.rand);
+            input = plan_input;
+            if outcome == ThinkOutcome::Mistake {
+                self.last.outcome = outcome;
+            }
+        }
         self.last.input = Some(input);
         input
     }
 
     // A* from the bot standing at `player`: the node to head for, None if every move dies.
-    fn search(&mut self, world : &World, player : PlayerState, screen_y : i32) -> Option<usize> {
+    fn search(&mut self, world : &World, player : PlayerState, screen_y : i32, ready_t : i32) -> Option<usize> {
         self.nodes.clear();
         self.open.clear();
         self.next_stamp();
@@ -508,6 +666,7 @@ impl BotSearch {
             g : 0,
             h : 0,
             screen_y,
+            ready_t,
             parent : NO_PARENT,
             input : Input::None,
         };
@@ -556,6 +715,11 @@ impl BotSearch {
                     break;
                 }
 
+                // Still in its hop gap: it can only wait.
+                if input != Input::None && node.t < node.ready_t {
+                    break;
+                }
+
                 let mut child = match step_tick(world, &node, input, &mut self.last.edge_ticks) {
                     Some(child) => child,
                     None => continue,
@@ -571,8 +735,10 @@ impl BotSearch {
                     // Where and when it lands is known now (unless it slides on): if that's been reached at least as
                     // well, there's no need to step the rest of the hop.
                     if !is_ice(world, target) {
+                        let land_t = node.t + HOP_TICKS;
+                        let gap = landing_gap(world, world.state.frame_id.wrapping_add(land_t as u32), target);
                         let lower_bound_g = child.g + (HOP_TICKS - 1) * SCORE_PER_TICK;
-                        if self.seen_g(pos_key(target, node.t + HOP_TICKS)) <= lower_bound_g {
+                        if self.seen_g(pos_key(target, land_t, gap)) <= lower_bound_g {
                             continue;
                         }
                     }
@@ -581,6 +747,8 @@ impl BotSearch {
                         Some(child) => child,
                         None => continue,
                     };
+
+                    child.ready_t = child.t + landing_gap(world, world.state.frame_id.wrapping_add(child.t as u32), child.player.pos);
                 }
 
                 child.parent = index;
@@ -729,18 +897,58 @@ impl BotSearch {
     }
 }
 
-// A node is the bot standing still somewhere at a tick: its position and tick are all that differ.
+// A node is the bot standing still somewhere at a tick, so many ticks from the end of its hop gap: those are all that
+// differ.
 fn node_key(node : &Node) -> u64 {
-    pos_key(node.player.pos, node.t)
+    pos_key(node.player.pos, node.t, node.ready_t - node.t)
 }
 
-fn pos_key(pos : Pos, t : i32) -> u64 {
+fn pos_key(pos : Pos, t : i32, gap_left : i32) -> u64 {
     let (kind, a, y) = match pos {
         Pos::Coord(coord) => (0u64, coord.x as u64 & 0xFF, coord.y),
         Pos::Lillipad(lillipad) => (1u64, lillipad.id as u64, lillipad.y),
         Pos::Absolute(_) => (2u64, 0, 0),
     };
-    ((t as u64) << 32) | (kind << 30) | ((((y + 0x8000) as u64) & 0xFFFF) << 8) | a
+    let gap_left = gap_left.clamp(0, 0xFF) as u64;
+    (gap_left << 48) | (((t as u64) & 0xFFFF) << 32) | (kind << 30) | ((((y + 0x8000) as u64) & 0xFFFF) << 8) | a
+}
+
+fn is_hazard_row(world : &World, y : i32) -> bool {
+    matches!(world.map.get_row(world.round_id, y).row_type, RowType::Road(_) | RowType::River(_))
+}
+
+// How long the bot waits after landing at `pos` on tick `frame`: hazard_hop_gap on a road or river; on safe ground
+// hop_gap, or now and then hesitate.
+fn landing_gap(world : &World, frame : u32, pos : Pos) -> i32 {
+    let params = world.params;
+    if is_hazard_row(world, pos.get_y_grid()) {
+        return params.hazard_hop_gap.sample(&world.rand, ("hazard_hop_gap", frame));
+    }
+
+    if params.hesitate_chance > 0.0 && world.rand.gen_unit(("hesitate", frame)) < params.hesitate_chance {
+        params.hesitate.sample(&world.rand, ("hesitate_ticks", frame))
+    }
+    else {
+        params.hop_gap.sample(&world.rand, ("hop_gap", frame))
+    }
+}
+
+// Whether the bot is nearer a car than the rules allow plus car_margin_tiles, where the rules look for cars: the tile
+// it's hopping to, else the tile it's on (not on a log).
+fn too_close_to_car(world : &World, player : &PlayerState, time_us : u32) -> bool {
+    let pos = match (player.pos, player.move_state) {
+        (Pos::Coord(_), MoveState::Moving(moving_state)) => moving_state.target,
+        (Pos::Coord(_), MoveState::Stationary) => player.pos,
+        _ => return false,
+    };
+
+    if let Pos::Coord(coord) = pos {
+        if let Some(distance) = world.map.nearest_car_distance(time_us, world.round_id, coord) {
+            return distance < CAR_KILL_DISTANCE + world.params.car_margin_tiles;
+        }
+    }
+
+    false
 }
 
 fn is_ice(world : &World, pos : Pos) -> bool {
@@ -775,8 +983,13 @@ fn step_tick(world : &World, node : &Node, input : Input, stepped_ticks : &mut u
     // As the rules do: the screen follows, then whoever's off it or hit dies.
     let y = next.player.pos.get_y_grid();
     next.screen_y = next.screen_y.min(y - SCREEN_Y_BUFFER);
-    if !rules_state.config.invincible && should_kill(time_us, world.round_id, world.map, &next.player, next.screen_y, &rules_state.fst) {
-        return None;
+    if !rules_state.config.invincible {
+        if should_kill(time_us, world.round_id, world.map, &next.player, next.screen_y, &rules_state.fst) {
+            return None;
+        }
+        if world.params.car_margin_tiles > 0.0 && too_close_to_car(world, &next.player, time_us) {
+            return None;
+        }
     }
 
     next.g += tick_score(world, &next.player, next.screen_y);

@@ -1,4 +1,5 @@
 use super::*;
+use crate::player::MoveState;
 use crate::crossy_ruleset::GameConfig;
 use crate::game::PlayerInputs;
 use crate::timeline::Timeline;
@@ -35,7 +36,13 @@ struct BotRun {
     best : u32,
     no_moves : u32,
     follows : u32,
+    mistakes : u32,
     max_expanded : u32,
+    // Ticks from each time it was seen landing on safe ground, and on a road or river, to its next hop starting.
+    safe_gaps : Vec<u32>,
+    hazard_gaps : Vec<u32>,
+    // Its nearest brush with a car where the rules look for one (centre to centre, tiles).
+    nearest_car : f64,
 }
 
 // Plays `ticks` ticks of round 1 with every player a bot.
@@ -47,8 +54,17 @@ fn play(timeline : &mut Timeline, bot_count : u8, ticks : u32, params : &BotPara
     for i in 0..bot_count {
         let id = PlayerId(i + 1);
         bots.push(Bot::new(id, *params));
-        runs.push(BotRun::default());
+        let mut run = BotRun::default();
+        run.nearest_car = f64::MAX;
+        runs.push(run);
         start_y.push(timeline.top_state().get_player(id).unwrap().pos.get_y_grid());
+    }
+    // When each bot was last seen landing (and whether on safe ground), and whether it was moving last tick.
+    let mut landed : Vec<Option<(u32, bool)>> = Vec::new();
+    let mut was_moving = Vec::new();
+    for _ in 0..bot_count {
+        landed.push(None);
+        was_moving.push(false);
     }
 
     for tick in 1..=ticks {
@@ -63,6 +79,7 @@ fn play(timeline : &mut Timeline, bot_count : u8, ticks : u32, params : &BotPara
                 ThinkOutcome::Best => run.best += 1,
                 ThinkOutcome::NoMoves => run.no_moves += 1,
                 ThinkOutcome::FollowPlan => run.follows += 1,
+                ThinkOutcome::Mistake => run.mistakes += 1,
                 ThinkOutcome::Idle => {}
             }
             run.max_expanded = run.max_expanded.max(search.last.expanded);
@@ -86,8 +103,41 @@ fn play(timeline : &mut Timeline, bot_count : u8, ticks : u32, params : &BotPara
                 run.died_at = Some(tick);
                 continue;
             }
-            let y = top.get_player(id).unwrap().pos.get_y_grid();
+            let player = *top.get_player(id).unwrap();
+            let y = player.pos.get_y_grid();
             run.climbed = run.climbed.max(start_y[i] - y);
+
+            // Gaps: from landing (first seen standing after moving) to the next hop starting (pressed, not pushed).
+            let moving = !player.can_move();
+            if !moving && was_moving[i] {
+                let hazard = matches!(timeline.map.get_row(1, y).row_type, RowType::Road(_) | RowType::River(_));
+                landed[i] = Some((tick, !hazard));
+            }
+            if let MoveState::Moving(moving_state) = player.move_state {
+                if !was_moving[i] && moving_state.push_info.pushed_by.is_none() {
+                    if let Some((landed_tick, safe)) = landed[i] {
+                        if safe {
+                            run.safe_gaps.push(tick - landed_tick);
+                        }
+                        else {
+                            run.hazard_gaps.push(tick - landed_tick);
+                        }
+                    }
+                    landed[i] = None;
+                }
+            }
+            was_moving[i] = moving;
+
+            // Cars, where the rules look for them: the tile it's hopping to, else the tile it's on.
+            let check = match (player.pos, player.move_state) {
+                (Pos::Coord(_), MoveState::Moving(moving_state)) => moving_state.target,
+                (pos, _) => pos,
+            };
+            if let Pos::Coord(coord) = check {
+                if let Some(distance) = timeline.map.nearest_car_distance(top.time_us, 1, coord) {
+                    run.nearest_car = run.nearest_car.min(distance);
+                }
+            }
         }
     }
 
@@ -166,7 +216,7 @@ fn think_timing() {
             let took = start.elapsed();
             match search.last.outcome {
                 ThinkOutcome::Idle => {}
-                ThinkOutcome::FollowPlan => follows += 1,
+                ThinkOutcome::FollowPlan | ThinkOutcome::Mistake => follows += 1,
                 _ => {
                     searches += 1;
                     total += took;
@@ -287,4 +337,96 @@ fn debug_four_bot_deaths() {
             last_alive = [true; 4];
         }
     }
+}
+
+fn one_bot(seed : &str, params : &BotParams, ticks : u32) -> BotRun {
+    let mut timeline = start_round(seed, 1);
+    let mut runs = play(&mut timeline, 1, ticks, params);
+    runs.remove(0)
+}
+
+#[test]
+fn waits_its_hop_gap_after_landing() {
+    let mut params = BotParams::default();
+    params.hop_gap = TickRange { min : 12, max : 12, n : 1 };
+    params.hazard_hop_gap = TickRange { min : 4, max : 4, n : 1 };
+    for seed in ["r2", "r8"] {
+        let run = one_bot(seed, &params, 1800);
+        assert!(run.died_at.is_none(), "died on {}: {:?}", seed, run.died_at);
+        assert!(run.climbed >= 20, "climbed only {} on {}", run.climbed, seed);
+        // Seen landing on tick L, it presses on L + 12, so it's seen moving on L + 13.
+        assert!(run.safe_gaps.len() > 5 && run.hazard_gaps.len() > 5);
+        assert!(run.safe_gaps.iter().all(|gap| *gap >= 13), "safe gaps on {}: {:?}", seed, run.safe_gaps);
+        assert!(run.hazard_gaps.iter().all(|gap| *gap >= 5), "hazard gaps on {}: {:?}", seed, run.hazard_gaps);
+    }
+}
+
+#[test]
+fn hesitates_on_safe_ground() {
+    let mut params = BotParams::default();
+    params.hesitate_chance = 1.0;
+    params.hesitate = TickRange { min : 30, max : 30, n : 1 };
+    let run = one_bot("r2", &params, 1800);
+    assert!(run.died_at.is_none());
+    assert!(run.safe_gaps.len() > 3);
+    assert!(run.safe_gaps.iter().all(|gap| *gap >= 31), "safe gaps {:?}", run.safe_gaps);
+    // Not on roads and rivers.
+    assert!(run.hazard_gaps.iter().any(|gap| *gap < 31), "hazard gaps {:?}", run.hazard_gaps);
+}
+
+#[test]
+fn leaves_room_for_cars() {
+    let plain = one_bot("r2", &BotParams::default(), 1800);
+    let mut params = BotParams::default();
+    params.car_margin_tiles = 1.0;
+    let careful = one_bot("r2", &params, 1800);
+    assert!(careful.died_at.is_none());
+    assert!(careful.climbed >= 20);
+    assert!(careful.nearest_car >= CAR_KILL_DISTANCE + 1.0, "came within {} of a car", careful.nearest_car);
+    assert!(plain.nearest_car < careful.nearest_car, "plain {} careful {}", plain.nearest_car, careful.nearest_car);
+}
+
+#[test]
+fn mistakes_happen_and_can_kill() {
+    let mut params = BotParams::default();
+    params.mistake_chance = 0.5;
+    params.mistake_max_ticks = 8;
+    let mut mistakes = 0;
+    let mut deaths = 0;
+    for seed in ["r2", "r8", "rt10", "survey0", "survey1", "survey2"] {
+        let run = one_bot(seed, &params, 1800);
+        mistakes += run.mistakes;
+        if run.died_at.is_some() {
+            deaths += 1;
+        }
+    }
+    assert!(mistakes > 10, "only {} mistakes", mistakes);
+    assert!(deaths > 0, "{} mistakes but nobody died", mistakes);
+}
+
+// Not a check, a report: survey with some imperfections on, to see what they do to climbing and dying.
+// cargo test --release survey_imperfect -- --ignored --nocapture
+#[test]
+#[ignore]
+fn survey_imperfect() {
+    let mut params = BotParams::default();
+    params.hop_gap = TickRange { min : 2, max : 12, n : 2 };
+    params.hazard_hop_gap = TickRange { min : 0, max : 4, n : 2 };
+    params.hesitate_chance = 0.1;
+    params.hesitate = TickRange { min : 20, max : 60, n : 2 };
+    params.car_margin_tiles = 0.3;
+    params.mistake_chance = 0.03;
+    params.mistake_max_ticks = 6;
+    let mut deaths = 0;
+    let mut climbed = 0;
+    for i in 0..30 {
+        let seed = format!("survey{}", i);
+        let run = one_bot(&seed, &params, 3600);
+        if run.died_at.is_some() {
+            deaths += 1;
+        }
+        climbed += run.climbed;
+        println!("{:10} climbed {:4} died {:?} mistakes {}", seed, run.climbed, run.died_at, run.mistakes);
+    }
+    println!("deaths {} of 30, mean climbed {}", deaths, climbed / 30);
 }
