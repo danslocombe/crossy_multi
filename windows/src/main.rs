@@ -47,6 +47,10 @@ mod audio;
 mod rope;
 mod grass;
 mod wear;
+mod ring_buffer;
+mod debug_events;
+mod draw_analysis;
+mod perf_log;
 mod snow;
 mod road_air;
 mod title_screen;
@@ -101,6 +105,13 @@ pub fn c_str_leaky(s: &str) -> *const i8 {
 
 const screen_width_f: f32 = 160.0;
 const screen_height_f: f32 = 160.0;
+
+// The debug events' per-block timings (debug_events.rs), ticked once a frame.
+static mut g_analysis: std::mem::MaybeUninit<debug_events::Analysis> = std::mem::MaybeUninit::uninit();
+
+pub fn analysis() -> &'static debug_events::Analysis {
+    unsafe { g_analysis.assume_init_ref() }
+}
 
 fn main() {
     let args : Vec<_> = std::env::args().collect();
@@ -278,6 +289,14 @@ fn main() {
         // Where --screen captures are drawn, made on first use.
         let mut screen_capture_target: Option<raylib_sys::RenderTexture2D> = None;
 
+        g_analysis = std::mem::MaybeUninit::new(debug_events::Analysis::new());
+        let init_instant = std::time::Instant::now();
+        let mut show_analysis = false;
+        let mut perf_log = match launch_args.perf_log.as_ref() {
+            Some(path) => perf_log::PerfLog::create(path),
+            None => None,
+        };
+
         let mut frame: i64 = 0;
         let mut tick: i64 = 0;
         while !raylib_sys::WindowShouldClose() && !client.exit {
@@ -303,6 +322,7 @@ fn main() {
             let mapping_info = FrameBufferToScreenInfo::compute(&framebuffer.texture);
 
             // Drawing doesn't change state, so several ticks can run per drawn frame.
+            let tick_block = timed_block!("Tick");
             for _ in 0..ticks_per_frame {
                 tick += 1;
                 scripted_input::set_tick(tick);
@@ -336,6 +356,7 @@ fn main() {
                     }
                 }
             }
+            drop(tick_block);
 
             // The console is dev only, and not in test runs. It stays usable while a scene plays (for stop).
             let console_allowed = !launch_args::PUBLISH && !functional_test::running();
@@ -365,11 +386,18 @@ fn main() {
             }
 
             if console_allowed {
+                let _b = timed_block!("Console");
                 console::tick(&mut client);
             }
-            config::tick();
+            {
+                let _b = timed_block!("Config");
+                config::tick();
+            }
 
-            draw_game(&mut client, &framebuffer);
+            {
+                let _b = timed_block!("DrawGame");
+                draw_game(&mut client, &framebuffer);
+            }
 
             if (client.recording_gif) {
                 let image = raylib_sys::LoadImageFromTexture(framebuffer.texture);
@@ -383,8 +411,11 @@ fn main() {
                 raylib_sys::BeginDrawing();
                 raylib_sys::ClearBackground(BLACK);
 
-                let (bloom_texture, bloom_blend) = client.bloom.light();
-                client.screen_shader.draw_framebuffer(client.visual_effects.t, client.visual_effects.noise, framebuffer.texture, bloom_texture, bloom_blend, &mapping_info);
+                {
+                    let _b = timed_block!("ScreenShader");
+                    let (bloom_texture, bloom_blend) = client.bloom.light();
+                    client.screen_shader.draw_framebuffer(client.visual_effects.t, client.visual_effects.noise, framebuffer.texture, bloom_texture, bloom_blend, &mapping_info);
+                }
 
                 //if (!client.trailer_mode) {
                     //raylib_sys::DrawFPS(raylib_sys::GetScreenWidth() - 100, 20);
@@ -407,10 +438,40 @@ fn main() {
                     capture_frame(&launch_args, tick, &framebuffer);
                 }
 
+                {
+                    let _b = timed_block!("TickDebugAnalysis");
+                    g_analysis.assume_init_mut().tick();
+                }
+                if let Some(log) = perf_log.as_mut() {
+                    let counts = [
+                        ("cars", client.entities.cars.inner.len()),
+                        ("logs", client.entities.lillipads.inner.len()),
+                        ("props", client.entities.props.inner.len()),
+                        ("corpses", client.entities.corpses.inner.len()),
+                        ("spectators", client.entities.spectators.inner.len()),
+                    ];
+                    log.write(frame, tick, analysis(), &counts);
+                }
+                // The debug events overlay, dev only.
+                if !launch_args::PUBLISH && key_pressed(raylib_sys::KeyboardKey::KEY_F1) {
+                    show_analysis = !show_analysis;
+                }
+                if show_analysis {
+                    let _b = timed_block!("DrawDebugAnalysis");
+                    let analysis = g_analysis.assume_init_mut();
+                    analysis.tick_ux();
+                    draw_analysis::draw_analysis(analysis);
+                }
+
                 console::draw(&client);
 
+                let _b = timed_block!("EndDrawing");
                 raylib_sys::EndDrawing();
             }
+
+            // After EndDrawing, so the frame's time includes waiting for vsync, like the blocks.
+            crate::push!(debug_events::DebugEvent::FrameMarker { seconds_since_init: init_instant.elapsed().as_secs_f32() }, "FrameMarker");
+            debug_events::finalize_frame();
 
             console::flush();
 
@@ -447,11 +508,23 @@ unsafe fn capture_frame(launch_args: &launch_args::LaunchArgs, frame: i64, frame
 // The game into the framebuffer: the reflection prepass (when there's water on screen), then the main pass.
 unsafe fn draw_game(client: &mut Client, framebuffer: &raylib_sys::RenderTexture2D) { unsafe {
     client.reflection.prepare();
-    let reflection = client.draw_reflection_prepass();
+    let reflection = {
+        let _b = timed_block!("ReflectionPrepass");
+        client.draw_reflection_prepass()
+    };
     client.bloom.prepare();
-    client.draw_bloom_prepass();
-    client.draw_underwater_prepass();
-    client.draw_heat_prepass();
+    {
+        let _b = timed_block!("BloomPrepass");
+        client.draw_bloom_prepass();
+    }
+    {
+        let _b = timed_block!("UnderwaterPrepass");
+        client.draw_underwater_prepass();
+    }
+    {
+        let _b = timed_block!("HeatPrepass");
+        client.draw_heat_prepass();
+    }
 
     raylib_sys::BeginTextureMode(*framebuffer);
     client.draw(reflection);

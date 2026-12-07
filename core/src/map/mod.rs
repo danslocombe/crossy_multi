@@ -161,6 +161,12 @@ impl Map {
             return true;
         }
 
+        // Dev only: with invincible on, nothing blocks either (but the screen's edges), so a scripted run can't get
+        // stuck behind trees or in an ice puzzle.
+        if rule_state.config.invincible {
+            return false;
+        }
+
         if pos.y >= SCREEN_SIZE {
             return true;
         }

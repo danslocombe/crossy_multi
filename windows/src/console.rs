@@ -49,6 +49,8 @@ pub fn init_console() {
         Command::new("skin", Box::new(do_set_skin)),
         Command::new("win", Box::new(do_win)),
         Command::new("min_players", Box::new(do_set_min_players)),
+        Command::new("invincible", Box::new(do_invincible)),
+        Command::new("perf_dump", Box::new(do_perf_dump)),
         Command::new("restart", Box::new(do_restart)),
         Command::new("lobby", Box::new(do_lobby)),
         Command::new("start_recording", Box::new(do_start_recording)),
@@ -352,6 +354,67 @@ fn do_set_min_players(args: &[&str], client: &mut Client) {
     else {
         err!("Could not parse {} as a number", args[0]);
     }
+}
+
+// invincible [on|off]: nobody dies (no cars, rivers or falling off the screen) and nothing blocks (but the screen's
+// edges), for scripted long runs.
+// Changes the round's rules, so only for dev and profiling.
+fn do_invincible(args: &[&str], client: &mut Client) {
+    let on = match args.first() {
+        None => true,
+        Some(&"on") | Some(&"true") => true,
+        Some(&"off") | Some(&"false") => false,
+        Some(other) => {
+            err!("Expected on or off, got '{}'", other);
+            return;
+        }
+    };
+    client.timeline.top_state_mut_unsafe().rules_state.config.invincible = on;
+    info!("Invincible {}", if on { "on" } else { "off" });
+}
+
+// perf_dump [path]: the debug events' per-block timings (mean over the last 128 and 32 frames, max, last) and
+// each block's recent series, as CSV. Ported from Crunda's console.
+fn do_perf_dump(args: &[&str], _client: &mut Client) {
+    use std::io::Write;
+    if args.len() > 1 {
+        err!("Expected zero or one arguments to perf_dump, got {}", args.len());
+        info("Usage: perf_dump [path]");
+        return;
+    }
+
+    let path = match args.first() {
+        Some(p) => p.to_string(),
+        None => "perf_dump.csv".to_owned(),
+    };
+    let analysis = crate::analysis();
+
+    let Ok(mut file) = std::fs::File::create(&path) else {
+        err!("Failed to create file '{}'", path);
+        return;
+    };
+
+    let _ = writeln!(file, "name,mean_128_ms,mean_32_ms,max_ms,last_ms,guid");
+    for bucket in analysis.buckets.iter() {
+        let mean_128 = bucket.mean_over(128) * 1000.0;
+        let mean_32 = bucket.mean_over(32) * 1000.0;
+        let max = bucket.max() * 1000.0;
+        let last = bucket.last() * 1000.0;
+        let _ = writeln!(file, "{},{:.4},{:.4},{:.4},{:.4},{}", bucket.name, mean_128, mean_32, max, last, bucket.guid);
+    }
+
+    // Also each bucket's raw series.
+    let _ = writeln!(file);
+    for bucket in analysis.buckets.iter() {
+        let _ = writeln!(file, "# raw: {}", bucket.name);
+        for i in 0..bucket.series.ring_buffer.size() {
+            let val = bucket.series.ring_buffer.get(-(i as i32));
+            let _ = writeln!(file, "{},{:.6}", i, val * 1000.0);
+        }
+        let _ = writeln!(file);
+    }
+
+    info!("Perf dump written to '{}'", path);
 }
 
 fn do_restart(args: &[&str], client: &mut Client) {

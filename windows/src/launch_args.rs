@@ -22,6 +22,7 @@
 //                              Uses --seed (required), --start and --controllers like a test file.
 //   --start title|lobby|round  Where tick 1 begins for --record (default lobby).
 //   --controllers <n>          Players joined by --start round for --record (default 2).
+//   --perf-log <path>          Write the debug events' timings (and entity counts) every 60 frames, see perf_log.rs.
 //   -c <command>...            Console commands to run before the first tick, one per argument. Must be last.
 
 #[cfg(feature = "publish")]
@@ -81,6 +82,7 @@ pub struct LaunchArgs {
     pub record_file: Option<String>,
     pub start: Option<String>,
     pub controllers: Option<i64>,
+    pub perf_log: Option<String>,
     pub commands: Vec<String>,
 }
 
@@ -140,6 +142,10 @@ impl LaunchArgs {
             }
             else if arg.eq_ignore_ascii_case("--test") && next.is_some() {
                 parsed.test_file = Some(next.unwrap().clone());
+                i += 1;
+            }
+            else if arg.eq_ignore_ascii_case("--perf-log") && next.is_some() {
+                parsed.perf_log = Some(next.unwrap().clone());
                 i += 1;
             }
             else if arg.eq_ignore_ascii_case("--json") && next.is_some() {

@@ -77,6 +77,7 @@ pub fn init_config_watcher() {
         register_config!(registrations, RiverLifeConfig, crate::river_life::g_river_life_config);
         register_config!(registrations, GrassConfig, crate::grass::g_grass_config);
         register_config!(registrations, WearConfig, crate::wear::g_wear_config);
+        register_config!(registrations, DrawAnalysisConfig, crate::draw_analysis::g_draw_analysis_config);
         register_config!(registrations, SnowConfig, crate::snow::g_snow_config);
         register_config!(registrations, RoadAirConfig, crate::road_air::g_road_air_config);
 

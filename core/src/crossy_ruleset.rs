@@ -10,6 +10,9 @@ pub struct GameConfig {
     pub required_win_count : u8,
     pub minimum_players : u8,
     pub bypass_lobby : bool,
+    // Dev only: nobody dies (no cars, rivers or falling off the screen) and nothing blocks (but the screen's edges),
+    // so a scripted run can go on as long as it likes (profiling long rounds).
+    pub invincible : bool,
 }
 
 impl Default for GameConfig {
@@ -18,6 +21,7 @@ impl Default for GameConfig {
             required_win_count : 3,
             minimum_players : 2,
             bypass_lobby: false,
+            invincible: false,
         }
     }
 }
@@ -264,7 +268,9 @@ impl CrossyRulesetFST
                 new_state.alive_states.seed_missing(player_states, AliveState::NotInGame);
                 new_state.screen_y = update_screen_y(new_state.screen_y, player_states, &new_state.alive_states);
 
-                kill_players(time_us, new_state.round_id, &mut new_state.alive_states, map, player_states, new_state.screen_y, self);
+                if !game_config.invincible {
+                    kill_players(time_us, new_state.round_id, &mut new_state.alive_states, map, player_states, new_state.screen_y, self);
+                }
 
                 let alive_player_count = new_state.alive_states.iter().filter(|(_, x)| **x == AliveState::Alive).count();
 
@@ -287,7 +293,9 @@ impl CrossyRulesetFST
                 let mut new_state = state.clone();
                 new_state.round_state.alive_states.seed_missing(player_states, AliveState::NotInGame);
                 new_state.round_state.screen_y = update_screen_y(new_state.round_state.screen_y, player_states, &new_state.round_state.alive_states);
-                kill_players(time_us, state.round_state.round_id, &mut new_state.round_state.alive_states, map, player_states, new_state.round_state.screen_y, &self);
+                if !game_config.invincible {
+                    kill_players(time_us, state.round_state.round_id, &mut new_state.round_state.alive_states, map, player_states, new_state.round_state.screen_y, &self);
+                }
 
                 match state.remaining_us.checked_sub(dt) {
                     Some(remaining_us) => {

@@ -292,7 +292,10 @@ impl Client {
         }
 
         let (inputs, new_players) = self.player_input_controller.tick(&mut self.timeline, &mut self.entities.players, &self.entities.outfit_switchers);
-        self.timeline.tick(Some(inputs), TICK_INTERVAL_US);
+        {
+            let _b = crate::timed_block!("TimelineTick");
+            self.timeline.tick(Some(inputs), TICK_INTERVAL_US);
+        }
 
         let transitions = {
             let top = self.timeline.top_state();
@@ -379,6 +382,7 @@ impl Client {
             }
         }
 
+        let props_block = crate::timed_block!("Props");
         self.prop_controller.tick(
             &top.rules_state,
             &self.timeline.map,
@@ -413,6 +417,9 @@ impl Client {
         }
 
         // @TODO how do we model this?
+        drop(props_block);
+
+        let obstacles_block = crate::timed_block!("CarsAndLogs");
         // Should cars be ephemeral actors?
         self.entities.cars.inner.clear();
         self.entities.lillipads.inner.clear();
@@ -455,12 +462,32 @@ impl Client {
             self.entities.raft_sails.inner.clear();
         }
 
-        self.water.tick(&self.timeline.map, top.get_round_id(), &top.rules_state.fst, self.camera.y as i32 / 8, &self.entities.players.inner, &pub_lillies);
-        self.river_life.tick(&mut self.water, &self.timeline.map);
-        self.grass.tick(&self.timeline.map, top.get_round_id(), self.camera.y as i32 / 8, &self.entities.players.inner, &self.entities.cars.inner);
-        self.wear.tick(&self.timeline.map, top, self.camera.y as i32 / 8, &self.entities.players.inner);
-        self.snow.tick(&self.timeline.map, top.get_round_id(), self.camera.y as i32 / 8, &self.entities.players.inner);
-        self.road_air.tick(&self.timeline.map, top.get_round_id(), self.camera.y as i32 / 8, &self.entities.cars.inner, &self.entities.players.inner);
+        drop(obstacles_block);
+
+        {
+            let _b = crate::timed_block!("WaterTick");
+            self.water.tick(&self.timeline.map, top.get_round_id(), &top.rules_state.fst, self.camera.y as i32 / 8, &self.entities.players.inner, &pub_lillies);
+        }
+        {
+            let _b = crate::timed_block!("RiverLifeTick");
+            self.river_life.tick(&mut self.water, &self.timeline.map);
+        }
+        {
+            let _b = crate::timed_block!("GrassTick");
+            self.grass.tick(&self.timeline.map, top.get_round_id(), self.camera.y as i32 / 8, &self.entities.players.inner, &self.entities.cars.inner);
+        }
+        {
+            let _b = crate::timed_block!("WearTick");
+            self.wear.tick(&self.timeline.map, top, self.camera.y as i32 / 8, &self.entities.players.inner);
+        }
+        {
+            let _b = crate::timed_block!("SnowTick");
+            self.snow.tick(&self.timeline.map, top.get_round_id(), self.camera.y as i32 / 8, &self.entities.players.inner);
+        }
+        {
+            let _b = crate::timed_block!("RoadAirTick");
+            self.road_air.tick(&self.timeline.map, top.get_round_id(), self.camera.y as i32 / 8, &self.entities.cars.inner, &self.entities.players.inner);
+        }
 
         // Players on the water (logs, the raft) sit at its level: wall_px lower, blended across a hop on or off.
         let drop = self.water.wall_px();
@@ -491,6 +518,7 @@ impl Client {
         }
 
         // After pruning, so this matches the old order where animation stepped inside draw.
+        let _b = crate::timed_block!("TickVisuals");
         self.entities.tick_visuals();
     }
 
@@ -1058,7 +1086,9 @@ impl Client {
         raylib_sys::ClearBackground(BLACK);
 
         let screen_y = self.camera.y as i32 / 8;
+        let ground_block = crate::timed_block!("DrawGround");
         self.draw_ground(screen_y);
+        drop(ground_block);
         // The ground over the roads, bent by the hot air; before the water, which it mustn't draw over.
         let camera = self.camera.to_raylib();
         let camera_target = V2::new(camera.target.x, camera.target.y);
@@ -1114,7 +1144,9 @@ impl Client {
 
         // The fumes under the cars and players, so they stay crisp on top.
         self.road_air.draw_fumes(camera_target);
+        let entities_block = crate::timed_block!("DrawEntities");
         self.draw_entities(true);
+        drop(entities_block);
         self.draw_sail_cutouts();
 
         raylib_sys::EndMode2D();
