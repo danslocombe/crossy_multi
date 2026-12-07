@@ -4,7 +4,8 @@
 // Before the main pass the world's sprites (row furniture, grass, actors, entities; no ground or overlays) are
 // drawn again into a target `margin` pixels bigger than the screen on every side, with the camera offset moved by
 // the margin, each one upside down about its own base (where it meets the ground: begin_mirror / end_mirror round
-// its draw). That's how a reflection really works in this view: something d pixels back from the water and h tall
+// its draw), fading out to nothing falloff_px below it (resources/shaders/reflect_prepass.fs), as a slightly rough
+// surface blurs a reflection away from where things touch it. That's how a reflection really works in this view: something d pixels back from the water and h tall
 // shows only the h - d of it that reaches past the waterline, so a tree further back doesn't reflect its base into
 // the middle of the river, and a player on the bank reflects whole. Then in the main pass:
 // - a band under the top edge of each river shows the prepass as it is (mirror.fs's Road Toads `premirrored`),
@@ -26,6 +27,8 @@ pub struct ReflectionConfig {
     // (so the dither pattern lines up between the passes).
     pub margin: i32,
 
+    // Each reflection fades out with distance below where the thing stands, fully transparent falloff_px below.
+    pub falloff_px: f32,
     // The band: how far down from the water's edge it reaches.
     pub mirror_depth_px: f32,
     // Opacity at the bank, fading to 0 at the bottom of the band with this power.
@@ -45,9 +48,35 @@ pub struct ReflectionConfig {
     pub ice_tint: ConfigColor,
 }
 
-// Draws what follows upside down about the world line y = base, until end_mirror: for the reflection prepass,
-// round each thing standing on the ground at base. A transform, so the draws inside don't need to know.
+// The reflection prepass's shader while it's being drawn (Reflection::begin_prepass to end_prepass), for
+// begin_mirror to set each thing's base on. None otherwise.
+struct PrepassState {
+    shader: raylib_sys::Shader,
+    loc_base: i32,
+}
+
+static mut g_prepass: Option<PrepassState> = None;
+
+// Where nothing fades: far below anything drawn.
+const NO_FADE_BASE: f32 = 1.0e6;
+
+// Sets the base the prepass fades from. Uniforms apply when raylib draws its batch, so the batch drawn so far goes
+// first.
+fn set_prepass_base(base: f32) {
+    unsafe {
+        let prepass = &*std::ptr::addr_of!(g_prepass);
+        if let Some(state) = prepass {
+            raylib_sys::rlDrawRenderBatchActive();
+            set_float(state.shader, state.loc_base, base);
+        }
+    }
+}
+
+// Draws what follows upside down about the world line y = base (fading out below it in the prepass), until
+// end_mirror: for the reflection prepass, round each thing standing on the ground at base. A transform, so the
+// draws inside don't need to know.
 pub fn begin_mirror(base: f32) {
+    set_prepass_base(base);
     unsafe {
         raylib_sys::rlPushMatrix();
         // y -> 2 * base - y, as one matrix (column major) so there's no question of which way chained calls apply.
@@ -65,6 +94,7 @@ pub fn end_mirror() {
     unsafe {
         raylib_sys::rlPopMatrix();
     }
+    set_prepass_base(NO_FADE_BASE);
 }
 
 // How a reflection is drawn over a surface: its strength and tint, how far down from the surface's edge it fades
@@ -157,14 +187,31 @@ pub fn water_blocks(map: &Map, round_id: u8, screen_y: i32) -> Vec<WaterBlock> {
 
 pub struct Reflection {
     shader: MirrorShader,
+    prepass_shader: raylib_sys::Shader,
+    prepass_loc_target_height: i32,
+    prepass_loc_margin: i32,
+    prepass_loc_camera_y: i32,
+    prepass_loc_base: i32,
+    prepass_loc_falloff: i32,
     target: Option<raylib_sys::RenderTexture2D>,
     margin: i32,
 }
 
 impl Reflection {
     pub fn load() -> Self {
+        let path = format!("{}/shaders/reflect_prepass.fs", crate::resource_dir());
+        let prepass_shader = unsafe { raylib_sys::LoadShader(std::ptr::null(), c_str_leaky(&path)) };
+        if prepass_shader.id == unsafe { raylib_sys::rlGetShaderIdDefault() } || prepass_shader.locs.is_null() {
+            err!("Could not load shader {}", path);
+        }
         Self {
             shader: MirrorShader::load(),
+            prepass_shader,
+            prepass_loc_target_height: location(prepass_shader, "target_height"),
+            prepass_loc_margin: location(prepass_shader, "margin"),
+            prepass_loc_camera_y: location(prepass_shader, "camera_y"),
+            prepass_loc_base: location(prepass_shader, "base"),
+            prepass_loc_falloff: location(prepass_shader, "falloff"),
             target: None,
             margin: -1,
         }
@@ -188,6 +235,38 @@ impl Reflection {
             self.target = Some(raylib_sys::LoadRenderTexture(size, size));
         }
         self.margin = margin;
+    }
+
+    // Starts drawing the prepass's sprites, after its BeginMode2D (camera_y is that camera's target y): the fading
+    // shader, and a blend that keeps the target's alpha right where faded sprites overlap (stored colour is
+    // premultiplied; mirror.fs undoes it). Draw, mirroring with begin_mirror / end_mirror, then end_prepass.
+    pub fn begin_prepass(&self, camera_y: f32) {
+        let cfg = reflection_config();
+        let target_height = (160 + 2 * self.margin) as f32;
+        unsafe {
+            raylib_sys::rlDrawRenderBatchActive();
+            // RGB: src alpha, 1 - src alpha. Alpha: 1, 1 - src alpha. Both add.
+            raylib_sys::rlSetBlendFactorsSeparate(0x0302, 0x0303, 1, 0x0303, 0x8006, 0x8006);
+            raylib_sys::BeginBlendMode(raylib_sys::BlendMode::BLEND_CUSTOM_SEPARATE as i32);
+            raylib_sys::BeginShaderMode(self.prepass_shader);
+        }
+        set_float(self.prepass_shader, self.prepass_loc_target_height, target_height);
+        set_float(self.prepass_shader, self.prepass_loc_margin, self.margin as f32);
+        set_float(self.prepass_shader, self.prepass_loc_camera_y, camera_y);
+        set_float(self.prepass_shader, self.prepass_loc_falloff, cfg.falloff_px);
+        set_float(self.prepass_shader, self.prepass_loc_base, NO_FADE_BASE);
+        unsafe {
+            g_prepass = Some(PrepassState { shader: self.prepass_shader, loc_base: self.prepass_loc_base });
+        }
+    }
+
+    pub fn end_prepass(&self) {
+        unsafe {
+            raylib_sys::rlDrawRenderBatchActive();
+            g_prepass = None;
+            raylib_sys::EndShaderMode();
+            raylib_sys::EndBlendMode();
+        }
     }
 
     pub fn target(&self) -> Option<(raylib_sys::RenderTexture2D, i32)> {

@@ -617,6 +617,7 @@ impl Client {
         raylib_sys::BeginMode2D(camera);
         // Upside down, triangles face the other way.
         raylib_sys::rlDisableBackfaceCulling();
+        self.reflection.begin_prepass(camera.target.y);
 
         let extra_rows = (margin + 7) / 8;
         let ground = false;
@@ -647,7 +648,7 @@ impl Client {
         }
 
         // Culling applies when the batch is drawn, so draw it before turning culling back on.
-        raylib_sys::rlDrawRenderBatchActive();
+        self.reflection.end_prepass();
         raylib_sys::rlEnableBackfaceCulling();
         raylib_sys::EndMode2D();
         raylib_sys::EndTextureMode();

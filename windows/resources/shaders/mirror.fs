@@ -69,6 +69,8 @@ vec4 sample_reflection(vec2 s)
     // Render textures are stored bottom-up.
     vec2 uv = vec2(p.x / size.x, 1.0 - p.y / size.y);
     vec4 scene = texture(reflection_scene, uv);
+    // Road Toads: the prepass stores premultiplied colour (it blends faded sprites with a separate alpha), so undo it.
+    if (scene.a > 0.0) scene.rgb /= scene.a;
     return vec4(scene.rgb, scene.a * fade);
 }
 
