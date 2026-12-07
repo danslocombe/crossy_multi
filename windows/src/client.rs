@@ -1067,7 +1067,7 @@ impl Client {
             self.reflection.draw_ice(&self.ice_tiles(screen_y), scene, self.visual_effects.t as f32);
         }
         // Snow over the ice and its reflections, swept away where players have been.
-        self.snow.draw();
+        self.snow.draw(camera_target);
 
         let blocks = crate::reflection::water_blocks(&self.timeline.map, top.get_round_id(), screen_y);
         if !blocks.is_empty() {

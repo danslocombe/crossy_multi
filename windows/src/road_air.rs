@@ -104,6 +104,15 @@ struct AirBlock {
     v: Vec<f32>,
     fumes: Vec<f32>,
     temperature: Vec<f32>,
+    // Pressure, kept from tick to tick so each tick's passes start close to the answer.
+    pressure: Vec<f32>,
+    // Scratch, reused every step instead of allocated: a copy of a field being advected, the divergence, the next
+    // pressure pass, the curl.
+    scratch_a: Vec<f32>,
+    scratch_b: Vec<f32>,
+    divergence: Vec<f32>,
+    pressure_next: Vec<f32>,
+    curl: Vec<f32>,
     // Per 8 pixel row of the grid: does the shimmer bend it (ground: not water, and in the level).
     hazed_rows: Vec<bool>,
     fumes_texture: raylib_sys::Texture2D,
@@ -164,6 +173,12 @@ impl AirBlock {
             v: vec![0.0; w * h],
             fumes: vec![0.0; w * h],
             temperature: vec![0.0; w * h],
+            pressure: vec![0.0; w * h],
+            scratch_a: vec![0.0; w * h],
+            scratch_b: vec![0.0; w * h],
+            divergence: vec![0.0; w * h],
+            pressure_next: vec![0.0; w * h],
+            curl: vec![0.0; w * h],
             hazed_rows,
             fumes_texture: load_field_texture(w, h),
             temperature_texture: load_field_texture(w, h),
@@ -271,16 +286,18 @@ impl AirBlock {
             self.confine_vorticity(cfg.vorticity);
         }
 
-        // Advect velocity by itself.
-        let u0 = self.u.clone();
-        let v0 = self.v.clone();
-        self.u = advect(&u0, &u0, &v0, w, h);
-        self.v = advect(&v0, &u0, &v0, w, h);
+        // Advect velocity by itself (from copies, since it's read while it's written).
+        self.scratch_a.copy_from_slice(&self.u);
+        self.scratch_b.copy_from_slice(&self.v);
+        advect(&mut self.u, &self.scratch_a, &self.scratch_a, &self.scratch_b, w, h);
+        advect(&mut self.v, &self.scratch_b, &self.scratch_a, &self.scratch_b, w, h);
 
         self.project(cfg.pressure_iterations.clamp(0, 64) as usize);
 
-        self.fumes = advect(&self.fumes, &self.u, &self.v, w, h);
-        self.temperature = advect(&self.temperature, &self.u, &self.v, w, h);
+        self.scratch_a.copy_from_slice(&self.fumes);
+        advect(&mut self.fumes, &self.scratch_a, &self.u, &self.v, w, h);
+        self.scratch_a.copy_from_slice(&self.temperature);
+        advect(&mut self.temperature, &self.scratch_a, &self.u, &self.v, w, h);
 
         let velocity_keep = cfg.velocity_keep.clamp(0.0, 1.0);
         let fumes_keep = cfg.fumes_keep.clamp(0.0, 1.0);
@@ -299,7 +316,7 @@ impl AirBlock {
     fn project(&mut self, iterations: usize) {
         let w = self.w;
         let h = self.h;
-        let mut div = vec![0.0; w * h];
+        let div = &mut self.divergence;
         for y in 0..h {
             for x in 0..w {
                 let i = y * w + x;
@@ -311,8 +328,9 @@ impl AirBlock {
             }
         }
 
-        let mut p = vec![0.0; w * h];
-        let mut next = vec![0.0; w * h];
+        // Starting from last tick's pressure.
+        let p = &mut self.pressure;
+        let next = &mut self.pressure_next;
         for _ in 0..iterations {
             for y in 0..h {
                 for x in 0..w {
@@ -324,8 +342,9 @@ impl AirBlock {
                     next[i] = (div[i] + pl + pr + pu + pd) * 0.25;
                 }
             }
-            std::mem::swap(&mut p, &mut next);
+            std::mem::swap(p, next);
         }
+        let p = &self.pressure;
 
         for y in 0..h {
             for x in 0..w {
@@ -350,7 +369,7 @@ impl AirBlock {
         if w < 3 || h < 3 {
             return;
         }
-        let mut curl = vec![0.0; w * h];
+        let curl = &mut self.curl;
         for y in 1..h - 1 {
             for x in 1..w - 1 {
                 let i = y * w + x;
@@ -378,9 +397,9 @@ impl AirBlock {
     }
 }
 
-// field carried along by the velocity (u, v): each cell takes what was one tick upstream (semi-Lagrangian).
-fn advect(field: &[f32], u: &[f32], v: &[f32], w: usize, h: usize) -> Vec<f32> {
-    let mut out = vec![0.0; w * h];
+// field carried along by the velocity (u, v), into out: each cell takes what was one tick upstream
+// (semi-Lagrangian).
+fn advect(out: &mut [f32], field: &[f32], u: &[f32], v: &[f32], w: usize, h: usize) {
     for y in 0..h {
         for x in 0..w {
             let i = y * w + x;
@@ -389,7 +408,6 @@ fn advect(field: &[f32], u: &[f32], v: &[f32], w: usize, h: usize) -> Vec<f32> {
             out[i] = sample(field, w, h, sx, sy);
         }
     }
-    out
 }
 
 // Bilinear, clamped to the grid.

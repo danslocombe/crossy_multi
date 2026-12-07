@@ -7,16 +7,17 @@
 // player on the ice, a capsule along the path their feet took since last tick (a hop between tiles, a slide across
 // several) is cleared, its edge ragged by fixed per-pixel noise, and the snow just beside it becomes a ridge.
 //
-// Drawn after the ice and its reflections (snow is matte and covers them), before the entities: untouched tiles as
-// whole squares in two soft tones like the board's checker, touched tiles pixel by pixel (snow, a darker rim where
-// it meets swept ice, ridges). Stepped in Client::tick; drawing only reads.
+// Drawn after the ice and its reflections (snow is matte and covers them), before the entities, in one pass: the
+// grid is uploaded as a one byte per pixel texture and resources/shaders/snow.fs colours each pixel (two soft tones
+// by tile like the board's checker, a darker rim where snow meets swept ice, ridges). Stepped in Client::tick;
+// drawing only reads.
 
 use std::mem::MaybeUninit;
 
 use crossy_multi_core::{map::{Map, RowType}, math::V2};
 use fields_iter::FieldsInspect;
 
-use crate::{config_types::ConfigColor, player_local::PlayerLocal};
+use crate::{c_str_leaky, config_types::ConfigColor, player_local::PlayerLocal};
 
 #[derive(Debug, Default, FieldsInspect)]
 pub struct SnowConfig {
@@ -62,11 +63,13 @@ const GRID_H: usize = GRID_ROWS as usize * 8;
 // The bottom of the level: rows from here down are never ice (and the map must not be asked for them).
 const LEVEL_BOTTOM_ROW: i32 = 20;
 
-// What a pixel is. UNSET: its row is new to the grid and its drifts haven't been worked out yet.
+// What a pixel is (snow.fs reads these). UNSET: its row is new to the grid and its drifts haven't been worked out
+// yet. NOT_ICE: not on an ice tile.
 const SWEPT: u8 = 0;
 const SNOW: u8 = 1;
 const RIDGE: u8 = 2;
 const UNSET: u8 = 3;
+const NOT_ICE: u8 = 4;
 
 // Rows beyond each end of the grid looked at for the drifts, so the grid's own edge doesn't drift snow.
 const DRIFT_MARGIN_ROWS: i32 = 2;
@@ -81,16 +84,17 @@ pub struct Snow {
     round_id: u8,
     // World row of grid row 0.
     top_row: i32,
-    // Per grid row and column: is that tile ice (snow can lie on it), and is any of it not plain snow (drifts,
-    // sweeps; if not it's drawn as a whole square).
+    // Per grid row and column: is that tile ice (snow can lie on it).
     ice_tiles: Vec<bool>,
-    touched_tiles: Vec<bool>,
     // The same as ice_tiles, for DRIFT_MARGIN_ROWS more rows beyond each end of the grid.
     ice_tiles_margin: Vec<bool>,
     rows_valid: bool,
-    // Per pixel: SWEPT, SNOW or RIDGE.
+    // Per pixel: SWEPT, SNOW, RIDGE, UNSET or NOT_ICE.
     cover: Vec<u8>,
     seen_players: Vec<SeenPlayer>,
+
+    texture: raylib_sys::Texture2D,
+    shader: SnowShader,
 }
 
 impl Snow {
@@ -99,11 +103,12 @@ impl Snow {
             round_id: u8::MAX,
             top_row: 0,
             ice_tiles: vec![false; COLS * GRID_ROWS as usize],
-            touched_tiles: vec![false; COLS * GRID_ROWS as usize],
             ice_tiles_margin: vec![false; COLS * (GRID_ROWS + 2 * DRIFT_MARGIN_ROWS) as usize],
             rows_valid: false,
             cover: vec![UNSET; GRID_W * GRID_H],
             seen_players: Vec::new(),
+            texture: load_cover_texture(),
+            shader: SnowShader::load(),
         }
     }
 
@@ -114,7 +119,6 @@ impl Snow {
         if round_id != self.round_id {
             self.round_id = round_id;
             self.cover.fill(UNSET);
-            self.touched_tiles.fill(false);
             self.seen_players.clear();
             self.rows_valid = false;
         }
@@ -239,6 +243,10 @@ impl Snow {
                 if self.cover[i] != UNSET {
                     continue;
                 }
+                if !self.ice_tiles[(gy / 8) * COLS + gx / 8] {
+                    self.cover[i] = NOT_ICE;
+                    continue;
+                }
                 let world_y = self.top_row * 8 + gy as i32;
                 let d = dist[(gy + margin_px) * w + gx];
                 let depth = (1.0 - d / drift_px).clamp(0.0, 1.0)
@@ -256,23 +264,6 @@ impl Snow {
                 };
             }
         }
-
-        // Tiles that aren't plain snow draw pixel by pixel.
-        for r in 0..GRID_ROWS as usize {
-            for x in 0..COLS {
-                let mut plain = true;
-                for py in 0..8 {
-                    for px in 0..8 {
-                        if self.cover[(r * 8 + py) * GRID_W + x * 8 + px] != SNOW {
-                            plain = false;
-                        }
-                    }
-                }
-                if !plain {
-                    self.touched_tiles[r * COLS + x] = true;
-                }
-            }
-        }
     }
 
     // Moves the grid so row 0 is world row top_row, keeping what's still on it; new rows start snowed over.
@@ -284,7 +275,6 @@ impl Snow {
             return false;
         }
         let mut new_cover = vec![UNSET; GRID_W * GRID_H];
-        let mut new_touched = vec![false; COLS * GRID_ROWS as usize];
         if shift.abs() < GRID_ROWS {
             for r in 0..GRID_ROWS {
                 let old = r + shift;
@@ -293,12 +283,9 @@ impl Snow {
                 }
                 let (dst, src) = (r as usize * 8 * GRID_W, old as usize * 8 * GRID_W);
                 new_cover[dst..dst + 8 * GRID_W].copy_from_slice(&self.cover[src..src + 8 * GRID_W]);
-                let (dst, src) = (r as usize * COLS, old as usize * COLS);
-                new_touched[dst..dst + COLS].copy_from_slice(&self.touched_tiles[src..src + COLS]);
             }
         }
         self.cover = new_cover;
-        self.touched_tiles = new_touched;
         true
     }
 
@@ -335,62 +322,142 @@ impl Snow {
                 else if d < edge + cfg.ridge_px && self.cover[i] == SNOW {
                     self.cover[i] = RIDGE;
                 }
-                else {
-                    continue;
-                }
-                self.touched_tiles[(gy / 8) as usize * COLS + (gx / 8) as usize] = true;
             }
         }
     }
 
-    // The snow, after the ice and its reflections, before the entities. Inside BeginMode2D.
-    pub fn draw(&self) {
+    // The snow, after the ice and its reflections, before the entities, in one pass. Inside BeginMode2D;
+    // camera_target is its camera's target.
+    pub fn draw(&self, camera_target: V2) {
         let cfg = snow_config();
         if !cfg.enabled {
             return;
         }
-        let top_px = self.top_row * 8;
-        for r in 0..GRID_ROWS as usize {
-            for x in 0..COLS {
-                let t = r * COLS + x;
-                if !self.ice_tiles[t] {
-                    continue;
-                }
-                let row = self.top_row + r as i32;
-                let snow = if (x as i32 + row).rem_euclid(2) == 0 { *cfg.snow_0 } else { *cfg.snow_1 };
-                let tx = (x * 8) as i32;
-                let ty = top_px + (r * 8) as i32;
-                if !self.touched_tiles[t] {
-                    unsafe { raylib_sys::DrawRectangle(tx, ty, 8, 8, snow) };
-                    continue;
-                }
-                for py in 0..8 {
-                    for px in 0..8 {
-                        let gx = (x * 8 + px) as i32;
-                        let gy = (r * 8 + py) as i32;
-                        let col = match self.cover[gy as usize * GRID_W + gx as usize] {
-                            SWEPT => continue,
-                            RIDGE => *cfg.ridge_color,
-                            _ => {
-                                if self.next_to_swept(gx, gy) { *cfg.rim_color } else { snow }
-                            }
-                        };
-                        unsafe { raylib_sys::DrawPixel(gx, top_px + gy, col) };
-                    }
-                }
+        let mut any_ice = false;
+        for ice in self.ice_tiles.iter() {
+            if *ice {
+                any_ice = true;
+                break;
             }
+        }
+        if !any_ice {
+            return;
+        }
+
+        let top_px = (self.top_row * 8) as f32;
+        unsafe {
+            raylib_sys::UpdateTexture(self.texture, self.cover.as_ptr().cast());
+        }
+        self.shader.begin(self.texture, V2::new(0.0, top_px) - camera_target, top_px, cfg);
+        unsafe {
+            raylib_sys::rlSetTexture(self.texture.id);
+            raylib_sys::rlBegin(raylib_sys::RL_QUADS as i32);
+            raylib_sys::rlColor4ub(255, 255, 255, 255);
+            raylib_sys::rlTexCoord2f(0.0, 0.0);
+            raylib_sys::rlVertex2f(0.0, top_px);
+            raylib_sys::rlTexCoord2f(0.0, 1.0);
+            raylib_sys::rlVertex2f(0.0, top_px + GRID_H as f32);
+            raylib_sys::rlTexCoord2f(1.0, 1.0);
+            raylib_sys::rlVertex2f(GRID_W as f32, top_px + GRID_H as f32);
+            raylib_sys::rlTexCoord2f(1.0, 0.0);
+            raylib_sys::rlVertex2f(GRID_W as f32, top_px);
+            raylib_sys::rlEnd();
+            raylib_sys::rlSetTexture(0);
+            raylib_sys::rlDrawRenderBatchActive();
+            raylib_sys::EndShaderMode();
+        }
+    }
+}
+
+fn load_cover_texture() -> raylib_sys::Texture2D {
+    let mut zeros = vec![0u8; GRID_W * GRID_H];
+    let image = raylib_sys::Image {
+        data: zeros.as_mut_ptr() as *mut std::ffi::c_void,
+        width: GRID_W as i32,
+        height: GRID_H as i32,
+        mipmaps: 1,
+        format: raylib_sys::PixelFormat::PIXELFORMAT_UNCOMPRESSED_GRAYSCALE as i32,
+    };
+    // LoadTextureFromImage copies the pixels, so the image can point at the Vec.
+    unsafe { raylib_sys::LoadTextureFromImage(image) }
+}
+
+struct SnowShader {
+    shader: raylib_sys::Shader,
+    loc_cover: i32,
+    loc_grid_size: i32,
+    loc_screen_size: i32,
+    loc_origin: i32,
+    loc_world_top: i32,
+    loc_snow_0: i32,
+    loc_snow_1: i32,
+    loc_rim_color: i32,
+    loc_ridge_color: i32,
+}
+
+impl SnowShader {
+    fn load() -> Self {
+        let path = format!("{}/shaders/snow.fs", crate::resource_dir());
+        let shader = unsafe { raylib_sys::LoadShader(std::ptr::null(), c_str_leaky(&path)) };
+        if shader.id == unsafe { raylib_sys::rlGetShaderIdDefault() } || shader.locs.is_null() {
+            err!("Could not load shader {}", path);
+        }
+        Self {
+            shader,
+            loc_cover: location(shader, "cover"),
+            loc_grid_size: location(shader, "grid_size"),
+            loc_screen_size: location(shader, "screen_size"),
+            loc_origin: location(shader, "origin"),
+            loc_world_top: location(shader, "world_top"),
+            loc_snow_0: location(shader, "snow_0"),
+            loc_snow_1: location(shader, "snow_1"),
+            loc_rim_color: location(shader, "rim_color"),
+            loc_ridge_color: location(shader, "ridge_color"),
         }
     }
 
-    // A snow pixel beside swept ice (4-neighbours), for the rim.
-    fn next_to_swept(&self, gx: i32, gy: i32) -> bool {
-        let neighbours = [(gx - 1, gy), (gx + 1, gy), (gx, gy - 1), (gx, gy + 1)];
-        for (nx, ny) in neighbours {
-            if self.on_ice(nx, ny) && self.cover[ny as usize * GRID_W + nx as usize] == SWEPT {
-                return true;
-            }
+    fn begin(&self, texture: raylib_sys::Texture2D, origin: V2, world_top: f32, cfg: &SnowConfig) {
+        unsafe {
+            raylib_sys::BeginShaderMode(self.shader);
+            // After BeginShaderMode: raylib forgets bound samplers whenever it flushes a batch.
+            raylib_sys::SetShaderValueTexture(self.shader, self.loc_cover, texture);
         }
-        false
+        set_vec2(self.shader, self.loc_grid_size, GRID_W as f32, GRID_H as f32);
+        set_vec2(self.shader, self.loc_screen_size, 160.0, 160.0);
+        set_vec2(self.shader, self.loc_origin, origin.x, origin.y);
+        set_float(self.shader, self.loc_world_top, world_top);
+        set_color(self.shader, self.loc_snow_0, *cfg.snow_0);
+        set_color(self.shader, self.loc_snow_1, *cfg.snow_1);
+        set_color(self.shader, self.loc_rim_color, *cfg.rim_color);
+        set_color(self.shader, self.loc_ridge_color, *cfg.ridge_color);
+    }
+}
+
+fn location(shader: raylib_sys::Shader, name: &str) -> i32 {
+    let loc = unsafe { raylib_sys::GetShaderLocation(shader, c_str_leaky(name)) };
+    if loc == -1 {
+        err!("Could not find '{}' in the snow shader", name);
+    }
+    loc
+}
+
+fn set_float(shader: raylib_sys::Shader, loc: i32, value: f32) {
+    unsafe {
+        raylib_sys::SetShaderValue(shader, loc, (&value as *const f32).cast(), raylib_sys::ShaderUniformDataType::SHADER_UNIFORM_FLOAT as i32);
+    }
+}
+
+fn set_vec2(shader: raylib_sys::Shader, loc: i32, x: f32, y: f32) {
+    let values = [x, y];
+    unsafe {
+        raylib_sys::SetShaderValue(shader, loc, values.as_ptr().cast(), raylib_sys::ShaderUniformDataType::SHADER_UNIFORM_VEC2 as i32);
+    }
+}
+
+fn set_color(shader: raylib_sys::Shader, loc: i32, col: raylib_sys::Color) {
+    let values = [col.r as f32 / 255.0, col.g as f32 / 255.0, col.b as f32 / 255.0, col.a as f32 / 255.0];
+    unsafe {
+        raylib_sys::SetShaderValue(shader, loc, values.as_ptr().cast(), raylib_sys::ShaderUniformDataType::SHADER_UNIFORM_VEC4 as i32);
     }
 }
 
