@@ -19,8 +19,8 @@ biome), and release the full game for free, ideally in time for the Steam couch 
 ## 1. Loose ends (small, do first)
 
 - ~~**Pick defaults** for the screen and the water.~~ Done (`c3b74ec`: Dan's look, variants dropped).
-- **Gamepads can't pause.** `input::toggle_pause` only reads Escape without Steam Input (`@TODO @incomplete`).
-  Map Start on every raylib pad. Matters for Remote Play guests and Steam Deck.
+- ~~**Gamepads can't pause.**~~ Start on any raylib pad now pauses and unpauses (`input::toggle_pause`, on `bots`).
+  Not yet tried on a real pad: check it, and that the pause menu's own Start/B handling doesn't fight it.
 - **"Rebind Controllers" does nothing** now Steam Input is off (it calls `steam::trigger_controller_rebinding`
   only when `using_steam_input()`). Remove it, or replace it with a "controls" screen.
 - **Integer scaling.** The 160x160 framebuffer is scaled to fit the window, so at e.g. 1080p (6.75x) game pixels

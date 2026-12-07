@@ -329,7 +329,14 @@ pub fn toggle_pause() -> bool {
         }
     }
 
-    // @TODO @incomplete handle non-steam input for pause.
+    // Start on any pad (Steam Input handles its own, above). Toggles both ways, like Escape.
+    if !using_steam_input() {
+        for gamepad_id in 0..4 {
+            if gamepad_pressed(gamepad_id, raylib_sys::GamepadButton::GAMEPAD_BUTTON_MIDDLE_RIGHT) {
+                return true;
+            }
+        }
+    }
 
     false
 }
