@@ -578,17 +578,33 @@ impl Water {
             self.prev_raft_pos = None;
         }
 
-        for &(x, row, dx) in logs.iter() {
+        // Each log only needs comparing with the logs in its own row (for whether it leads or trails its group), so
+        // take the logs a row at a time. The map gives them river by river, so a row's are already together; the
+        // sort (stable, so a no-op then) makes sure.
+        logs.sort_by_key(log_row);
+        let mut run_start = 0;
+        while run_start < logs.len() {
+            let row = logs[run_start].1;
+            let mut run_end = run_start + 1;
+            while run_end < logs.len() && logs[run_end].1 == row {
+                run_end += 1;
+            }
+            self.push_row_logs(&logs[run_start..run_end]);
+            run_start = run_end;
+        }
+    }
+
+    // Wakes for one row's logs (row_logs: (x in tiles, row, dx), all in the same row).
+    fn push_row_logs(&mut self, row_logs: &[(f32, i32, f32)]) {
+        let cfg = water_config();
+        for &(x, row, dx) in row_logs.iter() {
             if dx == 0.0 {
                 continue;
             }
             let dir = dx.signum();
             let mut front = true;
             let mut back = true;
-            for &(other_x, other_row, _) in logs.iter() {
-                if other_row != row {
-                    continue;
-                }
+            for &(other_x, _, _) in row_logs.iter() {
                 let gap = (other_x - x) * dir;
                 if (gap - 1.0).abs() < 0.25 {
                     front = false;
@@ -902,6 +918,11 @@ impl WaterShader {
             raylib_sys::EndShaderMode();
         }
     }
+}
+
+// A log's row, (x in tiles, row, dx).
+fn log_row(log: &(f32, i32, f32)) -> i32 {
+    log.1
 }
 
 fn location(shader: raylib_sys::Shader, name: &str) -> i32 {
