@@ -370,6 +370,20 @@ impl GrassField {
         }
     }
 
+    // Every stalk upside down about its root, for the reflection prepass. Inside its BeginMode2D.
+    pub fn draw_reflected(&self) {
+        if !grass_config().enabled {
+            return;
+        }
+        for grass_row in self.rows.iter() {
+            for (i, stalk) in grass_row.stalks.iter().enumerate() {
+                crate::reflection::begin_mirror(stalk.root(&grass_row.rope_world).y + 0.5);
+                draw_stalk(grass_row, i);
+                crate::reflection::end_mirror();
+            }
+        }
+    }
+
     // Each row's front stalks' depth (as entities' get_depth: world y, a player's is the top of their row), sorted,
     // with the row's index for draw_front. Client::draw_entities draws them in depth order with the entities, so
     // they're over players on their row and under those on the row below.

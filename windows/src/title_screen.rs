@@ -312,4 +312,13 @@ impl ActorController {
             actor.draw();
         }
     }
+
+    // Each actor upside down about its feet, for the reflection prepass.
+    pub fn draw_reflected(&self) {
+        for actor in self.actors.iter() {
+            crate::reflection::begin_mirror(actor.pos_grid.y * 8.0 + 6.0);
+            actor.draw();
+            crate::reflection::end_mirror();
+        }
+    }
 }

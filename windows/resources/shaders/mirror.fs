@@ -17,6 +17,11 @@ uniform vec2 screen_size;
 
 uniform float band_depth;
 uniform float inset;
+// Road Toads: the prepass is already upside down (each thing about its own base, src/reflection.rs), so the band
+// samples it where it is, premirror_shift pixels further from the water's edge (twice the land's height above the
+// water), instead of mirroring.
+uniform int premirrored;
+uniform float premirror_shift;
 uniform float strength;
 uniform float fade_power;
 uniform vec3 tint;
@@ -90,6 +95,7 @@ void main()
     float d = inset + t * band_depth;
 
     vec2 source = s + n * (2.0 * d);
+    if (premirrored != 0) source = s + n * premirror_shift;
     source += tangent * ripple_px * sin(d * ripple_freq - time * ripple_speed);
     // Road Toads: bent by the river's ripples.
     source += water_slope(s) * water_refraction;

@@ -550,11 +550,12 @@ pub struct Prop {
     id : i32,
     sprite: &'static str,
     image_index: i32,
-    pos: CoordPos,
+    pub pos: CoordPos,
     draw_offset: V2,
     flipped: bool,
     depth: Option<i32>,
-    dynamic_depth: Option<f32>,
+    // Drawn this far from its row's depth; negative is ground decoration, under everything (and not reflected).
+    pub dynamic_depth: Option<f32>,
 }
 
 impl Prop {

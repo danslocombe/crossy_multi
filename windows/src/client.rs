@@ -540,7 +540,8 @@ impl Client {
     unsafe fn draw_ground(&self, screen_y: i32) { unsafe {
         let ground = true;
         let edge_cols = 0;
-        self.draw_background(screen_y, ground, edge_cols);
+        let mirror = false;
+        self.draw_background(screen_y, ground, edge_cols, mirror);
         self.wear.draw();
         self.grass.draw_back();
     }}
@@ -587,10 +588,11 @@ impl Client {
         }
     }}
 
-    // What the water reflects, into the reflection target with the camera moved by the margin: sprites only
-    // (row furniture with extra rows above to fill the margin, actors, entities and particles) on a transparent
-    // background, so the band shows reflected things over clean water. No ground, overlays or water reflections.
-    // None if reflections are off or there's no water on screen.
+    // What the water and the ice reflect, into the reflection target with the camera moved by the margin: the
+    // sprites (row furniture with extra rows above to fill the margin, grass, the bank face, actors, entities and
+    // particles; no ground, overlays or logs), each upside down about its own base (where it stands), on a
+    // transparent background. The water's band and the ice draw it as it is (Reflection::draw_water, draw_ice).
+    // None if reflections are off or there's no water or ice on screen.
     pub unsafe fn draw_reflection_prepass(&self) -> Option<ReflectionScene> { unsafe {
         if !crate::reflection::reflection_config().enabled {
             return None;
@@ -602,7 +604,8 @@ impl Client {
 
         let top = self.timeline.top_state();
         let screen_y = self.camera.y as i32 / 8;
-        if crate::reflection::water_blocks(&self.timeline.map, top.get_round_id(), screen_y).is_empty() {
+        let water = crate::reflection::water_blocks(&self.timeline.map, top.get_round_id(), screen_y);
+        if water.is_empty() && self.ice_tiles(screen_y).is_empty() {
             return None;
         }
 
@@ -612,33 +615,102 @@ impl Client {
         let mut camera = self.camera.to_raylib();
         camera.offset = raylib_sys::Vector2 { x: margin as f32, y: margin as f32 };
         raylib_sys::BeginMode2D(camera);
+        // Upside down, triangles face the other way.
+        raylib_sys::rlDisableBackfaceCulling();
 
         let extra_rows = (margin + 7) / 8;
         let ground = false;
-        self.draw_background(screen_y - extra_rows, ground, extra_rows);
-        self.grass.draw_back();
-        // The far bank's face, so the water reflects it (between the waterline and the bank's reflection).
+        let mirror = true;
+        self.draw_background(screen_y - extra_rows, ground, extra_rows, mirror);
+        self.grass.draw_reflected();
+        // The far bank's face hangs from the ground down to the water, so upside down about the ground it's above
+        // it; the band's shift puts it just below the waterline, between the water and the bank's reflection.
         let water_cfg = crate::water::water_config();
-        if self.water.wall_px() > 0.0 {
+        let wall = self.water.wall_px();
+        if wall > 0.0 {
             let blocks = crate::reflection::water_blocks(&self.timeline.map, top.get_round_id(), screen_y - extra_rows);
             for block in blocks.iter() {
-                raylib_sys::DrawRectangle(-64, block.top as i32, 320, self.water.wall_px() as i32, *water_cfg.bank_wall_color);
+                raylib_sys::DrawRectangle(-64, (block.top - wall) as i32, 320, wall as i32, *water_cfg.bank_wall_color);
             }
         }
-        // No floating logs: they're flat on the water.
-        self.actor_controller.draw();
-        self.draw_entities(false);
+        self.actor_controller.draw_reflected();
 
+        let mut all_entities = Vec::new();
+        self.entities.extend_all_depth(&mut all_entities);
+        all_entities.sort_by_key(|(_, depth)| *depth);
+        for (e, _) in all_entities {
+            if let Some(base) = self.reflection_base(&e) {
+                crate::reflection::begin_mirror(base);
+                self.entities.draw_entity(e);
+                crate::reflection::end_mirror();
+            }
+        }
+
+        // Culling applies when the batch is drawn, so draw it before turning culling back on.
+        raylib_sys::rlDrawRenderBatchActive();
+        raylib_sys::rlEnableBackfaceCulling();
         raylib_sys::EndMode2D();
         raylib_sys::EndTextureMode();
 
         Some(ReflectionScene { texture: target.texture, margin: margin as f32 })
     }}
 
+    // Where an entity meets the ground (world y), to reflect it about: the bottom of its tile, or a player's feet.
+    // For something on the water (a player on a log) it's where they'd stand on land: the water's band shifts every
+    // reflection down by twice the land's height above the water, and their sprite is already drawn that much lower,
+    // so it comes out about their feet. None for what lies flat and doesn't reflect: logs, and ground decoration
+    // (props drawn under everything, like foliage).
+    fn reflection_base(&self, e: &Entity) -> Option<f32> {
+        match e.entity_type {
+            entities::EntityType::Lillipad => None,
+            entities::EntityType::Prop => {
+                let prop = self.entities.props.get(e.id)?;
+                if let Some(dynamic_depth) = prop.dynamic_depth {
+                    if dynamic_depth < 0.0 {
+                        return None;
+                    }
+                }
+                Some((prop.pos.y * 8 + 8) as f32)
+            }
+            entities::EntityType::Player => {
+                let player = self.entities.players.get(e.id)?;
+                Some(player.pos.y * 8.0 + 6.0)
+            }
+            // Drawn 2 pixels up from their position, like players.
+            entities::EntityType::Spectator => Some(e.pos.get_abs().y + 6.0),
+            // The mast's foot.
+            entities::EntityType::RaftSail => Some(e.pos.get_abs().y + 32.0),
+            _ => match e.pos {
+                Pos::Coord(c) => Some((c.y * 8 + 8) as f32),
+                Pos::Absolute(p) => Some(p.y + 8.0),
+                _ => None,
+            },
+        }
+    }
+
+    // Every ice tile on screen (not the blocks on icy rows), as (x, row).
+    fn ice_tiles(&self, screen_y: i32) -> Vec<(i32, i32)> {
+        let top = self.timeline.top_state();
+        let rows = self.timeline.map.get_row_view(top.get_round_id(), screen_y);
+        let mut tiles = Vec::new();
+        for row_with_y in rows {
+            if let RowType::IcyRow(state) = &row_with_y.row.row_type {
+                for x in 0..20 {
+                    let block = x <= state.path_descr.wall_width || x >= 19 - state.path_descr.wall_width || state.blocks.get(x as i32);
+                    if !block {
+                        tiles.push((x as i32, row_with_y.y));
+                    }
+                }
+            }
+        }
+        tiles
+    }
+
     // Background rows from screen_y down: the checkerboard ground (if ground) and row furniture (trees,
     // blocks, the barrier). edge_cols extends the walls at the screen edges that many tiles past each side,
     // for the reflection prepass's margin, so the rippled reflection reaches the edge of the screen.
-    unsafe fn draw_background(&self, screen_y: i32, ground: bool, edge_cols: i32) { unsafe {
+    // With mirror (the reflection prepass), each row's furniture is drawn upside down about the row's bottom.
+    unsafe fn draw_background(&self, screen_y: i32, ground: bool, edge_cols: i32, mirror: bool) { unsafe {
         let top = self.timeline.top_state();
         let round_id = top.get_round_id();
         let rows = self.timeline.map.get_row_view(round_id, screen_y);
@@ -646,6 +718,9 @@ impl Client {
         for row_with_y in rows {
             let row = row_with_y.row;
             let y = row_with_y.y;
+            if mirror {
+                crate::reflection::begin_mirror((y * 8 + 8) as f32);
+            }
 
             let colors = row_colors_config();
             let (col_0, col_1) = match row.row_type {
@@ -772,6 +847,10 @@ impl Client {
                         sprites::draw("barrier", 0, i as f32 * 8.0, y as f32 * 8.0);
                     }
                 }
+            }
+
+            if mirror {
+                crate::reflection::end_mirror();
             }
         }
     }}
@@ -980,6 +1059,9 @@ impl Client {
         let camera = self.camera.to_raylib();
         let camera_target = V2::new(camera.target.x, camera.target.y);
         self.road_air.draw_haze(camera_target, self.visual_effects.t as f32);
+        if let Some(scene) = reflection {
+            self.reflection.draw_ice(&self.ice_tiles(screen_y), scene, self.visual_effects.t as f32);
+        }
 
         let blocks = crate::reflection::water_blocks(&self.timeline.map, top.get_round_id(), screen_y);
         if !blocks.is_empty() {
@@ -992,7 +1074,7 @@ impl Client {
         if let Some(scene) = reflection {
             let camera = self.camera.to_raylib();
             let ripples = self.water.ripples(V2::new(camera.target.x, camera.target.y));
-            self.reflection.draw_water(&surface_blocks, scene, ripples, self.visual_effects.t as f32);
+            self.reflection.draw_water(&surface_blocks, self.water.wall_px(), scene, ripples, self.visual_effects.t as f32);
         }
         self.water.draw_surface(&surface_blocks, self.visual_effects.t as f32);
         self.river_life.draw_on_surface();

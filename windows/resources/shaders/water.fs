@@ -36,7 +36,6 @@ uniform float rippleAmp;
 uniform float rippleFreq;
 uniform float rippleSpeed;
 // The reflection band's mirror line sits this far above the water's edge; its depth counts from there.
-uniform float rippleInset;
 uniform float time;
 // Pixels of sideways shift per unit of slope.
 uniform float refraction;
@@ -127,7 +126,7 @@ void main()
         // The waterline is wallPx below the bank, and the reflection band starts there too (it's given the
         // lowered river), so depth from it wobbles in step with the band.
         float waterline = blockTopY + wallPx;
-        float d = world.y - waterline + 0.5 + rippleInset;
+        float d = world.y - waterline + 0.5;
         float slopeX = 0.5 * (right - left);
         float shift = rippleAmp * sin(d * rippleFreq - time * rippleSpeed) + slopeX * refraction;
 

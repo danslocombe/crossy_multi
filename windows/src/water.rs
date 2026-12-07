@@ -756,7 +756,6 @@ struct WaterShader {
     loc_ripple_amp: i32,
     loc_ripple_freq: i32,
     loc_ripple_speed: i32,
-    loc_ripple_inset: i32,
     loc_time: i32,
     loc_refraction: i32,
     loc_depth_color: i32,
@@ -806,7 +805,6 @@ impl WaterShader {
             loc_ripple_amp: location(shader, "rippleAmp"),
             loc_ripple_freq: location(shader, "rippleFreq"),
             loc_ripple_speed: location(shader, "rippleSpeed"),
-            loc_ripple_inset: location(shader, "rippleInset"),
             loc_time: location(shader, "time"),
             loc_refraction: location(shader, "refraction"),
             loc_depth_color: location(shader, "depthColor"),
@@ -863,7 +861,6 @@ impl WaterShader {
         set_float(self.shader, self.loc_ripple_amp, reflection.mirror_ripple_px);
         set_float(self.shader, self.loc_ripple_freq, reflection.mirror_ripple_freq);
         set_float(self.shader, self.loc_ripple_speed, reflection.mirror_ripple_speed);
-        set_float(self.shader, self.loc_ripple_inset, reflection.mirror_inset_px);
         set_float(self.shader, self.loc_time, time);
         set_float(self.shader, self.loc_refraction, cfg.underwater_refraction);
         set_color(self.shader, self.loc_depth_color, *cfg.depth_color);

@@ -3,6 +3,7 @@ seed rope1
 ticks 240
 controllers 1
 start lobby
+mark on_bank on hop p1 9
 mark aboard on hop p1 10    # the joining press is hop 1
 mark ashore on hop p1 16
 p1 9w14a9a9s9s9s9s9s9s9s24d9d9s9a9w9w9w9w

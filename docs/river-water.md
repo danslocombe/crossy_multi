@@ -13,9 +13,9 @@ river down:
   water. Everything about the water sits that much lower: its surface, the reflection, what's under it, the logs
   and anyone on them.
 - **A shadow** from the far bank across the top of the water and over the logs there.
-- **The reflection band**: the far bank (trees, grass, the bank face, cars on a road above) mirrored about a line
-  just above the waterline, so only the upper part of what's on the bank shows. It wobbles sideways and bends with
-  the ripples.
+- **The reflection band**: the far bank (trees, grass, the bank face, players, cars on a road above), each thing
+  reflected about where it stands, as real reflections work: what stands right on the bank reflects whole, things
+  further back only the part that reaches past the waterline. It wobbles sideways and bends with the ripples.
 - **Under the surface**: the river's checker, weed ribbons streaming with the current, fish shadows and the
   submerged part of each log (the "underlog"), all seen through the water: shifted sideways by the same wobble as
   the reflection (in step with it), bent by the ripples, and fading towards a deep blue away from the banks (so wide
@@ -55,11 +55,11 @@ the *waterline* is a river's top plus `wall_px`, and `Water::surface_blocks` giv
 
 | Step | Where | What |
 |---|---|---|
-| Reflection prepass | `Client::draw_reflection_prepass` | What the bank band mirrors: sprites on the far bank (and its grass), the bank face. No ground, no logs (they're flat on the water). |
+| Reflection prepass | `Client::draw_reflection_prepass` | What the water and ice reflect: sprites (and grass, the bank face), each upside down about where it stands. No ground, no logs (they're flat on the water), no ground decoration. |
 | Underwater prepass | `Client::draw_underwater_prepass` | The river's checker, weeds and fish (`river_life.rs`) and underlogs, into the water's own target. |
 | Ground | `draw_background` | The checker, trees, furniture; then wear (off by default) and the grass behind players. |
 | Underwater pass | `water.fs` mode 0 | Over each whole river: the bank face (opaque rows), then the underwater target shifted down by `wall_px`, sideways by the wobble plus the slope, faded towards `depth_color` with depth, with the shallow edge. |
-| Reflection band | `reflection.rs`, `mirror.fs` | From each waterline, mirroring about a line `mirror_inset_px` above it. |
+| Reflection band | `reflection.rs`, `mirror.fs` | From each waterline, the prepass as it is, shifted down by twice the bank face's height. |
 | Surface pass | `water.fs` mode 1 | Patches, then crests, troughs and foam from the slope. |
 | Striders | `river_life.rs` | On the surface. |
 | Floating things | `Client::draw_floating` | Logs and the raft's logs `wall_px` lower, clipped to the river's surface; then the bank shadow over them. |
@@ -92,8 +92,8 @@ Everything is live-reloaded from `windows/config`.
   distortion (`underwater_refraction`, `reflection_refraction`), depth (`depth_*`), banks (`bank_wall_*`,
   `bank_shadow_*`, `shallow_*`), underlogs (`underlog_*`), patches (`patch_*`).
 - `[ReflectionConfig]` in `rendering.ini`: `mirror_ripple_px`, `mirror_ripple_freq` and `mirror_ripple_speed` are
-  also the underwater wobble (shared on purpose so the two move together); `mirror_inset_px` is how far above the
-  water's edge the mirror line sits; `mirror_depth_px`, `mirror_strength`, `mirror_tint` for the band.
+  also the underwater wobble (shared on purpose so the two move together); `mirror_depth_px`, `mirror_strength`,
+  `mirror_tint` for the band; `ice_strength`, `ice_tint` for reflections on ice.
 - `[RiverLifeConfig]` in `effects.ini`: weeds (`weed_*`: clumps, ribbon length, depth, how flat they lie, the wave,
   splash push, colours, opacity), fish (`fish_*`), striders (`strider_*`).
 - Console: `set water off` turns all of it off (`clear water` back); `set water_debug` shows raw heights (red up,
@@ -129,6 +129,9 @@ after`, `compare before after [--sheet]`. In the game: `goto rivers`, `goto log_
   scene; removed with their prepass.
 - **Leaves** drifting on the surface: bright coloured pixels that looked out of place.
 - **Alternative reflection looks** (dithered, stronger mirror, deeper wave): the default soft band shipped.
+- **Mirroring the whole bank about one line** at the waterline (and then about a line a little above it): put the
+  bases of trees further back in the middle of the river and cut players on the bank off at the knees; each thing
+  is now reflected about where it stands.
 - **Repainting the near bank over players** on a bottom-row log: painted over anything on the bank (grass, props,
   dust); the player is clipped instead.
 
