@@ -1,0 +1,20 @@
+[package]
+name = "rollback_harness"
+version = "0.1.0"
+edition = "2021"
+
+# Plays rollback sessions against each other over a fake network (delay, jitter, loss, duplication, outages, clock
+# drift, frozen peers) and checks every confirmed frame against a reference simulation. See docs/rollback.md.
+
+[dependencies]
+crossy_rollback = { path = "../rollback" }
+
+# The simulation, the bots' searches and the checksums are several times slower unoptimised.
+[profile.dev.package.crossy_multi_core]
+opt-level = 3
+
+[profile.dev.package.crossy_rollback]
+opt-level = 3
+
+[profile.dev.package.bincode]
+opt-level = 3
