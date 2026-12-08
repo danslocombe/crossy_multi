@@ -49,7 +49,8 @@ pub fn draw(players: &EntityContainer<PlayerLocal>, camera: V2) {
 
         // Where the sprite is drawn, on the screen.
         let top_left = V2::new(player.pos.x * 8.0, player.pos.y * 8.0 - 2.0 + player.water_drop) - camera;
-        let off = top_left.x + SPRITE_PX <= 0.0 || top_left.x >= SCREEN_PX || top_left.y + SPRITE_PX <= 0.0 || top_left.y >= SCREEN_PX;
+        let y_buffer = 16.0;
+        let off = top_left.x + SPRITE_PX <= 0.0 || top_left.x >= SCREEN_PX || top_left.y + SPRITE_PX  <= 0.0 || top_left.y + y_buffer >= SCREEN_PX;
         if !off {
             continue;
         }
