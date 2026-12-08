@@ -7,7 +7,7 @@ use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 
 use crossy_multi_core::bot::{Bot, BotParams, BotSearch, TickRange};
 use crossy_multi_core::crossy_ruleset::{CrossyRulesetFST, GameConfig};
-use crossy_multi_core::timeline::{Timeline, TICK_INTERVAL_US};
+use crossy_multi_core::sim::Sim;
 use crossy_multi_core::{PlayerId, PlayerInputs, Pos};
 
 struct CountingAllocator;
@@ -50,7 +50,7 @@ fn thinking_does_not_allocate() {
     let mut config = GameConfig::default();
     config.bypass_lobby = true;
 
-    let mut timeline = Timeline::from_seed(config, "survey9");
+    let mut sim = Sim::from_seed(config, "survey9");
 
     // With every imperfection on, so their paths are covered too.
     let mut params = BotParams::default();
@@ -68,7 +68,7 @@ fn thinking_does_not_allocate() {
     let mut bots = Vec::new();
     for i in 0..2u8 {
         let id = PlayerId(i + 1);
-        timeline.add_player(id, Pos::new_coord(5 + i as i32 * 2, 10));
+        sim.add_player(id, Pos::new_coord(5 + i as i32 * 2, 10));
         bots.push(Bot::new(id, params));
     }
     let mut search = BotSearch::new();
@@ -79,18 +79,18 @@ fn thinking_does_not_allocate() {
         let mut inputs = PlayerInputs::new();
         for bot in bots.iter_mut() {
             COUNTING.store(true, Ordering::Relaxed);
-            let input = search.think(bot, timeline.top_state(), &timeline.map);
+            let input = search.think(bot, (&sim.state), &sim.map);
             COUNTING.store(false, Ordering::Relaxed);
             inputs.set(bot.player_id, input);
             if search.last.expanded > 0 {
                 searched += 1;
             }
         }
-        timeline.tick(Some(inputs), TICK_INTERVAL_US);
+        sim.tick(inputs);
     }
 
     assert!(searched > 0, "the bots never searched");
-    assert!(!matches!(timeline.top_state().rules_state.fst, CrossyRulesetFST::Lobby { .. }), "never left the lobby");
+    assert!(!matches!((&sim.state).rules_state.fst, CrossyRulesetFST::Lobby { .. }), "never left the lobby");
     const ALLOWED : usize = 16;
     let allocations = ALLOCATIONS.load(Ordering::Relaxed);
     assert!(allocations <= ALLOWED, "thinking allocated {} times in {} searches", allocations, searched);

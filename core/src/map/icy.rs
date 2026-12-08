@@ -1,4 +1,4 @@
-use std::{collections::{BTreeMap, BTreeSet}, num::Wrapping, time::Instant};
+use std::{collections::{BTreeMap, BTreeSet}, num::Wrapping};
 
 use froggy_rand::FroggyRand;
 use serde::{Deserialize, Serialize};
@@ -23,8 +23,7 @@ pub struct IcyDescr {
 // caller, see MapRound::generate_to_y).
 pub fn try_gen_icy_section(rand: FroggyRand, row_id_0: RowId, entry_open: &[bool], rows: &mut Vec<Row>) -> bool {
     // Icy
-    println!("Icy seed = {}", rand.get_seed());
-    let start = Instant::now();
+    verbose_log!("Icy seed = {}", rand.get_seed());
     let height = *rand.choose("ice_len", &[5, 7, 7, 9, 9, 13]);
 
     'outer: for i in 0..256 {
@@ -64,7 +63,7 @@ pub fn try_gen_icy_section(rand: FroggyRand, row_id_0: RowId, entry_open: &[bool
                 },
                 VerifyResult::Success => {
                     // Got a map!
-                    println!("Verified an icy section of height {}, y = {}", height, row_id_0.to_y());
+                    verbose_log!("Verified an icy section of height {}, y = {}", height, row_id_0.to_y());
 
                     for row in 0..height {
                         let rid = RowId(row_id_0.0 + row as u32);
@@ -86,9 +85,6 @@ pub fn try_gen_icy_section(rand: FroggyRand, row_id_0: RowId, entry_open: &[bool
                         });
                     }
 
-                    // Success
-                    let time = start.elapsed();
-                    println!("Generated in {}ms", time.as_millis());
                     return true;
                 }
             }

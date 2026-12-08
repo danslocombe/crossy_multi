@@ -12,7 +12,9 @@ pub struct River {
 const LILLIPAD_WIDTH_TILES : f64 = 1.0;
 const R_WIDTH_MIN : f64 = 0.22;
 const R_WIDTH_MAX : f64 = 0.42;
-const TIME_SCALE : f64 = 18_000_000.0;
+// Ticks for a log to go once round the river's whole width (of which the screen shows the middle): 18 seconds in
+// the old 16666us ticks, kept exactly so every river moves as it always has.
+const CYCLE_TICKS : f64 = 1080.043_201_728_069;
 
 impl River {
     pub fn new(seed : u32, round : u8, y : i32, inverted : bool) -> Self {
@@ -54,15 +56,15 @@ impl River {
         }
 
         River {
-            row : ObstacleRow::new(y, inverted, TIME_SCALE, obstacles, r_width),
+            row : ObstacleRow::new(y, inverted, CYCLE_TICKS, obstacles, r_width),
         }
     }
 
-    pub fn get_lillipads_public(&self, time_us : u32) -> Vec<ObstaclePublic> {
-        self.row.get_obstacles_public(time_us)
+    pub fn get_lillipads_public(&self, frame_id : u32) -> Vec<ObstaclePublic> {
+        self.row.get_obstacles_public(frame_id)
     }
 
-    pub fn lillipad_at_pos(&self, round_id : u8, time_us : u32, pos : crate::PreciseCoords) -> Option<LillipadId> {
+    pub fn lillipad_at_pos(&self, round_id : u8, frame_id : u32, pos : crate::PreciseCoords) -> Option<LillipadId> {
         if (pos.y != self.row.y) {
             return None;
         }
@@ -74,7 +76,7 @@ impl River {
 
         for i in 0..self.row.obstacle_count()
         {
-            let lillipad = self.row.get_obstacle(time_us, i);
+            let lillipad = self.row.get_obstacle(frame_id, i);
             let realised = self.row.realise_obstacle(&lillipad);
             let dist = (frog_centre - realised).abs();
 
@@ -101,8 +103,8 @@ impl River {
         None
     }
 
-    pub fn get_lillipad_screen_x(&self, time_us : u32, lillipad_id : &LillipadId) -> f64 {
-        let lillipad = self.row.get_obstacle(time_us, lillipad_id.id as usize);
+    pub fn get_lillipad_screen_x(&self, frame_id : u32, lillipad_id : &LillipadId) -> f64 {
+        let lillipad = self.row.get_obstacle(frame_id, lillipad_id.id as usize);
         self.row.realise_obstacle(&lillipad)
     }
 }
@@ -120,7 +122,10 @@ pub fn lobby_raft_at_pos(round_id : u8, pos : crate::PreciseCoords, ruleset_fst:
         *raft_pos as f64
     }
     else {
-        debug_assert!(false,  "Unreachable, somehow we are testing a lobby river row in a non-lobby context");
+        // @FIXME Reachable: after a game the players are back on the lobby's start line during the winner screen
+        // (EndWinner, EndAllLeft: round 0, so the lobby's map) and the winner can hop onto the lobby river. There's
+        // no raft outside the Lobby state; this treats it as at x 0, as release builds always have. Found by the
+        // rollback harness (random players).
         0.0
     };
 

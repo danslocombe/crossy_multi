@@ -16,6 +16,7 @@ steam = ["dep:steamworks"]
 # raylib-sys = { path = "../../raylib-rs/raylib-sys" }
 raylib-sys = { git = "https://github.com/danslocombe/raylib-rs", branch = "unstable" }
 crossy_multi_core = { path = "../core" }
+crossy_rollback = { path = "../rollback" }
 serde_json = "1.0.133"
 serde = "1.0.215"
 # Same as Crunda (FroggyGenArgs, f32 gen_unit). Core keeps the crates.io 0.2.1: map generation and the

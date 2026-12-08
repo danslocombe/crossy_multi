@@ -7,9 +7,9 @@ fn describe(map : &Map, round : u8, y_top : i32) -> Vec<String> {
     let mut y = LEVEL_BOTTOM_Y;
     while y >= y_top {
         lines.push(format!("{} {:?}", y, map.get_row(round, y).row_type));
-        for time_us in [0, 1_000_000, 37_000_000] {
-            lines.push(format!("{} cars {:?}", y, map.get_cars_in_rows(round, time_us, y, y)));
-            lines.push(format!("{} logs {:?}", y, map.get_lillipads_in_rows(round, time_us, y, y)));
+        for frame_id in [0, 60, 2220] {
+            lines.push(format!("{} cars {:?}", y, map.get_cars_in_rows(round, frame_id, y, y)));
+            lines.push(format!("{} logs {:?}", y, map.get_lillipads_in_rows(round, frame_id, y, y)));
         }
         y -= 1;
     }
@@ -83,8 +83,8 @@ fn ice_section_crossable(map : &Map, y_top : i32, y_bottom : i32) -> bool {
             let mut player = PlayerState { id : PlayerId(1), move_state : MoveState::Stationary, move_cooldown : 0, pos : Pos::Coord(from) };
             let mut input = dir;
             for t in 1..400u32 {
-                let ctx = StepContext { time_us : t * 16_666, frame_id : t, rules_state : &rules_state, player_states : &others };
-                player = player.step(&ctx, input, 16_666, map).0;
+                let ctx = StepContext { frame_id : t, rules_state : &rules_state, player_states : &others };
+                player = player.step(&ctx, input, map).0;
                 input = Input::None;
                 if player.can_move() {
                     break;

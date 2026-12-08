@@ -60,7 +60,6 @@ use crate::game::{CoordPos, GameState, Input, PlayerId, Pos, ALL_INPUTS};
 use crate::map::road::CAR_KILL_DISTANCE;
 use crate::map::{Map, RowType};
 use crate::player::{ice_slide_input, MoveState, PlayerState, StepContext};
-use crate::timeline::TICK_INTERVAL_US;
 use crate::SCREEN_SIZE;
 
 #[cfg(test)]
@@ -329,10 +328,10 @@ impl DistanceField {
     }
 
     // Where a hop from `from` in `dir` ends up, sliding on along ice as the game does, ignoring cars, logs and players.
-    fn static_move(&self, map : &Map, rules_state : &RulesState, time_us : u32, from : CoordPos, dir : Input) -> FieldMove {
+    fn static_move(&self, map : &Map, rules_state : &RulesState, frame_id : u32, from : CoordPos, dir : Input) -> FieldMove {
         let round_id = rules_state.fst.get_round_id();
         let to = from.apply_input(dir);
-        if !self.in_rows(to.y) || map.solid(time_us, rules_state, to) {
+        if !self.in_rows(to.y) || map.solid(frame_id, rules_state, to) {
             return FieldMove { tile : NO_TILE, ticks : 0 };
         }
 
@@ -344,7 +343,7 @@ impl DistanceField {
         let mut cur = to;
         while let Some(slide) = ice_slide_input(map, round_id, Pos::Coord(prev), Pos::Coord(cur)) {
             let next = cur.apply_input(slide);
-            if !self.in_rows(next.y) || map.solid(time_us, rules_state, next) {
+            if !self.in_rows(next.y) || map.solid(frame_id, rules_state, next) {
                 break;
             }
             prev = cur;
@@ -356,7 +355,7 @@ impl DistanceField {
     }
 
     // Builds the field for this screen, unless it already is: whether it did.
-    fn build(&mut self, map : &Map, rules_state : &RulesState, time_us : u32, y_top : i32, rows : i32) -> bool {
+    fn build(&mut self, map : &Map, rules_state : &RulesState, frame_id : u32, y_top : i32, rows : i32) -> bool {
         let key = (rules_state.fst.get_round_id(), y_top, rows, rules_state.config.invincible);
         if self.built_for == Some(key) {
             return false;
@@ -368,14 +367,14 @@ impl DistanceField {
         let tiles = rows as usize * FIELD_COLS;
         for i in 0..tiles {
             let pos = CoordPos::new((i % FIELD_COLS) as i32, y_top + (i / FIELD_COLS) as i32);
-            self.solid[i] = map.solid(time_us, rules_state, pos);
+            self.solid[i] = map.solid(frame_id, rules_state, pos);
             self.dist[i] = FIELD_UNREACHABLE;
             for d in 0..4 {
                 self.moves[i][d] = if self.solid[i] {
                     FieldMove { tile : NO_TILE, ticks : 0 }
                 }
                 else {
-                    self.static_move(map, rules_state, time_us, pos, ALL_INPUTS[d])
+                    self.static_move(map, rules_state, frame_id, pos, ALL_INPUTS[d])
                 };
             }
         }
@@ -731,7 +730,7 @@ fn fidget(params : &BotParams, state : &GameState, map : &Map, player : &PlayerS
         if weight <= 0.0 {
             continue;
         }
-        if let Some(target) = map.try_apply_input(state.time_us, &state.rules_state, &player.pos, input) {
+        if let Some(target) = map.try_apply_input(state.frame_id, &state.rules_state, &player.pos, input) {
             if !ctx.space_occupied_with_player(target, Some(player.id)) {
                 options[count] = (input, weight);
                 count += 1;
@@ -954,7 +953,7 @@ impl BotSearch {
         let y_top = screen_y - FIELD_ROWS_ABOVE_SCREEN;
         let y_bottom = (screen_y + SCREEN_SIZE + SCREEN_KILL_BUFFER).min(SCREEN_SIZE - 1);
         let rows = (y_bottom - y_top + 1).min(FIELD_ROWS as i32);
-        self.last.field_built = self.field.build(map, &state.rules_state, state.time_us, y_top, rows);
+        self.last.field_built = self.field.build(map, &state.rules_state, state.frame_id, y_top, rows);
 
         if params.kill_reward > 0 {
             self.last.attack_tiles = self.field.build_attacks(&world, &player);
@@ -1217,7 +1216,7 @@ impl BotSearch {
         let (x, y) = match node.player.pos {
             Pos::Coord(coord) => (coord.x, coord.y),
             Pos::Lillipad(lillipad) => {
-                let x = world.map.get_lillipad_screen_x(tick_time(world, node.t), &lillipad, &world.state.rules_state.fst);
+                let x = world.map.get_lillipad_screen_x(tick_frame(world, node.t), &lillipad, &world.state.rules_state.fst);
                 (x.round() as i32, lillipad.y)
             }
             Pos::Absolute(_) => return H_UNREACHABLE_TICKS * SCORE_PER_TICK,
@@ -1334,7 +1333,7 @@ fn landing_gap(world : &World, frame : u32, pos : Pos) -> i32 {
 
 // Whether the bot is nearer a car than the rules allow plus car_margin_tiles, where the rules look for cars: the tile
 // it's hopping to, else the tile it's on (not on a log).
-fn too_close_to_car(world : &World, player : &PlayerState, time_us : u32) -> bool {
+fn too_close_to_car(world : &World, player : &PlayerState, frame_id : u32) -> bool {
     let pos = match (player.pos, player.move_state) {
         (Pos::Coord(_), MoveState::Moving(moving_state)) => moving_state.target,
         (Pos::Coord(_), MoveState::Stationary) => player.pos,
@@ -1342,7 +1341,7 @@ fn too_close_to_car(world : &World, player : &PlayerState, time_us : u32) -> boo
     };
 
     if let Pos::Coord(coord) = pos {
-        if let Some(distance) = world.map.nearest_car_distance(time_us, world.round_id, coord) {
+        if let Some(distance) = world.map.nearest_car_distance(frame_id, world.round_id, coord) {
             return distance < CAR_KILL_DISTANCE + world.params.car_margin_tiles;
         }
     }
@@ -1354,8 +1353,8 @@ fn is_ice(world : &World, pos : Pos) -> bool {
     matches!(world.map.get_row(world.round_id, pos.get_y_grid()).row_type, RowType::IcyRow(_))
 }
 
-fn tick_time(world : &World, t : i32) -> u32 {
-    world.state.time_us + t as u32 * TICK_INTERVAL_US
+fn tick_frame(world : &World, t : i32) -> u32 {
+    world.state.frame_id.wrapping_add(t as u32)
 }
 
 // One tick on from `node`, pressing `input`: None if the rules would kill it.
@@ -1366,14 +1365,13 @@ fn step_tick(world : &World, node : &Node, input : Input, stepped_ticks : &mut u
     let mut next = *node;
     next.t += 1;
 
-    let time_us = tick_time(world, next.t);
+    let frame_id = tick_frame(world, next.t);
     let ctx = StepContext {
-        time_us,
-        frame_id : world.state.frame_id + next.t as u32,
+        frame_id,
         rules_state,
         player_states : &world.state.player_states,
     };
-    let (stepped, push) = next.player.step(&ctx, input, TICK_INTERVAL_US, world.map);
+    let (stepped, push) = next.player.step(&ctx, input, world.map);
     next.player = stepped;
     if let Some(push) = push {
         if !next.killed && world.params.kill_reward > 0 && push_kills(world, &push, &ctx, next.t, next.screen_y, stepped_ticks) {
@@ -1389,10 +1387,10 @@ fn step_tick(world : &World, node : &Node, input : Input, stepped_ticks : &mut u
     let y = next.player.pos.get_y_grid();
     next.screen_y = next.screen_y.min(y - SCREEN_Y_BUFFER);
     if !rules_state.config.invincible {
-        if should_kill(time_us, world.round_id, world.map, &next.player, next.screen_y, &rules_state.fst) {
+        if should_kill(frame_id, world.round_id, world.map, &next.player, next.screen_y, &rules_state.fst) {
             return None;
         }
-        if world.params.car_margin_tiles > 0.0 && too_close_to_car(world, &next.player, time_us) {
+        if world.params.car_margin_tiles > 0.0 && too_close_to_car(world, &next.player, frame_id) {
             return None;
         }
     }
@@ -1493,8 +1491,8 @@ fn push_kills(world : &World, push : &crate::player::Push, ctx : &StepContext, t
     let mut stood = 0;
     // A push is shorter than a hop; this bounds it whatever happens.
     for _ in 0..(4 * HOP_TICKS + world.params.kill_window_ticks) {
-        let time_us = tick_time(world, t);
-        if should_kill(time_us, world.round_id, world.map, &victim, screen_y, &rules_state.fst) {
+        let frame_id = tick_frame(world, t);
+        if should_kill(frame_id, world.round_id, world.map, &victim, screen_y, &rules_state.fst) {
             return true;
         }
 
@@ -1508,12 +1506,11 @@ fn push_kills(world : &World, push : &crate::player::Push, ctx : &StepContext, t
         t += 1;
         *stepped_ticks += 1;
         let ctx = StepContext {
-            time_us : tick_time(world, t),
-            frame_id : world.state.frame_id.wrapping_add(t as u32),
+            frame_id : tick_frame(world, t),
             rules_state,
             player_states : &world.state.player_states,
         };
-        victim = victim.step(&ctx, Input::None, TICK_INTERVAL_US, world.map).0;
+        victim = victim.step(&ctx, Input::None, world.map).0;
     }
 
     false

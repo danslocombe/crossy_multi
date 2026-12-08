@@ -1,4 +1,5 @@
-use crossy_multi_core::{crossy_ruleset::{CrossyRulesetFST, GameConfig, RulesState}, map::RowType, math::V2, ring_buffer::RingBuffer, timeline::{Timeline, TICK_INTERVAL_US}, CoordPos, Input, PlayerId, PlayerInputs, Pos};
+use crossy_multi_core::{crossy_ruleset::{CrossyRulesetFST, GameConfig, RulesState}, map::RowType, math::V2, ring_buffer::RingBuffer, CoordPos, Input, PlayerId, PlayerInputs, Pos, TICKS_PER_SECOND};
+use crossy_rollback::Timeline;
 use crate::{audio::{self, g_music_volume}, dan_lerp, entities::{self, create_dust, Entity, EntityContainer, EntityManager, IsEntity, OutfitSwitcher, PropController}, gamepad_pressed, hex_color, key_pressed, lerp_color_rgba, pause::{Pause, PauseResult}, player_local::{PlayerInputController, PlayerLocal, Skin}, rope::NodeType, sprites, title_screen::{self, ActorController, TitleScreen}, to_vector2, BLACK, WHITE};
 use froggy_rand::FroggyRand;
 use fields_iter::FieldsInspect;
@@ -305,7 +306,7 @@ impl Client {
         let (inputs, new_players) = self.player_input_controller.tick(&mut self.timeline, &mut self.entities.players, &self.entities.outfit_switchers);
         {
             let _b = crate::timed_block!("TimelineTick");
-            self.timeline.tick(Some(inputs), TICK_INTERVAL_US);
+            self.timeline.tick(inputs);
         }
 
         let transitions = {
@@ -354,7 +355,7 @@ impl Client {
         let mut to_remove = Vec::new();
         for local_player in self.entities.players.inner.iter_mut() {
             if let Some(state) = top.player_states.get(local_player.player_id) {
-                let player_state = state.to_public(top.get_round_id(), top.time_us, &self.timeline.map, &top.rules_state.fst);
+                let player_state = state.to_public(top.get_round_id(), top.frame_id, self.timeline.map(), &top.rules_state.fst);
                 let alive_state = top.rules_state.fst.get_player_alive(local_player.player_id);
                 local_player.tick(
                     &player_state,
@@ -396,13 +397,13 @@ impl Client {
         let props_block = crate::timed_block!("Props");
         self.prop_controller.tick(
             &top.rules_state,
-            &self.timeline.map,
+            self.timeline.map(),
             &mut self.entities,
             &transitions,
             self.camera.y as i32 / 8);
 
         if let CrossyRulesetFST::Lobby { .. } = &top.rules_state.fst {
-            let rand = FroggyRand::from_hash((self.timeline.map.get_seed(), top.rules_state.fst.get_round_id(), top.rules_state.game_id, self.prop_controller.t));
+            let rand = FroggyRand::from_hash((self.timeline.map().get_seed(), top.rules_state.fst.get_round_id(), top.rules_state.game_id, self.prop_controller.t));
             create_outfit_switchers(rand, &self.timeline, &self.entities.players, &mut self.entities.outfit_switchers);
 
             for switcher in self.entities.outfit_switchers.inner.iter() {
@@ -435,12 +436,12 @@ impl Client {
         self.entities.cars.inner.clear();
         self.entities.lillipads.inner.clear();
 
-        //let rows = self.timeline.map.get_row_view(top.get_round_id(), top.rules_state.fst.get_screen_y());
+        //let rows = self.timeline.map().get_row_view(top.get_round_id(), top.rules_state.fst.get_screen_y());
         // Only the roads and rivers on and near the screen: every one generated so far this round would grow without
         // limit as the round goes on (and so would everything that loops over cars and logs).
         let near_rows_min = self.camera.y as i32 / 8 - NEAR_ROWS_ABOVE;
         let near_rows_max = self.camera.y as i32 / 8 + 20 + NEAR_ROWS_BELOW;
-        let pub_cars = self.timeline.map.get_cars_in_rows(top.get_round_id(), top.time_us, near_rows_min, near_rows_max);
+        let pub_cars = self.timeline.map().get_cars_in_rows(top.get_round_id(), top.frame_id, near_rows_min, near_rows_max);
         for pub_car in pub_cars {
             let car_id = self.entities.create_entity(Entity {
                 id: 0,
@@ -451,7 +452,7 @@ impl Client {
             car.flipped = pub_car.2;
         }
 
-        let pub_lillies = self.timeline.map.get_lillipads_in_rows(top.get_round_id(), top.time_us, near_rows_min, near_rows_max);
+        let pub_lillies = self.timeline.map().get_lillipads_in_rows(top.get_round_id(), top.frame_id, near_rows_min, near_rows_max);
         for pub_lilly in pub_lillies.iter() {
             let lilly_id = self.entities.create_entity(Entity {
                 id: 0,
@@ -481,27 +482,27 @@ impl Client {
 
         {
             let _b = crate::timed_block!("WaterTick");
-            self.water.tick(&self.timeline.map, top.get_round_id(), &top.rules_state.fst, self.camera.y as i32 / 8, &self.entities.players.inner, &pub_lillies);
+            self.water.tick(self.timeline.map(), top.get_round_id(), &top.rules_state.fst, self.camera.y as i32 / 8, &self.entities.players.inner, &pub_lillies);
         }
         {
             let _b = crate::timed_block!("RiverLifeTick");
-            self.river_life.tick(&mut self.water, &self.timeline.map);
+            self.river_life.tick(&mut self.water, self.timeline.map());
         }
         {
             let _b = crate::timed_block!("GrassTick");
-            self.grass.tick(&self.timeline.map, top.get_round_id(), self.camera.y as i32 / 8, &self.entities.players.inner, &self.entities.cars.inner);
+            self.grass.tick(self.timeline.map(), top.get_round_id(), self.camera.y as i32 / 8, &self.entities.players.inner, &self.entities.cars.inner);
         }
         {
             let _b = crate::timed_block!("WearTick");
-            self.wear.tick(&self.timeline.map, top, self.camera.y as i32 / 8, &self.entities.players.inner);
+            self.wear.tick(self.timeline.map(), top, self.camera.y as i32 / 8, &self.entities.players.inner);
         }
         {
             let _b = crate::timed_block!("SnowTick");
-            self.snow.tick(&self.timeline.map, top.get_round_id(), self.camera.y as i32 / 8, &self.entities.players.inner);
+            self.snow.tick(self.timeline.map(), top.get_round_id(), self.camera.y as i32 / 8, &self.entities.players.inner);
         }
         {
             let _b = crate::timed_block!("RoadAirTick");
-            self.road_air.tick(&self.timeline.map, top.get_round_id(), self.camera.y as i32 / 8, &self.entities.cars.inner, &self.entities.players.inner);
+            self.road_air.tick(self.timeline.map(), top.get_round_id(), self.camera.y as i32 / 8, &self.entities.cars.inner, &self.entities.players.inner);
         }
 
         // Players on the water (logs, the raft) sit at its level: wall_px lower, blended across a hop on or off.
@@ -544,7 +545,7 @@ impl Client {
     pub unsafe fn draw_underwater_prepass(&self) { unsafe {
         let top = self.timeline.top_state();
         let screen_y = self.camera.y as i32 / 8;
-        if crate::reflection::water_blocks(&self.timeline.map, top.get_round_id(), screen_y).is_empty() {
+        if crate::reflection::water_blocks(self.timeline.map(), top.get_round_id(), screen_y).is_empty() {
             return;
         }
 
@@ -554,7 +555,7 @@ impl Client {
 
         // The river's checker, as draw_background draws it, water rows only.
         let colors = row_colors_config();
-        let rows = self.timeline.map.get_row_view(top.get_round_id(), screen_y);
+        let rows = self.timeline.map().get_row_view(top.get_round_id(), screen_y);
         for row_with_y in rows {
             if !crate::reflection::is_water(&row_with_y.row.row_type) {
                 continue;
@@ -661,7 +662,7 @@ impl Client {
 
         let top = self.timeline.top_state();
         let screen_y = self.camera.y as i32 / 8;
-        let water = crate::reflection::water_blocks(&self.timeline.map, top.get_round_id(), screen_y);
+        let water = crate::reflection::water_blocks(self.timeline.map(), top.get_round_id(), screen_y);
         if water.is_empty() && self.ice_tiles(screen_y).is_empty() {
             return None;
         }
@@ -686,7 +687,7 @@ impl Client {
         let water_cfg = crate::water::water_config();
         let wall = self.water.wall_px();
         if wall > 0.0 {
-            let blocks = crate::reflection::water_blocks(&self.timeline.map, top.get_round_id(), screen_y - extra_rows);
+            let blocks = crate::reflection::water_blocks(self.timeline.map(), top.get_round_id(), screen_y - extra_rows);
             for block in blocks.iter() {
                 raylib_sys::DrawRectangle(-64, (block.top - wall) as i32, 320, wall as i32, *water_cfg.bank_wall_color);
             }
@@ -749,7 +750,7 @@ impl Client {
     // Every ice tile on screen (not the blocks on icy rows), as (x, row).
     fn ice_tiles(&self, screen_y: i32) -> Vec<(i32, i32)> {
         let top = self.timeline.top_state();
-        let rows = self.timeline.map.get_row_view(top.get_round_id(), screen_y);
+        let rows = self.timeline.map().get_row_view(top.get_round_id(), screen_y);
         let mut tiles = Vec::new();
         for row_with_y in rows {
             if let RowType::IcyRow(state) = &row_with_y.row.row_type {
@@ -771,7 +772,7 @@ impl Client {
     unsafe fn draw_background(&self, screen_y: i32, ground: bool, edge_cols: i32, mirror: bool) { unsafe {
         let top = self.timeline.top_state();
         let round_id = top.get_round_id();
-        let rows = self.timeline.map.get_row_view(round_id, screen_y);
+        let rows = self.timeline.map().get_row_view(round_id, screen_y);
 
         for row_with_y in rows {
             let row = row_with_y.row;
@@ -920,8 +921,8 @@ impl Client {
         if !cfg.enabled {
             return;
         }
-        let above = road_direction(&self.timeline.map, round_id, y - 1);
-        let below = road_direction(&self.timeline.map, round_id, y + 1);
+        let above = road_direction(self.timeline.map(), round_id, y - 1);
+        let below = road_direction(self.timeline.map(), round_id, y + 1);
         let top = y * 8;
         let bottom = top + 8;
 
@@ -955,7 +956,7 @@ impl Client {
         }
         let top = self.timeline.top_state();
         if let CrossyRulesetFST::Lobby { raft_pos, .. } = &top.rules_state.fst {
-            let rows = self.timeline.map.get_row_view(top.get_round_id(), screen_y);
+            let rows = self.timeline.map().get_row_view(top.get_round_id(), screen_y);
             for row_with_y in rows {
                 if let RowType::LobbyRiver = &row_with_y.row.row_type {
                     for i in 0..4 {
@@ -972,7 +973,7 @@ impl Client {
     // The far bank's shadow then falls over them (and the water) under its face. Main pass only.
     unsafe fn draw_floating(&self, screen_y: i32) { unsafe {
         let top = self.timeline.top_state();
-        let blocks = crate::reflection::water_blocks(&self.timeline.map, top.get_round_id(), screen_y);
+        let blocks = crate::reflection::water_blocks(self.timeline.map(), top.get_round_id(), screen_y);
         if blocks.is_empty() {
             return;
         }
@@ -1088,11 +1089,10 @@ impl Client {
                 if frame < top.frame_id {
                     continue;
                 }
-                let time_us = top.time_us + (frame - top.frame_id) * TICK_INTERVAL_US;
                 let point = match step.expected.pos {
                     Pos::Coord(coord) => raylib_sys::Vector2 { x: coord.x as f32 * 8.0 + 4.0, y: coord.y as f32 * 8.0 + 4.0 },
                     Pos::Lillipad(lillipad) => {
-                        let x = self.timeline.map.get_lillipad_screen_x(time_us, &lillipad, &top.rules_state.fst);
+                        let x = self.timeline.map().get_lillipad_screen_x(frame, &lillipad, &top.rules_state.fst);
                         raylib_sys::Vector2 { x: x as f32 * 8.0 + 4.0, y: lillipad.y as f32 * 8.0 + 4.0 }
                     }
                     Pos::Absolute(_) => continue,
@@ -1170,7 +1170,7 @@ impl Client {
         // Snow over the ice and its reflections, swept away where players have been.
         self.snow.draw(camera_target);
 
-        let blocks = crate::reflection::water_blocks(&self.timeline.map, top.get_round_id(), screen_y);
+        let blocks = crate::reflection::water_blocks(self.timeline.map(), top.get_round_id(), screen_y);
         if !blocks.is_empty() {
             self.water.upload();
         }
@@ -1290,7 +1290,7 @@ impl Camera {
         if let Some(rules_state) = m_rules_state {
             self.target_y = match &rules_state.fst {
                 CrossyRulesetFST::RoundWarmup(state) => {
-                    let remaining_s = state.remaining_us as f32 / 1_000_000.0;
+                    let remaining_s = state.remaining_ticks as f32 / TICKS_PER_SECOND as f32;
                     let t = ((remaining_s - cfg.warmup_pan_start_s) / cfg.warmup_pan_duration_s).max(0.0);
                     (-cfg.warmup_pan_rows * (t * t)).max(-CAMERA_MAX_ROWS_ABOVE_SCREEN as f32)
                 },

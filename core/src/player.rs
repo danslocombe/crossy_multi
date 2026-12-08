@@ -35,7 +35,7 @@ impl PushInfo {
 #[derive(Serialize, Deserialize, PartialEq, Clone, Copy, Debug)]
 pub struct MovingState
 {
-    pub remaining_us : u32,
+    pub remaining_ticks : u32,
     pub target : Pos,
     pub push_info : PushInfo,
 }
@@ -43,7 +43,7 @@ pub struct MovingState
 impl MovingState {
     pub fn new(frame_id : u32, target : Pos) -> MovingState {
         MovingState {
-            remaining_us : MOVE_DUR,
+            remaining_ticks : MOVE_TICKS,
             push_info : PushInfo::empty_at_frame(frame_id),
             target,
         }
@@ -51,10 +51,25 @@ impl MovingState {
 
     pub fn with_push(target : Pos, push_info : PushInfo) -> MovingState {
         MovingState {
-            remaining_us : MOVE_DUR,
+            remaining_ticks : MOVE_TICKS,
             target,
             push_info,
         }
+    }
+
+    // A hop's length: being pushed is quicker.
+    pub fn duration_ticks(&self) -> u32 {
+        if self.push_info.pushed_by.is_some() {
+            PUSHED_MOVE_TICKS
+        }
+        else {
+            MOVE_TICKS
+        }
+    }
+
+    // Over halfway to the target: the player counts as there for pushes, and a player hopping in behind isn't blocked.
+    pub fn past_halfway(&self) -> bool {
+        self.remaining_ticks * 2 < self.duration_ticks()
     }
 }
 
@@ -77,18 +92,17 @@ enum TryMovePlayerState {
     MoveWithPush,
 }
 
-// In us
-// In original game move cd is 7 frames
-//pub const MOVE_COOLDOWN_MAX: u32 = 150_000;
-//pub const MOVE_COOLDOWN_MAX: u32 = 7 * (1_000_000 / 60);
-pub const MOVE_COOLDOWN_MAX: u32 = 1;
-pub const MOVE_DUR: u32 = 7 * (1_000_000 / 60);
+// A hop takes MOVE_TICKS ticks of moving (remaining_ticks counts down to 0) and lands on the tick after, so it's
+// MOVE_TICKS + 1 ticks from the input to being able to hop again. Being pushed is a hop of PUSHED_MOVE_TICKS, 4/5 of
+// one. MOVE_COOLDOWN_TICKS is the wait after a reset (reset_to_pos); landing counts as one tick of it.
+pub const MOVE_COOLDOWN_TICKS: u32 = 1;
+pub const MOVE_TICKS: u32 = 7;
+pub const PUSHED_MOVE_TICKS: u32 = MOVE_TICKS * 4 / 5;
 
-// What a player's step reads besides the player: the tick's time, the rules and every player (the player stepping is
+// What a player's step reads besides the player: the tick, the rules and every player (the player stepping is
 // skipped by id). GameState::simulate makes one from itself each tick; a bot makes them for future ticks, with the
 // other players as they are now.
 pub struct StepContext<'a> {
-    pub time_us : u32,
     pub frame_id : u32,
     pub rules_state : &'a RulesState,
     pub player_states : &'a PlayerIdMap<PlayerState>,
@@ -122,7 +136,7 @@ impl<'a> StepContext<'a> {
     pub fn can_push(&self, id : PlayerId, dir : Input, map : &Map) -> bool {
         let player = self.player_states.get(id).unwrap();
 
-        match map.try_apply_input(self.time_us, self.rules_state, &player.pos, dir)
+        match map.try_apply_input(self.frame_id, self.rules_state, &player.pos, dir)
         {
             Some(new_pos) => {
                 !self.space_occupied_with_player(new_pos, Some(id))
@@ -160,33 +174,29 @@ impl PlayerState {
     // One tick for this player: finish or carry on a hop (sliding on along ice), then start a new one if it can and
     // there's an input. Returns the player after the tick and the push their move makes, if any (at most one: a push
     // is blocked if anything is behind the player pushed).
-    pub fn step(&self, ctx : &StepContext, input : Input, dt_us : u32, map : &Map) -> (Self, Option<Push>) {
+    pub fn step(&self, ctx : &StepContext, input : Input, map : &Map) -> (Self, Option<Push>) {
         let mut new = *self;
         let mut push = None;
         match new.move_state {
             MoveState::Stationary => {
-                new.move_cooldown = new.move_cooldown.saturating_sub(dt_us);
+                new.move_cooldown = new.move_cooldown.saturating_sub(1);
             }
             MoveState::Moving(moving_state) => {
-                match moving_state.remaining_us.checked_sub(dt_us)
+                match moving_state.remaining_ticks.checked_sub(1)
                 {
-                    Some(remaining_us) =>
+                    Some(remaining_ticks) =>
                     {
                         let mut new_state = moving_state;
-                        new_state.remaining_us = remaining_us;
+                        new_state.remaining_ticks = remaining_ticks;
                         new.move_state = MoveState::Moving(new_state);
                     },
                     _ => {
-                        // Safe as we know dt_us >= remaining_us from previous
-                        // subtraction.
-                        let leftover_us = dt_us - moving_state.remaining_us;
-
                         // In new pos
                         new.pos = moving_state.target;
                         new.move_state = MoveState::Stationary;
 
-                        // rem_ms <= 0 so we add it to the max cooldown
-                        new.move_cooldown = MOVE_COOLDOWN_MAX.saturating_sub(leftover_us);
+                        // This tick counts as one of the cooldown.
+                        new.move_cooldown = MOVE_COOLDOWN_TICKS - 1;
 
                         // Landed on ice: try and continue sliding
                         if let Some(sliding_input) = ice_slide_input(map, ctx.round_id(), self.pos, moving_state.target) {
@@ -213,21 +223,20 @@ impl PlayerState {
     pub fn push(&self, push : &Push, ctx : &StepContext, map : &Map) -> Self {
         let mut current_pos = self.pos.clone();
         if let MoveState::Moving(ms) = &self.move_state {
-            if (ms.remaining_us as f32) < MOVE_DUR as f32 * 0.5 {
+            if ms.past_halfway() {
                 current_pos = ms.target.clone();
             }
         }
 
-        let m_new_pos = map.try_apply_input(ctx.time_us, ctx.rules_state, &current_pos, push.dir);
+        let m_new_pos = map.try_apply_input(ctx.frame_id, ctx.rules_state, &current_pos, push.dir);
 
         if let Some(new_pos) = m_new_pos {
             let mut new = self.clone();
             let mut push_info = PushInfo::empty_at_frame(ctx.frame_id);
             push_info.pushed_by = Some(push.pushed_by);
 
-            // @nocheckin testing
             let mut moving_state = MovingState::with_push(new_pos, push_info);
-            moving_state.remaining_us = (0.8 * (moving_state.remaining_us as f32)).round() as u32;
+            moving_state.remaining_ticks = PUSHED_MOVE_TICKS;
 
             new.move_state = MoveState::Moving(moving_state);
             new
@@ -240,7 +249,7 @@ impl PlayerState {
     fn try_move(&self, input : Input, ctx : &StepContext, map : &Map) -> Option<(MovingState, Option<Push>)> {
         let mut push_info = PushInfo::empty_at_frame(ctx.frame_id);
         let mut push = None;
-        let new_pos = map.try_apply_input(ctx.time_us, ctx.rules_state, &self.pos, input)?;
+        let new_pos = map.try_apply_input(ctx.frame_id, ctx.rules_state, &self.pos, input)?;
 
         for (id, other_player) in ctx.player_states.iter() {
             // Skip over self and players not in game.
@@ -291,7 +300,7 @@ impl PlayerState {
                     return TryMovePlayerState::Blocked;
                 }
                 // Other play is moving away, if they have gone far enough, let them go
-                if (moving_state.remaining_us as f32) < MOVE_DUR as f32 * 0.5 {
+                if moving_state.past_halfway() {
                     return TryMovePlayerState::MoveUnimpeded;
                 }
             }
@@ -349,7 +358,7 @@ impl PlayerState {
     pub fn reset_to_pos(&mut self, pos : Pos) {
         self.pos = pos;
         self.move_state = MoveState::Stationary;
-        self.move_cooldown = MOVE_COOLDOWN_MAX;
+        self.move_cooldown = MOVE_COOLDOWN_TICKS;
     }
 }
 
@@ -364,7 +373,7 @@ pub struct PlayerStatePublic
     pub moving : bool,
     pub t_x : f64,
     pub t_y : i32,
-    pub remaining_move_dur : u32, 
+    pub remaining_move_ticks : u32,
     pub move_cooldown: u32,
 
     pub pushing : i32,
@@ -372,21 +381,21 @@ pub struct PlayerStatePublic
 }
 
 impl PlayerState {
-    pub fn to_public(&self, _round_id : u8, time_us : u32, map : &Map, ruleset_fst: &CrossyRulesetFST) -> PlayerStatePublic {
+    pub fn to_public(&self, _round_id : u8, frame_id : u32, map : &Map, ruleset_fst: &CrossyRulesetFST) -> PlayerStatePublic {
         let mut player_state_public = PlayerStatePublic::default();
 
         player_state_public.id = self.id.0;
 
-        let PreciseCoords{x, y} = map.realise_pos(time_us, &self.pos, ruleset_fst);
+        let PreciseCoords{x, y} = map.realise_pos(frame_id, &self.pos, ruleset_fst);
         player_state_public.x = x;
         player_state_public.y = y;
         
         if let MoveState::Moving(ms) = &self.move_state {
-            let PreciseCoords{x: t_x, y: t_y} = map.realise_pos(time_us, &ms.target, ruleset_fst);
+            let PreciseCoords{x: t_x, y: t_y} = map.realise_pos(frame_id, &ms.target, ruleset_fst);
             player_state_public.moving = true;
             player_state_public.t_x = t_x;
             player_state_public.t_y = t_y;
-            player_state_public.remaining_move_dur = ms.remaining_us;
+            player_state_public.remaining_move_ticks = ms.remaining_ticks;
             player_state_public.pushing = ms.push_info.pushing.map(|x| x.0 as i32).unwrap_or(-1);
             player_state_public.pushed_by = ms.push_info.pushed_by.map(|x| x.0 as i32).unwrap_or(-1);
         }

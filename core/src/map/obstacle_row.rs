@@ -37,34 +37,22 @@ pub struct ObstacleRow {
     pub y : i32,
     r0 : f64, 
     r1 : f64,
-    time_scale : f64,
+    // How far round the row (as a fraction of its width) obstacles move each tick.
+    speed : f64,
     inverted : bool,
 }
 
 impl ObstacleRow {
-    pub fn new(y : i32, inverted : bool, time_scale : f64, initial_obstacles : Vec<Obstacle>, r_width : f64) -> Self {
+    // cycle_ticks: ticks for an obstacle to go once round the row's whole width.
+    pub fn new(y : i32, inverted : bool, cycle_ticks : f64, initial_obstacles : Vec<Obstacle>, r_width : f64) -> Self {
         ObstacleRow {
             y,
             obstacles0 : initial_obstacles,
             r0 : 0.5 - r_width,
             r1 : 0.5 + r_width,
-            time_scale : 1.0 / time_scale,
+            speed : 1.0 / cycle_ticks,
             inverted,
         }
-    }
-
-    pub fn filter_object(&self, obstacle : &Obstacle, current_time : u32, row_start_time : u32) -> bool
-    {
-        //let hack_val = 0.75;
-        //let since_start = (hack_val * obstacle.x as f64 / self.time_scale as f64) as u32;
-        //let spawn_time = row_start_time.saturating_sub(since_start);
-        //current_time > spawn_time
-
-        let t_over = current_time.saturating_sub(row_start_time);
-
-        let x0_over_v = (obstacle.x as f64 - self.r0) / self.time_scale;
-
-        t_over > x0_over_v as u32
     }
 
     pub fn realise_obstacle(&self, obstacle : &Obstacle) -> f64 {
@@ -83,45 +71,17 @@ impl ObstacleRow {
         ObstaclePublic(self.realise_obstacle(car), self.y, self.inverted)
     }
 
-    pub fn get_obstacles_public(&self, time_us : u32) -> Vec<ObstaclePublic> {
-        self.get_obstacles_onscreen(time_us)
+    pub fn get_obstacles_public(&self, frame_id : u32) -> Vec<ObstaclePublic> {
+        self.get_obstacles_onscreen(frame_id)
             .iter()
             .map(|x| self.transform_car(x))
             .collect()
     }
 
-    pub fn get_obstacles_public_filtered(&self, time_us : u32, start_time : u32) -> Vec<ObstaclePublic> {
-        self.get_obstacles_onscreen_filtered(time_us, start_time)
-            .iter()
-            .map(|x| self.transform_car(x))
-            .collect()
-    }
-
-    pub fn get_obstacles_onscreen_filtered(&self, time_us: u32, start_time : u32) -> Vec<Obstacle>
-    {
-        // TODO IMPROVE
-        let mut cars = Vec::with_capacity(self.obstacles0.len());
-        let mut groups_to_remove = Vec::new();
-        for car in &self.obstacles0 {
-            let driven_car = car.at_time(self.time_scale * time_us as f64);
-            if (self.filter_object(&driven_car, time_us, start_time))
-            {
-                cars.push(driven_car);
-            }
-            else
-            {
-                groups_to_remove.push(driven_car.group_id);
-            }
-        }
-
-        cars.retain(|x| !groups_to_remove.contains(&x.group_id));
-        cars
-    }
-
-    pub fn get_obstacles_onscreen(&self, time_us : u32) -> Vec<Obstacle> {
+    pub fn get_obstacles_onscreen(&self, frame_id : u32) -> Vec<Obstacle> {
         let mut cars = Vec::with_capacity(self.obstacles0.len());
         for car in &self.obstacles0 {
-            let driven_car = car.at_time(self.time_scale * time_us as f64);
+            let driven_car = car.at_time(self.speed * frame_id as f64);
             cars.push(driven_car);
         }
 
@@ -132,9 +92,9 @@ impl ObstacleRow {
         self.obstacles0.len()
     }
 
-    // Obstacle i at time_us: as get_obstacles_onscreen()[i], without building the list.
-    pub fn get_obstacle(&self, time_us : u32, i : usize) -> Obstacle {
-        self.obstacles0[i].at_time(self.time_scale * time_us as f64)
+    // Obstacle i at frame_id: as get_obstacles_onscreen()[i], without building the list.
+    pub fn get_obstacle(&self, frame_id : u32, i : usize) -> Obstacle {
+        self.obstacles0[i].at_time(self.speed * frame_id as f64)
     }
 }
 

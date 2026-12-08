@@ -16,7 +16,9 @@ pub const CAR_KILL_DISTANCE : f64 = CAR_WIDTH / 2.25;
 
 const R_WIDTH_MIN : f64 = 0.11;
 const R_WIDTH_MAX : f64 = 0.31;
-const TIME_SCALE : f64 = 8_500_000.0;
+// Ticks for a car to go once round the road's whole width (of which the screen shows the middle): 8.5 seconds in the
+// old 16666us ticks, kept exactly so every road moves as it always has.
+const CYCLE_TICKS : f64 = 510.020_400_816_032_63;
 
 const MIN_SPAWN_DIST_TILES : f64 = CAR_WIDTH * 0.8;
 const MAX_SPAWN_DIST_TILES : f64 = CAR_WIDTH * 10.5;
@@ -56,15 +58,15 @@ impl Road {
         }
 
         Road {
-            row : ObstacleRow::new(y, inverted, TIME_SCALE, obstacles, r_width),
+            row : ObstacleRow::new(y, inverted, CYCLE_TICKS, obstacles, r_width),
         }
     }
 
-    pub fn get_cars_public(&self, time_us : u32) -> Vec<ObstaclePublic> {
-        self.row.get_obstacles_public(time_us)
+    pub fn get_cars_public(&self, frame_id : u32) -> Vec<ObstaclePublic> {
+        self.row.get_obstacles_public(frame_id)
     }
 
-    pub fn collides_car(&self, time_us : u32, frog_pos : CoordPos) -> bool {
+    pub fn collides_car(&self, frame_id : u32, frog_pos : CoordPos) -> bool {
         if (frog_pos.y != self.row.y) {
             return false
         }
@@ -72,7 +74,7 @@ impl Road {
         let frog_centre = frog_pos.x as f64 + 0.5;
 
         for i in 0..self.row.obstacle_count() {
-            let car = self.row.get_obstacle(time_us, i);
+            let car = self.row.get_obstacle(frame_id, i);
             let realised_car = self.row.realise_obstacle(&car);
             if (frog_centre - realised_car).abs() < CAR_KILL_DISTANCE {
                 return true;
@@ -84,7 +86,7 @@ impl Road {
 
     // How far a frog at frog_pos is from the nearest car on its row (centre to centre, in tiles), None if it's not on
     // this row.
-    pub fn nearest_car_distance(&self, time_us : u32, frog_pos : CoordPos) -> Option<f64> {
+    pub fn nearest_car_distance(&self, frame_id : u32, frog_pos : CoordPos) -> Option<f64> {
         if (frog_pos.y != self.row.y) {
             return None;
         }
@@ -92,7 +94,7 @@ impl Road {
         let frog_centre = frog_pos.x as f64 + 0.5;
         let mut nearest = f64::MAX;
         for i in 0..self.row.obstacle_count() {
-            let car = self.row.get_obstacle(time_us, i);
+            let car = self.row.get_obstacle(frame_id, i);
             let distance = (frog_centre - self.row.realise_obstacle(&car)).abs();
             if distance < nearest {
                 nearest = distance;

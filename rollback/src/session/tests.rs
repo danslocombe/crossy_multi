@@ -1,0 +1,380 @@
+use super::*;
+use crossy_multi_core::crossy_ruleset::GameConfig;
+use crossy_multi_core::sim::Sim;
+use crossy_multi_core::{CoordPos, PlayerId, Pos};
+use crate::input::player_inputs;
+
+const SEED : u32 = 1234;
+
+// The founders' players on the start line, going straight into a round.
+fn start_state(roster : &Roster, founders : usize) -> GameState {
+    let mut config = GameConfig::default();
+    config.bypass_lobby = true;
+    let mut state = GameState::new(config);
+    let mut x = 6;
+    for peer in 0..founders {
+        for slot in roster.peers[peer].iter() {
+            if let Some(player_id) = slot {
+                state = state.add_player(*player_id, Pos::Coord(CoordPos::new(x, 12)));
+                x += 2;
+            }
+        }
+    }
+    state
+}
+
+fn sim(state : GameState) -> Sim {
+    Sim::new(state, Map::exact_seed(SEED))
+}
+
+fn hash(a : u32, b : u32, c : u32) -> u32 {
+    let mut h = a.wrapping_mul(0x9e37_79b9) ^ b.wrapping_mul(0x85eb_ca6b) ^ c.wrapping_mul(0xc2b2_ae35);
+    h ^= h >> 15;
+    h = h.wrapping_mul(0x2c1b_3c6d);
+    h ^= h >> 12;
+    h
+}
+
+// A press every so often, mostly up, different for each peer and slot.
+fn scripted_input(peer : usize, players : usize, update : u32) -> PeerInput {
+    let mut input = PeerInput::default();
+    for slot in 0..players {
+        let h = hash(peer as u32, slot as u32, update);
+        if h % 9 == 0 {
+            input.inputs[slot] = match (h >> 8) % 6 {
+                0 => Input::Left,
+                1 => Input::Right,
+                2 => Input::Down,
+                _ => Input::Up,
+            };
+        }
+    }
+    input
+}
+
+// How a test run goes: which peers start in the session, when the others join, and when any stop (for good).
+struct Plan {
+    peers : usize,
+    players : usize,
+    founders : usize,
+    // A message sent on step s arrives before step s + delay (1: the next step).
+    delay : u32,
+    steps : u32,
+    time_sync : bool,
+    // joins[p]: the step peer p starts joining (founders: 0). stops[p]: the step it stops running (never: u32::MAX).
+    joins : Vec<u32>,
+    stops : Vec<u32>,
+}
+
+impl Plan {
+    fn new(peers : usize, players : usize, delay : u32, steps : u32) -> Self {
+        Self {
+            peers,
+            players,
+            founders : peers,
+            delay,
+            steps,
+            time_sync : true,
+            joins : vec![0; peers],
+            stops : vec![u32::MAX; peers],
+        }
+    }
+}
+
+struct Run {
+    sessions : Vec<Session>,
+    // Each peer's confirmed (frame, checksum)s.
+    confirmed : Vec<Vec<(u32, u64)>>,
+}
+
+fn run(plan : &Plan) -> Run {
+    let roster = Roster::simple(plan.peers, plan.players);
+    let state = start_state(&roster, plan.founders);
+    let mut founders = Vec::new();
+    for p in 0..plan.founders {
+        founders.push(PeerId(p as u8));
+    }
+
+    let mut sessions = Vec::new();
+    for p in 0..plan.peers {
+        let mut config = SessionConfig::new(PeerId(p as u8), roster.clone());
+        config.checksum_interval = 1;
+        config.time_sync = plan.time_sync;
+        if p < plan.founders {
+            sessions.push(Session::new(config, state.clone(), SEED, &founders));
+        }
+        else {
+            sessions.push(Session::join(config, SEED));
+        }
+    }
+
+    // Messages travel as bytes, as they will over a network.
+    let mut in_flight : Vec<(u32, PeerId, Vec<u8>)> = Vec::new();
+    let mut confirmed = vec![Vec::new(); plan.peers];
+    let mut outgoing = Vec::new();
+    for step in 0..plan.steps {
+        let mut i = 0;
+        while i < in_flight.len() {
+            if in_flight[i].0 <= step {
+                let (_, to, bytes) = in_flight.remove(i);
+                let p = to.0 as usize;
+                if step >= plan.joins[p] && step < plan.stops[p] {
+                    let message = Message::decode(&bytes).unwrap();
+                    sessions[p].receive(&message);
+                }
+            }
+            else {
+                i += 1;
+            }
+        }
+
+        for p in 0..plan.peers {
+            if step < plan.joins[p] || step >= plan.stops[p] {
+                continue;
+            }
+            sessions[p].update(scripted_input(p, plan.players, step));
+            sessions[p].drain_outgoing(&mut outgoing);
+            for (to, message) in outgoing.drain(..) {
+                let mut bytes = Vec::new();
+                message.encode(&mut bytes);
+                in_flight.push((step + plan.delay, to, bytes));
+            }
+            sessions[p].drain_confirmed(&mut confirmed[p]);
+        }
+    }
+
+    Run { sessions, confirmed }
+}
+
+// Every peer's checksum for each frame two peers both confirmed is the same, and nobody saw a desync.
+fn assert_agree(run : &Run) {
+    for a in 0..run.confirmed.len() {
+        for b in (a + 1)..run.confirmed.len() {
+            let mut j = 0;
+            for &(frame, sum) in run.confirmed[a].iter() {
+                while j < run.confirmed[b].len() && run.confirmed[b][j].0 < frame {
+                    j += 1;
+                }
+                if j < run.confirmed[b].len() && run.confirmed[b][j].0 == frame {
+                    assert_eq!(sum, run.confirmed[b][j].1, "peers {} and {} differ at frame {}", a, b, frame);
+                }
+            }
+        }
+    }
+    for session in run.sessions.iter() {
+        assert_eq!(session.stats.desyncs, 0, "{:?}", session.stats.first_desync);
+    }
+}
+
+#[test]
+fn single_peer_matches_plain_simulation() {
+    let roster = Roster::simple(2, 1);
+    let state = start_state(&roster, 2);
+    let mut config = SessionConfig::new(PeerId(0), Roster::simple(1, 2));
+    config.roster = Roster::simple(1, 2);
+    let mut session = Session::new(config, state.clone(), SEED, &[PeerId(0)]);
+    let mut sim = sim(state);
+
+    for step in 0..1500 {
+        let input = scripted_input(0, 2, step);
+        let result = session.update(input);
+        assert!(result.advanced);
+        assert_eq!(result.rolled_back, 0);
+        sim.tick(player_inputs(&Roster::simple(1, 2), &[input]));
+        assert_eq!(checksum(session.state()), checksum(&sim.state));
+    }
+    assert_eq!(session.confirmed_frame(), session.frame());
+}
+
+#[test]
+fn state_encoding_round_trips() {
+    let roster = Roster::simple(2, 2);
+    let mut sim = sim(start_state(&roster, 2));
+    for step in 0..1200 {
+        let inputs = [scripted_input(0, 2, step), scripted_input(1, 2, step)];
+        sim.tick(player_inputs(&roster, &inputs));
+        let bytes = encode_state(&sim.state);
+        let decoded = decode_state(&bytes).unwrap();
+        assert_eq!(encode_state(&decoded), bytes);
+    }
+}
+
+fn test_inputs(inputs : Vec<PeerInput>) -> Inputs {
+    Inputs {
+        from : PeerId(1),
+        sent_at : 1000,
+        echo : 997,
+        echo_age : 1,
+        frame : 990,
+        ahead_16ths : -8,
+        ack_frame : 992,
+        received : [988, 990, 0, 995],
+        stable_frame : 980,
+        first_frame : 986,
+        inputs,
+        checksum_frame : 976,
+        checksum : 0xdead_beef_0123_4567,
+    }
+}
+
+fn round_trip(message : &Message) {
+    let mut bytes = Vec::new();
+    message.encode(&mut bytes);
+    assert_eq!(Message::decode(&bytes).as_ref(), Some(message));
+}
+
+#[test]
+fn messages_round_trip() {
+    let mut inputs = Vec::new();
+    for i in 0..40 {
+        inputs.push(scripted_input(1, 4, i * 7));
+    }
+    let mut all_pressed = PeerInput::default();
+    all_pressed.inputs = [Input::Down; MAX_LOCAL_PLAYERS];
+    inputs.push(all_pressed);
+    let mut add = PeerInput::default();
+    add.event = Some(RosterEvent::AddPeer { peer : PeerId(3), from_frame : 1234 });
+    inputs.push(add);
+    let mut remove = all_pressed;
+    remove.event = Some(RosterEvent::RemovePeer { peer : PeerId(2), last_frame : 1000, leave_frame : 1300 });
+    inputs.push(remove);
+
+    round_trip(&Message::Inputs(test_inputs(inputs.clone())));
+    let mut no_checksum = test_inputs(inputs.clone());
+    no_checksum.checksum_frame = 0;
+    no_checksum.checksum = 0;
+    round_trip(&Message::Inputs(no_checksum));
+
+    round_trip(&Message::Hello { from : PeerId(2) });
+
+    let mut lives = [PeerLife::ABSENT; MAX_PEERS];
+    lives[0] = PeerLife::founder(0);
+    lives[1] = PeerLife { from : 1, until : 500, join_frame : NEVER, leave_frame : 540 };
+    lives[2] = PeerLife { from : 700, until : NEVER, join_frame : 700, leave_frame : NEVER };
+    let roster = Roster::simple(2, 1);
+    round_trip(&Message::Welcome(Welcome {
+        from : PeerId(0),
+        to : PeerId(2),
+        frame : 660,
+        lives,
+        state : encode_state(&start_state(&roster, 2)),
+        inputs : vec![inputs.clone(), Vec::new(), inputs],
+    }));
+}
+
+#[test]
+fn bad_bytes_dont_decode() {
+    let mut bytes = Vec::new();
+    Message::Inputs(test_inputs(vec![PeerInput::default(); 4])).encode(&mut bytes);
+    // Every truncation, extra bytes, another version, an input that isn't one.
+    for len in 0..bytes.len() {
+        assert_eq!(Message::decode(&bytes[..len]), None);
+    }
+    let mut longer = bytes.clone();
+    longer.push(0);
+    assert_eq!(Message::decode(&longer), None);
+    let mut other_version = bytes.clone();
+    other_version[0] += 1;
+    assert_eq!(Message::decode(&other_version), None);
+    assert_eq!(Message::decode(&[2, 0, 0, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff]), None);
+    // A Hello from a peer that can't be.
+    assert_eq!(Message::decode(&[2, 1, 9]), None);
+}
+
+// A message a few frames behind with no presses: what a quiet game sends 60 times a second.
+#[test]
+fn messages_are_small() {
+    let mut bytes = Vec::new();
+    Message::Inputs(test_inputs(vec![PeerInput::default(); 4])).encode(&mut bytes);
+    assert!(bytes.len() <= 36, "{} bytes", bytes.len());
+
+    let mut pressed = PeerInput::default();
+    pressed.inputs[0] = Input::Up;
+    pressed.inputs[1] = Input::Left;
+    bytes.clear();
+    Message::Inputs(test_inputs(vec![pressed; 4])).encode(&mut bytes);
+    assert!(bytes.len() <= 40, "{} bytes", bytes.len());
+}
+
+#[test]
+fn two_peers_no_delay_agree() {
+    let run = run(&Plan::new(2, 1, 1, 1200));
+    assert_agree(&run);
+    assert!(run.sessions[0].confirmed_frame() > 1100);
+}
+
+#[test]
+fn two_peers_with_delay_roll_back_and_agree() {
+    let run = run(&Plan::new(2, 2, 4, 1800));
+    assert_agree(&run);
+    assert!(run.sessions[0].stats.rollbacks > 0);
+    assert!(run.sessions[0].confirmed_frame() > 1600);
+}
+
+#[test]
+fn delay_past_the_prediction_limit_stalls_and_agrees() {
+    let mut plan = Plan::new(2, 1, 12, 1200);
+    plan.time_sync = false;
+    let run = run(&plan);
+    assert_agree(&run);
+    assert!(run.sessions[0].stats.stalled > 0);
+    for session in run.sessions.iter() {
+        assert!(session.stats.max_rollback <= session.config.max_prediction);
+    }
+}
+
+#[test]
+fn four_peers_agree() {
+    let run = run(&Plan::new(4, 1, 3, 1500));
+    assert_agree(&run);
+}
+
+fn players_in(session : &Session) -> Vec<PlayerId> {
+    session.state().player_states.valid_ids()
+}
+
+// Peer 2 joins two founders mid-game: it's welcomed, catches up, its player joins the game, and every peer agrees.
+#[test]
+fn a_machine_joins_mid_game() {
+    let mut plan = Plan::new(3, 1, 3, 1500);
+    plan.founders = 2;
+    plan.joins[2] = 400;
+    let run = run(&plan);
+    assert_agree(&run);
+
+    let joiner = &run.sessions[2];
+    assert!(joiner.is_joined());
+    assert!(joiner.stats.caught_up > 0);
+    assert!(joiner.confirmed_frame() > 1300, "joiner confirmed {}", joiner.confirmed_frame());
+    for session in run.sessions.iter() {
+        assert!(session.lives()[2].is_present());
+        assert_eq!(players_in(session), vec![PlayerId(0), PlayerId(1), PlayerId(2)]);
+    }
+    // The joiner checked frames against the others'.
+    assert!(run.confirmed[2].len() > 500);
+}
+
+// Peer 2 stops dead: the coordinator removes it after the timeout, its player leaves, and the rest carry on.
+#[test]
+fn a_silent_machine_is_removed() {
+    let mut plan = Plan::new(3, 1, 3, 1500);
+    plan.stops[2] = 500;
+    let run = run(&plan);
+    assert_agree(&run);
+
+    for p in 0..2 {
+        let session = &run.sessions[p];
+        assert!(session.lives()[2].is_removed());
+        assert_eq!(players_in(session), vec![PlayerId(0), PlayerId(1)]);
+        assert!(session.confirmed_frame() > 1200, "peer {} confirmed {}", p, session.confirmed_frame());
+    }
+}
+
+// The coordinator stops: the others give up on the session rather than wait for ever.
+#[test]
+fn losing_the_coordinator_ends_the_session() {
+    let mut plan = Plan::new(2, 1, 3, 900);
+    plan.stops[0] = 300;
+    let run = run(&plan);
+    assert!(run.sessions[1].is_removed());
+}
