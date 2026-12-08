@@ -6,7 +6,7 @@
 
 | Branch | State |
 |---|---|
-| `main` | Everything: the Crunda port and tooling, scenes, the visual effects (river, grass, wear, road markings and air, reflections, ice and snow) and the performance work (`2f6db6a`). |
+| `main` | Everything: the Crunda port and tooling, scenes, the visual effects (river, grass, wear, road markings and air, reflections, ice and snow), the performance work, bots, the ice fix, the palette and the off-screen bubbles. |
 | `bots`, `ice-fix` | The map without a lock, the step refactor, bots (rows 21 to 25) and the ice generation fix. Merged into `main` (fast-forward); kept for history. |
 | `multiplayer-replay-plan`, `multiplayer-replay-prototype` | The multiplayer investigation (below). `multiplayer-replay-plan` is in `main`; the prototype is separate. |
 | `river-water`, `heat-haze`, `reflections`, `snow`, `perf` | Merged into `main`; kept for history. |
@@ -71,6 +71,12 @@ fewer pressure passes in the road air are the cheap next steps.
 | 23 | Bots: weighted A* over a bot's own moves towards a distance field (solves ice), plans kept until stale, polite and giving way; `add_bot`. The map's read check caught a camera bug at round changes (`4df2cb0`). | `57f3101`, `4df2cb0` |
 | 24 | Bots like people (gaps, hesitation, a margin round cars, mistakes), aggression (kills checked with the rules, hunting) and defence (a threat map); `bots.ini`. | `1b0855d`, `7992ccd` |
 | 25 | Bot frame time: replanning only when it matters, one search a tick, a tick budget, core optimised in dev builds (debug client's `Bots` block 3.5ms to 0.1ms a frame). | `98a1b79` |
+| 26 | Ice sections can always be crossed (7% couldn't): puzzles placed the way up they were checked, checked against the walls of the row below, the row above kept as open, no ice on ice. `ice_audit` report and `ice_sections_can_be_crossed` test. Changed every seed's ice. | `24ed0b5` (`ice-fix`) |
+| 27 | Bot debug view (`set bot_debug`): each bot's plan and how its last search ended. Start on a gamepad pauses (without Steam Input). | `3bc888b`, `d0c5996` |
+| 28 | Bots look like bots: an antenna, a bent `GrassStalk` on the head (one offset per skin) that wobbles as they move, drawn behind them, with a light on the end (green hopping, red standing) that glows through the bloom. | `19d8544`..`beb57be` |
+| 29 | Config colours from a small palette, as in Crunda: the board's colours (`GRASS`, `PATH`, `RIVER`, `RIVER_DARK`, `ROAD`, `ICE`) and the characters' (`FROG`..`SAUSAGE`) join PICO-8's; every config hex is now a palette name or lerp (water shades of `RIVER_DARK`, small shifts); `scripts/find_color_lerps.py` ported. | `eb4a856`, `fe99307` |
+| 30 | Bots fidget in the countdown. Bots with gaps stalled at river banks (36 rows a minute): plans now aim at the safe row past the next hazard, gaps can be hurried (`hurry_cost`) to catch a log, and the search no longer fills with near copies of nodes; 180 rows a minute with `bots.ini`'s values. | `432f974` |
+| 31 | Players off the screen but alive (below it before the kill line, or off a side on a log) show in a bubble at the edge with an arrow to them. | `589771d` |
 
 The earlier multiplayer investigation (`575ec68`, `docs/multiplayer*`) is in `main`. The replay-first prototype that
 followed it (the `replay/` crate and the `replay` console command) is on the branch `multiplayer-replay-prototype`
@@ -82,7 +88,11 @@ followed it (the `replay/` crate and the `replay` console command) is on the bra
 |---|---|
 | Launch flags | `windows/src/launch_args.rs` (all flags documented at the top) |
 | Console | `windows/src/console.rs` (commands), `console_lib.rs` (Crunda's) |
-| Config | `windows/src/config.rs`, `config_manager.rs`, `config_types.rs`, `file_watcher.rs`; values in `windows/config/{rendering,style,effects,entities,audio,ui}.ini` |
+| Config | `windows/src/config.rs`, `config_manager.rs`, `config_types.rs`, `file_watcher.rs`; values in `windows/config/{rendering,style,effects,entities,audio,ui,bots}.ini` |
+| Palette | the colour constants in `windows/src/main.rs` (`NAMED_COLORS` in `config_types.rs`); `scripts/find_color_lerps.py` |
+| Bots | `core/src/bot.rs` (and `bot/tests.rs`, `core/tests/bot_alloc.rs`); `windows/src/bot_config.rs`, `antenna.rs`, bots in `player_local.rs` (`PlayerInputController`); `bots.ini`; `docs/bots.md`, `docs/bots-status.md` |
+| Map | `core/src/map/` (generation in `mod.rs`, ice in `icy.rs`, `ice_audit` in `tests.rs`) |
+| Off-screen players | `windows/src/offscreen.rs`, `[OffscreenConfig]` in `ui.ini` |
 | Scripted input and recording | `windows/src/scripted_input.rs`, `input.rs` (real devices gated / recorded) |
 | Functional tests | `windows/src/functional_test.rs`; `windows/tests/functional/` (`rt.py`, `*.rtt`, `test_*.py`); spec in `docs/functional-tests-spec.md` |
 | Frame | `draw_game` in `main.rs`: reflection prepass, `Client::draw` into the 160x160 framebuffer, screen shader to the window |
