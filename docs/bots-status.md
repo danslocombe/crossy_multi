@@ -12,8 +12,10 @@ December 2026, on `main` (branch `bots`, merged). A short summary; `docs/bots.md
 - **A bot that plays a round** (`core/src/bot.rs`): weighted A* over its own moves at future ticks towards a distance
   field to the top of the screen (which is what solves ice puzzles), goals on safe ground, plans kept until something
   makes them stale. Alone it never dies in 30 minutes of seeds and climbs ~215 rows a minute.
-- **Playing like a person** (all tunable): gaps after landing (shorter on roads and rivers), hesitating, a margin
-  round cars, mistakes (hops pressed early or late off the plan, which is how bots die), foresight.
+- **Playing like a person** (all tunable): gaps after landing (shorter on roads and rivers, skippable at a cost to
+  catch a log), hesitating, a margin round cars, mistakes (hops pressed early or late off the plan, which is how bots
+  die), foresight; fidgeting in the countdown. Plans aim one hazard at a time (the safe row past the next road or
+  river), which fixed bots stalling at river banks with gaps on.
 - **Aggression and defence**: kills checked with the real rules and rewarded, hunting via an attack-tile field;
   a threat map that keeps it out of others' pushing reach. Polite by default (pushes cost), giving way to lower ids.
 - **They look like bots**: an antenna (`antenna.rs`), a `GrassStalk` rooted on the head (one offset per skin in

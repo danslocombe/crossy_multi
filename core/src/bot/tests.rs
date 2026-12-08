@@ -78,7 +78,7 @@ fn play(timeline : &mut Timeline, bot_count : u8, ticks : u32, params : &BotPara
                 ThinkOutcome::Goal => run.goals += 1,
                 ThinkOutcome::Best => run.best += 1,
                 ThinkOutcome::NoMoves => run.no_moves += 1,
-                ThinkOutcome::FollowPlan | ThinkOutcome::Deferred => run.follows += 1,
+                ThinkOutcome::FollowPlan | ThinkOutcome::Deferred | ThinkOutcome::Fidget => run.follows += 1,
                 ThinkOutcome::Mistake => run.mistakes += 1,
                 ThinkOutcome::Idle => {}
             }
@@ -216,7 +216,7 @@ fn think_timing() {
             let took = start.elapsed();
             match search.last.outcome {
                 ThinkOutcome::Idle => {}
-                ThinkOutcome::FollowPlan | ThinkOutcome::Mistake | ThinkOutcome::Deferred => follows += 1,
+                ThinkOutcome::FollowPlan | ThinkOutcome::Mistake | ThinkOutcome::Deferred | ThinkOutcome::Fidget => follows += 1,
                 _ => {
                     searches += 1;
                     total += took;
@@ -373,6 +373,8 @@ fn waits_its_hop_gap_after_landing() {
     let mut params = BotParams::default();
     params.hop_gap = TickRange { min : 12, max : 12, n : 1 };
     params.hazard_hop_gap = TickRange { min : 4, max : 4, n : 1 };
+    // Never hurrying, so every gap is waited out.
+    params.hurry_cost = 1000 * SCORE_PER_TICK;
     for seed in ["r2", "r8"] {
         let run = one_bot(seed, &params, 1800);
         assert!(run.died_at.is_none(), "died on {}: {:?}", seed, run.died_at);
@@ -389,6 +391,7 @@ fn hesitates_on_safe_ground() {
     let mut params = BotParams::default();
     params.hesitate_chance = 1.0;
     params.hesitate = TickRange { min : 30, max : 30, n : 1 };
+    params.hurry_cost = 1000 * SCORE_PER_TICK;
     let run = one_bot("r2", &params, 1800);
     assert!(run.died_at.is_none());
     assert!(run.safe_gaps.len() > 3);
@@ -530,6 +533,7 @@ fn defensive_bot_keeps_out_of_reach() {
     let mut params = BotParams::default();
     // Waits before it hops on, so there's waiting to do somewhere.
     params.hop_gap = TickRange { min : 30, max : 30, n : 1 };
+    params.hurry_cost = 1000 * SCORE_PER_TICK;
     let polite = ticks_in_reach(&params);
     params.threat_per_tick = 4 * SCORE_PER_TICK;
     params.threat_reach_per_tick = 2 * SCORE_PER_TICK;
@@ -719,3 +723,57 @@ fn field_cost() {
     }
     println!("extra sweeps after build: {}", sweeps);
 }
+
+// Two bots through the countdown before round 1: how many hops each made, and every tile they stood on.
+fn countdown(params : &BotParams) -> (Vec<u32>, Vec<CoordPos>) {
+    let mut config = GameConfig::default();
+    config.bypass_lobby = true;
+    let mut timeline = Timeline::from_seed(config, "r2");
+    let mut bots = Vec::new();
+    for i in 0..2u8 {
+        timeline.add_player(PlayerId(i + 1), Pos::new_coord(5 + i as i32 * 2, 10));
+        bots.push(Bot::new(PlayerId(i + 1), *params));
+    }
+    for _ in 0..2000 {
+        if let CrossyRulesetFST::RoundWarmup(_) = timeline.top_state().rules_state.fst {
+            break;
+        }
+        timeline.tick(None, TICK_INTERVAL_US);
+    }
+
+    let mut search = BotSearch::new();
+    let mut hops = vec![0u32; 2];
+    let mut tiles = Vec::new();
+    while let CrossyRulesetFST::RoundWarmup(_) = timeline.top_state().rules_state.fst {
+        let mut inputs = PlayerInputs::new();
+        for (i, bot) in bots.iter_mut().enumerate() {
+            let input = search.think(bot, timeline.top_state(), &timeline.map);
+            if input != Input::None {
+                hops[i] += 1;
+            }
+            inputs.set(bot.player_id, input);
+        }
+        timeline.tick(Some(inputs), TICK_INTERVAL_US);
+        for bot in bots.iter() {
+            if let Pos::Coord(coord) = timeline.top_state().get_player(bot.player_id).unwrap().pos {
+                tiles.push(coord);
+            }
+        }
+    }
+    (hops, tiles)
+}
+
+#[test]
+fn fidgets_in_the_countdown() {
+    let mut params = BotParams::default();
+    params.fidget_chance = 0.05;
+    let (hops, tiles) = countdown(&params);
+    assert!(hops.iter().all(|h| *h >= 3), "hops {:?}", hops);
+    // In the pen: below the starting barrier (row 12), inside the stands' walls.
+    assert!(tiles.iter().all(|t| t.y > 12 && t.y < 20 && t.x > 6 && t.x < 13), "left the pen: {:?}", tiles);
+
+    // Off by default.
+    let (hops, _) = countdown(&BotParams::default());
+    assert_eq!(hops, vec![0, 0]);
+}
+

@@ -17,8 +17,9 @@ input:
   `PlayerState::step` and `should_kill` as the simulation at future ticks, other players frozen where they are. An
   edge that dies on any tick is dropped. A hop whose landing (known after its first tick) was already reached as
   cheaply isn't stepped further.
-- **Goal**: climbed `climb_rows` or reached `horizon_ticks`, standing on safe ground (not a road or river, so it plans
-  whole crossings) where standing `safe_wait_ticks` more doesn't kill it. Out of budget (`node_budget`), it heads for
+- **Goal**: reached the first safe row past the next road or river (or, with none within `climb_rows`, climbed
+  `climb_rows`: one hazard at a time; asking for 8 rows meant two rivers' worth of logs in one plan, which ran out of
+  budget) or reached `horizon_ticks`, standing on safe ground (not a road or river, so it plans whole crossings) where standing `safe_wait_ticks` more doesn't kill it. Out of budget (`node_budget`), it heads for
   the node that got furthest (lowest h), preferring ones it could stand at, and among those the latest (so the plan
   lasts). The path to the chosen node is kept as the plan.
 
@@ -70,8 +71,13 @@ scores in ticks). Random draws come from the bot's own `FroggyRand` (map seed an
 search and the game agree on them and runs are deterministic.
 
 - `hop_gap`, `hazard_hop_gap`: ticks it waits after landing before hopping again, on safe ground and on a road or
-  river (keep the second short: a long wait in every lane makes busy roads uncrossable, and the bot stalls before
-  them). In the search (each node carries the first tick it may hop), so it slows the bot but never kills it.
+  river. In the search (each node carries the first tick it may hop), so it slows the bot but never kills it. Waiting
+  out a gap is one edge; hopping sooner (`hurry_cost` a tick of gap skipped) lets it run for a log that's about to
+  leave, which strict gaps made impossible (a bot stuck on a bank for minutes). Nodes at a tile and tick are compared
+  by score plus what hurrying out of their gap would cost (keeping each gap apart filled the budget with copies), and
+  the out-of-budget fallback counts hurrying too.
+- `fidget_chance`, `fidget_up`, `fidget_side`, `fidget_down`: in the countdown before a round, a hop now and then in a
+  weighted random open direction (scene `bots_countdown`: round 1's countdown is skipped by `start_round`).
 - `hesitate_chance`, `hesitate`: now and then on safe ground a much longer wait instead. Also in the search.
 - `car_margin_tiles`: the search treats cars as this much wider each side (`Map::nearest_car_distance`), so it never
   cuts it finer.

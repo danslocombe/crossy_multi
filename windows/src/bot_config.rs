@@ -15,6 +15,7 @@ pub struct BotConfig {
     // Playing like a person.
     pub hop_gap: FroggyGenArgs,
     pub hazard_hop_gap: FroggyGenArgs,
+    pub hurry_cost: f32,
     pub hesitate_chance: f32,
     pub hesitate: FroggyGenArgs,
     pub car_margin_tiles: f32,
@@ -27,6 +28,12 @@ pub struct BotConfig {
     pub hunt_range_tiles: i32,
     pub threat_per_tick: f32,
     pub threat_reach_per_tick: f32,
+
+    // Hopping about in the countdown before a round.
+    pub fidget_chance: f32,
+    pub fidget_up: f32,
+    pub fidget_side: f32,
+    pub fidget_down: f32,
 
     // The search.
     pub horizon_ticks: i32,
@@ -72,6 +79,7 @@ impl Default for BotConfig {
             debug_view: false,
             hop_gap: no_range(),
             hazard_hop_gap: no_range(),
+            hurry_cost: score_to_ticks(params.hurry_cost),
             hesitate_chance: 0.0,
             hesitate: no_range(),
             car_margin_tiles: 0.0,
@@ -82,6 +90,10 @@ impl Default for BotConfig {
             hunt_range_tiles: params.hunt_range_tiles,
             threat_per_tick: score_to_ticks(params.threat_per_tick),
             threat_reach_per_tick: score_to_ticks(params.threat_reach_per_tick),
+            fidget_chance: params.fidget_chance as f32,
+            fidget_up: params.fidget_up as f32,
+            fidget_side: params.fidget_side as f32,
+            fidget_down: params.fidget_down as f32,
             horizon_ticks: params.horizon_ticks,
             node_budget: params.node_budget,
             tick_budget: params.tick_budget,
@@ -113,6 +125,7 @@ impl BotConfig {
             h_weight_percent: self.h_weight_percent,
             hop_gap: tick_range(&self.hop_gap),
             hazard_hop_gap: tick_range(&self.hazard_hop_gap),
+            hurry_cost: ticks_to_score(self.hurry_cost),
             hesitate_chance: self.hesitate_chance as f64,
             hesitate: tick_range(&self.hesitate),
             car_margin_tiles: self.car_margin_tiles as f64,
@@ -123,6 +136,10 @@ impl BotConfig {
             hunt_range_tiles: self.hunt_range_tiles,
             threat_per_tick: ticks_to_score(self.threat_per_tick),
             threat_reach_per_tick: ticks_to_score(self.threat_reach_per_tick),
+            fidget_chance: self.fidget_chance as f64,
+            fidget_up: self.fidget_up as f64,
+            fidget_side: self.fidget_side as f64,
+            fidget_down: self.fidget_down as f64,
         }
     }
 }

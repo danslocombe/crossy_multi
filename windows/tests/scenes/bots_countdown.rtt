@@ -1,0 +1,9 @@
+# A bot fidgeting in the countdown before round 2 (round 1's is skipped by start_round): p1 stands still, falls off
+# the screen, and round 2 counts down with the bot hopping about the pen (marks countdown).
+seed survey0
+ticks 1360
+controllers 1
+start lobby
+command add_bot 1
+command start_round 2
+mark countdown on state 3

@@ -29,7 +29,9 @@
 //   threat:       ticks on a tile where another player could push the bot onto a road or river cost
 //                 threat_per_tick (they're next to it now) or threat_reach_per_tick (one hop from that).
 //
-// A node is a goal once it has climbed climb_rows or reached horizon_ticks, standing on safe ground (not a road or
+// A node is a goal once it has reached the safe row past the next road or river (or, with none within climb_rows,
+// climbed climb_rows: one hazard at a time, as a person would, not two rivers' worth of logs in one plan) or
+// reached horizon_ticks, standing on safe ground (not a road or
 // river, so it plans whole crossings) where standing safe_wait_ticks more doesn't kill it. The bot presses the first
 // input on the path to the first goal popped. Out of budget (or nodes), it goes towards the node that got furthest
 // (lowest h, then the latest), preferring nodes that would be goals but for climbing: safe ground it can stand on.
@@ -117,9 +119,11 @@ pub struct BotParams {
     pub h_weight_percent : i32,
 
     // Ticks it waits after landing before it hops again: on safe ground, and on a road or river (where people hurry;
-    // a long gap there makes busy roads impossible to cross).
+    // a long gap there makes busy roads impossible to cross). It can hop sooner (hurry, to catch a log say) at
+    // hurry_cost a tick of the gap skipped, so it only does when waiting would cost it more.
     pub hop_gap : TickRange,
     pub hazard_hop_gap : TickRange,
+    pub hurry_cost : i32,
     // The chance, landing on safe ground, that it waits `hesitate` instead.
     pub hesitate_chance : f64,
     pub hesitate : TickRange,
@@ -138,6 +142,13 @@ pub struct BotParams {
     // are now, and from one hop away.
     pub threat_per_tick : i32,
     pub threat_reach_per_tick : i32,
+
+    // Fidgeting in the countdown before a round: the chance each tick it hops, and how much it prefers each way
+    // (among the ways open to it).
+    pub fidget_chance : f64,
+    pub fidget_up : f64,
+    pub fidget_side : f64,
+    pub fidget_down : f64,
 }
 
 impl Default for BotParams {
@@ -156,6 +167,7 @@ impl Default for BotParams {
             h_weight_percent : 200,
             hop_gap : TickRange::ZERO,
             hazard_hop_gap : TickRange::ZERO,
+            hurry_cost : 2 * SCORE_PER_TICK,
             hesitate_chance : 0.0,
             hesitate : TickRange::ZERO,
             car_margin_tiles : 0.0,
@@ -166,6 +178,10 @@ impl Default for BotParams {
             hunt_range_tiles : 4,
             threat_per_tick : 0,
             threat_reach_per_tick : 0,
+            fidget_chance : 0.0,
+            fidget_up : 2.0,
+            fidget_side : 1.0,
+            fidget_down : 1.0,
         }
     }
 }
@@ -188,6 +204,8 @@ pub enum ThinkOutcome {
     Mistake,
     // Wanted to search, but another bot had this tick: followed its plan, or stood, instead.
     Deferred,
+    // Hopped about in the countdown before a round.
+    Fidget,
 }
 
 // Why a bot searched instead of following its plan.
@@ -257,6 +275,8 @@ struct Node {
     ready_t : i32,
     // Its path has pushed someone to their death (rewarded once).
     killed : bool,
+    // What its path has paid for hurrying out of hop gaps (part of g), which the out-of-budget fallback counts too.
+    hurry_paid : i32,
     // The node this one was reached from (NO_PARENT for the root), and what was pressed there.
     parent : u32,
     input : Input,
@@ -691,6 +711,45 @@ impl Bot {
     }
 }
 
+// In the countdown before a round, now and then (fidget_chance a tick) a hop in a random open direction (not a wall,
+// not another player), weighted by fidget_up, fidget_side and fidget_down: the starting barrier keeps it in the pen
+// and nothing there can kill it.
+fn fidget(params : &BotParams, state : &GameState, map : &Map, player : &PlayerState) -> Input {
+    if params.fidget_chance <= 0.0 {
+        return Input::None;
+    }
+    let rand = bot_rand(map, player.id);
+    if rand.gen_unit(("fidget", state.frame_id)) >= params.fidget_chance {
+        return Input::None;
+    }
+
+    let ctx = state.step_context();
+    let mut options = [(Input::None, 0.0); 4];
+    let mut count = 0;
+    let mut total = 0.0;
+    for (input, weight) in [(Input::Up, params.fidget_up), (Input::Left, params.fidget_side), (Input::Right, params.fidget_side), (Input::Down, params.fidget_down)] {
+        if weight <= 0.0 {
+            continue;
+        }
+        if let Some(target) = map.try_apply_input(state.time_us, &state.rules_state, &player.pos, input) {
+            if !ctx.space_occupied_with_player(target, Some(player.id)) {
+                options[count] = (input, weight);
+                count += 1;
+                total += weight;
+            }
+        }
+    }
+
+    let mut pick = rand.gen_unit(("fidget_way", state.frame_id)) * total;
+    for i in 0..count {
+        if pick < options[i].1 {
+            return options[i].0;
+        }
+        pick -= options[i].1;
+    }
+    Input::None
+}
+
 // The bot's own random numbers: the same for a player id on a map, so the search and the game agree on them.
 fn bot_rand(map : &Map, player_id : PlayerId) -> FroggyRand {
     FroggyRand::from_hash((map.get_seed(), player_id.0, "bot"))
@@ -792,6 +851,19 @@ impl BotSearch {
         }
 
         let fst = &state.rules_state.fst;
+        if let CrossyRulesetFST::RoundWarmup(_) = fst {
+            bot.late_press = None;
+            if fst.get_player_alive(player_id) == AliveState::Alive && player.can_move() {
+                let input = fidget(&bot.params, state, map, &player);
+                if input != Input::None {
+                    self.last.outcome = ThinkOutcome::Fidget;
+                    self.last.input = Some(input);
+                }
+                return input;
+            }
+            return Input::None;
+        }
+
         let in_round = matches!(fst, CrossyRulesetFST::Round(_) | CrossyRulesetFST::RoundCooldown(_));
         if !in_round || fst.get_player_alive(player_id) != AliveState::Alive {
             bot.late_press = None;
@@ -927,6 +999,7 @@ impl BotSearch {
 
         let budget = world.params.node_budget.min(MAX_NODES);
         let start_y = player.pos.get_y_grid();
+        let goal_y = goal_row(world, start_y);
 
         let mut root = Node {
             player,
@@ -936,6 +1009,7 @@ impl BotSearch {
             screen_y,
             ready_t,
             killed : false,
+            hurry_paid : 0,
             parent : NO_PARENT,
             input : Input::None,
         };
@@ -952,7 +1026,7 @@ impl BotSearch {
             let node = self.nodes[index as usize];
 
             // A better way here was found after this one was queued.
-            if self.seen_g(node_key(&node)) < node.g {
+            if self.seen_g(node_key(&node)) < seen_cost(world, &node) {
                 continue;
             }
 
@@ -965,7 +1039,7 @@ impl BotSearch {
 
                 // can_stand steps safe_wait_ticks ahead: only ask where the answer matters. A kill is a goal too (it
                 // plans again after, everyone having moved).
-                let reached = start_y - node.player.pos.get_y_grid() >= world.params.climb_rows || node.t >= world.params.horizon_ticks || node.killed;
+                let reached = node.player.pos.get_y_grid() <= goal_y || node.t >= world.params.horizon_ticks || node.killed;
                 if (reached || self.further_safe(world, &node, best_safe)) && can_stand(world, &node, &mut self.last) {
                     if reached {
                         goal = Some(index as usize);
@@ -985,21 +1059,20 @@ impl BotSearch {
                     break;
                 }
 
-                // Still in its hop gap: all it can do is wait, so that's one edge to the end of the gap (not a node a
-                // tick, which a long hesitation would spend the budget on).
-                if node.t < node.ready_t {
-                    if input != Input::None {
-                        break;
-                    }
-                    if let Some(mut child) = advance(world, &node, Input::None, node.ready_t - node.t, &mut self.last.edge_ticks) {
+                // Still in its hop gap: waiting is one edge to the end of the gap (not a node a tick, which a long
+                // hesitation would spend the budget on); hopping now (hurrying, to catch a log say) costs hurry_cost a
+                // tick of the gap skipped.
+                let gap_left = node.ready_t - node.t;
+                if gap_left > 0 && input == Input::None {
+                    if let Some(mut child) = advance(world, &node, Input::None, gap_left, &mut self.last.edge_ticks) {
                         child.parent = index;
                         child.input = Input::None;
                         child.h = self.h_score(world, &child);
-                        if self.try_see(node_key(&child), child.g) {
+                        if self.try_see(node_key(&child), seen_cost(world, &child)) {
                             self.add_node(child);
                         }
                     }
-                    break;
+                    continue;
                 }
 
                 let mut child = match step_tick(world, &node, input, &mut self.last.edge_ticks) {
@@ -1019,8 +1092,8 @@ impl BotSearch {
                     if !is_ice(world, target) {
                         let land_t = node.t + HOP_TICKS;
                         let gap = landing_gap(world, world.state.frame_id.wrapping_add(land_t as u32), target);
-                        let lower_bound_g = child.g + (HOP_TICKS - 1) * SCORE_PER_TICK;
-                        if self.seen_g(pos_key(target, land_t, gap)) <= lower_bound_g {
+                        let lower_bound = child.g + (HOP_TICKS - 1) * SCORE_PER_TICK + gap * world.params.hurry_cost;
+                        if self.seen_g(pos_key(target, land_t) | ((node.killed as u64) << 56)) <= lower_bound {
                             continue;
                         }
                     }
@@ -1033,11 +1106,16 @@ impl BotSearch {
                     child.ready_t = child.t + landing_gap(world, world.state.frame_id.wrapping_add(child.t as u32), child.player.pos);
                 }
 
+                if gap_left > 0 {
+                    child.g += gap_left * world.params.hurry_cost;
+                    child.hurry_paid += gap_left * world.params.hurry_cost;
+                }
+
                 child.parent = index;
                 child.input = input;
                 child.h = self.h_score(world, &child);
 
-                if self.try_see(node_key(&child), child.g) {
+                if self.try_see(node_key(&child), seen_cost(world, &child)) {
                     self.add_node(child);
                 }
             }
@@ -1099,9 +1177,11 @@ impl BotSearch {
         }
     }
 
-    // How far a node has still to go: h, less the reward its path has already had (h before a kill counts it).
+    // How far a node has still to go, for the out-of-budget fallback: h, less the reward its path has already had (h
+    // before a kill counts it), plus what it paid to hurry (so it only hurries where that's worth it, as in g).
     fn to_go(&self, world : &World, node : &Node) -> i32 {
-        if node.killed { node.h - world.params.kill_reward } else { node.h }
+        let h = if node.killed { node.h - world.params.kill_reward } else { node.h };
+        h + node.hurry_paid
     }
 
     // Whether node got further than the node at `than`: less to go, then lower g.
@@ -1195,20 +1275,41 @@ impl BotSearch {
     }
 }
 
-// A node is the bot standing still somewhere at a tick, so many ticks from the end of its hop gap: those are all that
-// differ.
+// A node is the bot standing still somewhere at a tick (and whether its path has had a kill). Nodes there with
+// different hop gaps left count as the same, compared by seen_cost: one with gap left can always hurry out of it, so
+// it's no better than one without at that much more cost, and keeping both filled the budget with near copies.
 fn node_key(node : &Node) -> u64 {
-    pos_key(node.player.pos, node.t, node.ready_t - node.t) | ((node.killed as u64) << 56)
+    pos_key(node.player.pos, node.t) | ((node.killed as u64) << 56)
 }
 
-fn pos_key(pos : Pos, t : i32, gap_left : i32) -> u64 {
+// What a node's reached the seen table with: its score, plus what hurrying out of its hop gap would cost.
+fn seen_cost(world : &World, node : &Node) -> i32 {
+    node.g + (node.ready_t - node.t).max(0) * world.params.hurry_cost
+}
+
+fn pos_key(pos : Pos, t : i32) -> u64 {
     let (kind, a, y) = match pos {
         Pos::Coord(coord) => (0u64, coord.x as u64 & 0xFF, coord.y),
         Pos::Lillipad(lillipad) => (1u64, lillipad.id as u64, lillipad.y),
         Pos::Absolute(_) => (2u64, 0, 0),
     };
-    let gap_left = gap_left.clamp(0, 0xFF) as u64;
-    (gap_left << 48) | (((t as u64) & 0xFFFF) << 32) | (kind << 30) | ((((y + 0x8000) as u64) & 0xFFFF) << 8) | a
+    (((t as u64) & 0xFFFF) << 32) | (kind << 30) | ((((y + 0x8000) as u64) & 0xFFFF) << 8) | a
+}
+
+// The row a search heads for from start_y: the first safe row past the next road or river up, if that's within
+// climb_rows; else climb_rows up.
+fn goal_row(world : &World, start_y : i32) -> i32 {
+    let mut y = start_y - 1;
+    while y >= start_y - world.params.climb_rows {
+        if is_hazard_row(world, y) {
+            while is_hazard_row(world, y) && y > start_y - world.params.climb_rows - SCREEN_SIZE {
+                y -= 1;
+            }
+            return y;
+        }
+        y -= 1;
+    }
+    start_y - world.params.climb_rows
 }
 
 fn is_hazard_row(world : &World, y : i32) -> bool {
