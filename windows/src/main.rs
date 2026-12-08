@@ -46,6 +46,7 @@ mod player_local;
 mod audio;
 mod bot_config;
 mod antenna;
+mod offscreen;
 mod rope;
 mod grass;
 mod wear;

@@ -1226,6 +1226,10 @@ impl Client {
 
         raylib_sys::EndMode2D();
 
+        // Players off the screen but still alive, in bubbles at its edge.
+        let camera = self.camera.to_raylib();
+        crate::offscreen::draw(&self.entities.players, V2::new(camera.target.x, camera.target.y));
+
         if (self.entities.players.inner.len() == 0)
         {
             let bpos = V2::new(60.0, 60.0);
