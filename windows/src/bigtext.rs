@@ -1,6 +1,7 @@
 use std::pin;
 
-use crossy_multi_core::{crossy_ruleset::{AliveState, CrossyRulesetFST, RulesState, INTRO_COUNTDOWN_TIME_US}, math::V2, timeline::{self, Timeline}, PlayerId};
+use crossy_multi_core::{crossy_ruleset::{AliveState, CrossyRulesetFST, RulesState, INTRO_COUNTDOWN_TICKS}, TICKS_PER_SECOND, math::V2, PlayerId};
+use crossy_rollback::Timeline;
 use raylib_sys::Ray;
 
 use fields_iter::FieldsInspect;
@@ -159,10 +160,10 @@ impl BigTextController {
         }
 
         if let CrossyRulesetFST::RoundWarmup(state) = rules {
-            let time_s = (state.remaining_us / 1_000_000) as i32;
-            let full_s = (state.time_full_us / 1_000_000) as i32;
+            let time_s = (state.remaining_ticks / TICKS_PER_SECOND) as i32;
+            let full_s = (state.full_ticks / TICKS_PER_SECOND) as i32;
             let prev_time_s = if let Some(CrossyRulesetFST::RoundWarmup(last_state)) = &self.last_rule_state_fst {
-                (last_state.remaining_us / 1_000_000) as i32
+                (last_state.remaining_ticks / TICKS_PER_SECOND) as i32
             }
             else {
                 -1
@@ -185,7 +186,7 @@ impl BigTextController {
 
         if transitions.into_round_warmup {
             if let CrossyRulesetFST::RoundWarmup(state) = rules {
-                if state.remaining_us >= INTRO_COUNTDOWN_TIME_US - 1 {
+                if state.full_ticks == INTRO_COUNTDOWN_TICKS {
                     audio::play("viper");
                 }
             }

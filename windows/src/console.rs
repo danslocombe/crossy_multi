@@ -1,6 +1,7 @@
 use std::{io::BufWriter, mem::MaybeUninit, str::FromStr};
 
-use crossy_multi_core::{crossy_ruleset::{CrossyRulesetFST, EndWinnerState, WINNER_TIME_US}, ring_buffer::RingBuffer, timeline::{Timeline, TICK_INTERVAL_US}, DebugLogger, Input, PlayerId, PlayerInputs, Pos};
+use crossy_multi_core::{crossy_ruleset::{CrossyRulesetFST, EndWinnerState, WINNER_TICKS}, ring_buffer::RingBuffer, DebugLogger, Input, PlayerId, PlayerInputs, Pos};
+use crossy_rollback::Timeline;
 
 use crate::{console_lib::{AutocompleteHandler, Command, CommandSet, Console, LineType}, player_local::{PlayerInputController, Skin}, Client};
 
@@ -336,10 +337,10 @@ fn do_win(args: &[&str], client: &mut Client) {
 
     let state = CrossyRulesetFST::EndWinner(EndWinnerState {
         winner_id: player_id,
-        remaining_us: WINNER_TIME_US,
+        remaining_ticks: WINNER_TICKS,
     });
 
-    client.timeline.states.front_mut().unwrap().rules_state.fst = state;
+    client.timeline.top_state_mut_unsafe().rules_state.fst = state;
 }
 
 fn do_set_min_players(args: &[&str], client: &mut Client) {
@@ -560,7 +561,7 @@ fn start_round(client: &mut Client, player_count: usize) {
             break;
         }
 
-        client.timeline.tick(Some(PlayerInputs::default()), TICK_INTERVAL_US);
+        client.timeline.tick(PlayerInputs::default());
         ticks += 1;
     }
 

@@ -219,15 +219,21 @@ pub const ALL_INPUTS : [Input; 4] = [
     Input::Down,
 ];
 
+// What a frame's simulation is given: each player's input (by id), and the players joining and leaving the game this
+// frame. Joining and leaving happen before anyone moves.
 #[derive(Serialize, Deserialize, Debug, Clone, PartialEq, Eq)]
 pub struct PlayerInputs {
     pub inputs: Vec<Input>,
+    pub joins: Vec<PlayerId>,
+    pub leaves: Vec<PlayerId>,
 }
 
 impl Default for PlayerInputs {
     fn default() -> Self {
         PlayerInputs {
             inputs: Vec::with_capacity(8),
+            joins: Vec::new(),
+            leaves: Vec::new(),
         }
     }
 }
@@ -266,12 +272,16 @@ impl PlayerInputs {
     }
 }
 
+// The simulation runs at a fixed rate: GameState::simulate is one tick. All simulation timings are in ticks.
+pub const TICKS_PER_SECOND : u32 = 60;
+
+// Players joining the game appear on this row (the lobby's start line), from its middle out.
+const JOIN_ROW_Y : i32 = 11;
+const JOIN_ROW_WIDTH : i32 = 18;
+
 #[derive(Serialize, Deserialize, Clone, Debug)]
 pub struct GameState {
-    // Can keep around an hour before overflowing
-    // Should be fine
-    // Only worry is drift from summing, going to matter?
-    pub time_us: u32,
+    // Ticks simulated since the game started: the simulation's clock. Lasts over two years at 60 a second.
     pub frame_id : u32,
 
     pub player_states: PlayerIdMap<PlayerState>,
@@ -282,22 +292,10 @@ pub struct GameState {
 impl GameState {
     pub fn new(config : GameConfig) -> Self {
         GameState {
-            time_us: 0,
             frame_id: 0,
             player_states: PlayerIdMap::new(),
             rules_state: RulesState::new(config),
             player_inputs: PlayerInputs::new(),
-        }
-    }
-
-    pub fn from_server_parts(frame_id : u32, time_us: u32, player_states_def: Vec<PlayerState>, rules_state : RulesState) -> Self {
-        let player_states = PlayerIdMap::from_definition(player_states_def.into_iter().map(|x| (x.id, x)).collect());
-        GameState {
-            time_us,
-            player_states,
-            player_inputs: PlayerInputs::new(),
-            rules_state,
-            frame_id,
         }
     }
 
@@ -352,17 +350,17 @@ impl GameState {
     }
 
     #[must_use]
-    pub fn simulate(&self, input: Option<PlayerInputs>, dt_us: u32, map : &crate::map::Map) -> Self {
+    pub fn simulate(&self, input: Option<PlayerInputs>, map : &crate::map::Map) -> Self {
         let mut new = self.clone();
-        new.simulate_mut(input, dt_us, map);
+        new.simulate_mut(input, map);
         new
     }
 
-    fn simulate_mut(&mut self, player_inputs: Option<PlayerInputs>, dt_us: u32, map : &crate::map::Map) {
-        self.time_us += dt_us;
+    fn simulate_mut(&mut self, player_inputs: Option<PlayerInputs>, map : &crate::map::Map) {
         self.frame_id += 1;
 
         self.player_inputs = player_inputs.unwrap_or_default();
+        self.join_and_leave();
 
         for id in self.player_states.valid_ids() {
             if self.rules_state.fst.get_player_alive(id) != AliveState::Alive {
@@ -372,7 +370,7 @@ impl GameState {
             let player_input = self.player_inputs.get(id);
 
             // We can safely unwrap as we are iterating over valid_ids()
-            let (stepped, push) = self.player_states.get(id).unwrap().step(&self.step_context(), player_input, dt_us, map);
+            let (stepped, push) = self.player_states.get(id).unwrap().step(&self.step_context(), player_input, map);
             self.set_player_state(id, stepped);
 
             if let Some(push) = push {
@@ -381,13 +379,62 @@ impl GameState {
             }
         }
 
-        self.rules_state = self.rules_state.tick(dt_us, self.time_us, &mut self.player_states, map);
+        self.rules_state = self.rules_state.tick(self.frame_id, &mut self.player_states, map);
+    }
+
+    fn join_and_leave(&mut self) {
+        for i in 0..self.player_inputs.leaves.len() {
+            let id = self.player_inputs.leaves[i];
+            self.player_states.remove(id);
+            self.rules_state.fst.remove_player(id);
+        }
+
+        for i in 0..self.player_inputs.joins.len() {
+            let id = self.player_inputs.joins[i];
+            if self.player_states.contains(id) {
+                continue;
+            }
+            let pos = self.join_position();
+            self.set_player_state(id, PlayerState {
+                id,
+                pos : Pos::Coord(pos),
+                move_state: MoveState::Stationary,
+                move_cooldown: 0,
+            });
+        }
+    }
+
+    // Where a joining player appears: the free spot on the lobby's start line nearest its middle. (In a round they're
+    // out of it until the next, which puts them on the race's start line.)
+    fn join_position(&self) -> CoordPos {
+        for offset in 0..JOIN_ROW_WIDTH {
+            // 9, 10, 8, 11, 7, ...
+            let x = if offset % 2 == 0 { 9 - offset / 2 } else { 9 + (offset + 1) / 2 };
+            let pos = CoordPos::new(x, JOIN_ROW_Y);
+            if !self.tile_taken(Pos::Coord(pos)) {
+                return pos;
+            }
+        }
+        CoordPos::new(9, JOIN_ROW_Y)
+    }
+
+    fn tile_taken(&self, pos : Pos) -> bool {
+        for (_, player) in self.player_states.iter() {
+            if player.pos == pos {
+                return true;
+            }
+            if let MoveState::Moving(moving) = &player.move_state {
+                if moving.target == pos {
+                    return true;
+                }
+            }
+        }
+        false
     }
 
     // What a player's step reads from this state: its time, rules and players.
     pub fn step_context(&self) -> StepContext<'_> {
         StepContext {
-            time_us : self.time_us,
             frame_id : self.frame_id,
             rules_state : &self.rules_state,
             player_states : &self.player_states,
@@ -400,7 +447,7 @@ impl GameState {
 mod tests {
     use super::*;
 
-    // The lobby's map, generated as the Timeline would for the start of a game. The tests' players stand on its open
+    // The lobby's map, generated as Sim would for the start of a game. The tests' players stand on its open
     // ground (x 2 to 17, y 4 to 13).
     fn test_map() -> Map {
         let mut map = Map::new(0);
@@ -422,7 +469,6 @@ mod tests {
     fn make_gamestate(states : Vec<PlayerState>) -> GameState {
         let player_states = PlayerIdMap::from_definition(states.into_iter().map(|x| (x.id, x)).collect());
         GameState {
-            time_us : 0,
             frame_id : 0,
             player_states,
             player_inputs: PlayerInputs::default(),
@@ -447,13 +493,13 @@ mod tests {
 
         let world = make_gamestate(players);
         let map = test_map();
-        let new = world.simulate(Some(inputs), 100_000, &map);
+        let new = world.simulate(Some(inputs), &map);
 
         let new_player = new.get_player(PlayerId(0)).unwrap();
         match &new_player.move_state {
             MoveState::Moving(state) => {
                 assert_eq!(state.target, Pos::new_coord(5, 7));
-                assert_eq!(state.remaining_us, MOVE_DUR);
+                assert_eq!(state.remaining_ticks, MOVE_TICKS);
             }
             _ => panic!("Not moving"),
         }
@@ -482,13 +528,13 @@ mod tests {
 
         let world = make_gamestate(players);
         let map = test_map();
-        let new = world.simulate(Some(inputs), 100_000, &map);
+        let new = world.simulate(Some(inputs), &map);
 
         let new_player = new.get_player(PlayerId(0)).unwrap();
         match &new_player.move_state {
             MoveState::Moving(state) => {
                 assert_eq!(state.target, Pos::new_coord(5, 7));
-                assert_eq!(state.remaining_us, MOVE_DUR);
+                assert_eq!(state.remaining_ticks, MOVE_TICKS);
             }
             _ => panic!("Not moving"),
         }
@@ -518,7 +564,7 @@ mod tests {
 
         let world = make_gamestate(players);
         let map = test_map();
-        let new = world.simulate(Some(inputs), 10_000, &map);
+        let new = world.simulate(Some(inputs), &map);
 
         assert_pushes(&new, PlayerId(0), PlayerId(1));
     }
@@ -547,8 +593,61 @@ mod tests {
 
         let world = make_gamestate(players);
         let map = test_map();
-        let new = world.simulate(Some(inputs), 10_000, &map);
+        let new = world.simulate(Some(inputs), &map);
 
         assert_pushes(&new, PlayerId(0), PlayerId(1));
+    }
+
+    #[test]
+    // Joining players appear on the lobby's start line from the middle out, never on top of anyone; leaving removes them.
+    fn players_join_and_leave_through_inputs() {
+        let map = test_map();
+        let mut state = make_gamestate(vec![]);
+
+        let mut inputs = PlayerInputs::default();
+        inputs.joins = vec![PlayerId(0), PlayerId(2)];
+        state = state.simulate(Some(inputs), &map);
+        assert_eq!(state.get_player(PlayerId(0)).unwrap().pos, Pos::new_coord(9, 11));
+        assert_eq!(state.get_player(PlayerId(2)).unwrap().pos, Pos::new_coord(10, 11));
+
+        // Joining again changes nothing.
+        let mut inputs = PlayerInputs::default();
+        inputs.joins = vec![PlayerId(0), PlayerId(1)];
+        state = state.simulate(Some(inputs), &map);
+        assert_eq!(state.get_player(PlayerId(0)).unwrap().pos, Pos::new_coord(9, 11));
+        assert_eq!(state.get_player(PlayerId(1)).unwrap().pos, Pos::new_coord(8, 11));
+
+        let mut inputs = PlayerInputs::default();
+        inputs.leaves = vec![PlayerId(2)];
+        state = state.simulate(Some(inputs), &map);
+        assert!(state.get_player(PlayerId(2)).is_none());
+        assert_eq!(state.get_player_count(), 2);
+    }
+
+    #[test]
+    // A player leaving mid-round stops counting as alive, so the round ends when it should.
+    fn leaving_mid_round_takes_the_player_out_of_it() {
+        let mut config = GameConfig::default();
+        config.bypass_lobby = true;
+        let mut sim = crate::sim::Sim::from_seed(config, "leave_test");
+        for i in 0..3 {
+            sim.add_player(PlayerId(i), Pos::new_coord(5 + i as i32 * 2, 12));
+        }
+        while !matches!(sim.state.rules_state.fst, crate::crossy_ruleset::CrossyRulesetFST::Round(_)) {
+            sim.tick(PlayerInputs::default());
+        }
+        assert_eq!(sim.state.rules_state.fst.get_player_alive(PlayerId(2)), AliveState::Alive);
+
+        let mut inputs = PlayerInputs::default();
+        inputs.leaves = vec![PlayerId(2)];
+        sim.tick(inputs);
+        assert_eq!(sim.state.rules_state.fst.get_player_alive(PlayerId(2)), AliveState::NotInGame);
+        assert!(matches!(sim.state.rules_state.fst, crate::crossy_ruleset::CrossyRulesetFST::Round(_)));
+
+        // With one of the two left gone too, the round can't go on.
+        let mut inputs = PlayerInputs::default();
+        inputs.leaves = vec![PlayerId(1)];
+        sim.tick(inputs);
+        assert!(!matches!(sim.state.rules_state.fst, crate::crossy_ruleset::CrossyRulesetFST::Round(_)));
     }
 }

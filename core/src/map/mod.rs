@@ -80,7 +80,7 @@ pub struct PathDescr {
 }
 
 // How far above the top of the screen (the rules' screen_y) the map is generated, in rows. Map reads never
-// generate: Timeline::tick generates this far ahead after each tick (Map::generate_ahead), and everything that
+// generate: Sim::tick generates this far ahead after each tick (Map::generate_ahead), and everything that
 // reads the map (the simulation, the client, bots) must stay within it. Players move at most a row per hop and the
 // screen only follows them, so a tick's reads move by much less than a row; the margin is for the furthest reader:
 // the client reads about 13 rows above its camera (cars and logs near the screen, up a road or river's rows), and
@@ -123,7 +123,7 @@ struct MapRound {
 
 // The level for every round of a game, generated from the seed as far as Map::generate_ahead has been asked to
 // go. Reading it never generates (it's plain data, &self), so the simulation, the client and bots can all read it
-// freely; only the Timeline, which owns it, generates more, between ticks.
+// freely; only Sim, which owns it, generates more, between ticks.
 #[derive(Clone, Debug)]
 pub struct Map {
     seed : u32,
@@ -209,12 +209,12 @@ impl Map {
     }
 
     // Every car on every road generated so far this round. (Grows as the round goes on: prefer get_cars_in_rows.)
-    pub fn get_cars(&self, round : u8, time_us : u32) -> Vec<ObstaclePublic> {
+    pub fn get_cars(&self, round : u8, frame_id : u32) -> Vec<ObstaclePublic> {
         let mut cars = Vec::with_capacity(8);
         if let Some(map_round) = self.rounds.get(round as usize) {
             for map_row in &map_round.rows {
                 if let RowObstacles::Road(road) = &map_row.obstacles {
-                    cars.extend(road.get_cars_public(time_us));
+                    cars.extend(road.get_cars_public(frame_id));
                 }
             }
         }
@@ -223,12 +223,12 @@ impl Map {
 
     // Every log on every river generated so far this round. (Grows as the round goes on: prefer
     // get_lillipads_in_rows.)
-    pub fn get_lillipads(&self, round : u8, time_us : u32) -> Vec<ObstaclePublic> {
+    pub fn get_lillipads(&self, round : u8, frame_id : u32) -> Vec<ObstaclePublic> {
         let mut lillipads = Vec::with_capacity(32);
         if let Some(map_round) = self.rounds.get(round as usize) {
             for map_row in &map_round.rows {
                 if let RowObstacles::River(river) = &map_row.obstacles {
-                    lillipads.extend(river.get_lillipads_public(time_us));
+                    lillipads.extend(river.get_lillipads_public(frame_id));
                 }
             }
         }
@@ -236,13 +236,13 @@ impl Map {
     }
 
     // The cars on roads in rows y_min to y_max (inclusive, clamped to the bottom of the level), bottom row first.
-    pub fn get_cars_in_rows(&self, round : u8, time_us : u32, y_min : i32, y_max : i32) -> Vec<ObstaclePublic> {
+    pub fn get_cars_in_rows(&self, round : u8, frame_id : u32, y_min : i32, y_max : i32) -> Vec<ObstaclePublic> {
         let mut cars = Vec::with_capacity(8);
         let mut y = y_max.min(LEVEL_BOTTOM_Y);
         while y >= y_min {
             if let Some(map_row) = self.map_row(round, y) {
                 if let RowObstacles::Road(road) = &map_row.obstacles {
-                    cars.extend(road.get_cars_public(time_us));
+                    cars.extend(road.get_cars_public(frame_id));
                 }
             }
             y -= 1;
@@ -251,13 +251,13 @@ impl Map {
     }
 
     // The logs on rivers in rows y_min to y_max (inclusive, clamped to the bottom of the level), bottom row first.
-    pub fn get_lillipads_in_rows(&self, round : u8, time_us : u32, y_min : i32, y_max : i32) -> Vec<ObstaclePublic> {
+    pub fn get_lillipads_in_rows(&self, round : u8, frame_id : u32, y_min : i32, y_max : i32) -> Vec<ObstaclePublic> {
         let mut lillipads = Vec::with_capacity(32);
         let mut y = y_max.min(LEVEL_BOTTOM_Y);
         while y >= y_min {
             if let Some(map_row) = self.map_row(round, y) {
                 if let RowObstacles::River(river) = &map_row.obstacles {
-                    lillipads.extend(river.get_lillipads_public(time_us));
+                    lillipads.extend(river.get_lillipads_public(frame_id));
                 }
             }
             y -= 1;
@@ -265,10 +265,10 @@ impl Map {
         lillipads
     }
 
-    pub fn collides_car(&self, time_us : u32, round : u8, pos : CoordPos) -> bool {
+    pub fn collides_car(&self, frame_id : u32, round : u8, pos : CoordPos) -> bool {
         if let Some(map_row) = self.map_row(round, pos.y) {
             if let RowObstacles::Road(road) = &map_row.obstacles {
-                return road.collides_car(time_us, pos);
+                return road.collides_car(frame_id, pos);
             }
         }
 
@@ -276,17 +276,17 @@ impl Map {
     }
 
     // How far pos is from the nearest car on its row (centre to centre, in tiles), None if its row isn't a road.
-    pub fn nearest_car_distance(&self, time_us : u32, round : u8, pos : CoordPos) -> Option<f64> {
+    pub fn nearest_car_distance(&self, frame_id : u32, round : u8, pos : CoordPos) -> Option<f64> {
         if let Some(map_row) = self.map_row(round, pos.y) {
             if let RowObstacles::Road(road) = &map_row.obstacles {
-                return road.nearest_car_distance(time_us, pos);
+                return road.nearest_car_distance(frame_id, pos);
             }
         }
 
         None
     }
 
-    pub fn solid(&self, time_us : u32, rule_state : &RulesState, pos : CoordPos) -> bool {
+    pub fn solid(&self, frame_id : u32, rule_state : &RulesState, pos : CoordPos) -> bool {
         if pos.x < 0 || pos.x >= SCREEN_SIZE {
             return true;
         }
@@ -309,16 +309,16 @@ impl Map {
         }
 
         match self.map_row(round_id, pos.y) {
-            Some(map_row) => map_row.row.solid(time_us, rule_state, pos),
+            Some(map_row) => map_row.row.solid(frame_id, rule_state, pos),
             None => true,
         }
     }
 
-    pub fn lillipad_at_pos(&self, round_id : u8, time_us : u32, pos : PreciseCoords, rule_state : &RulesState) -> Option<crate::LillipadId> {
+    pub fn lillipad_at_pos(&self, round_id : u8, frame_id : u32, pos : PreciseCoords, rule_state : &RulesState) -> Option<crate::LillipadId> {
         let map_row = self.map_row(round_id, pos.y)?;
 
         if let RowObstacles::River(river) = &map_row.obstacles {
-            if let Some(lid) = river.lillipad_at_pos(round_id, time_us, pos) {
+            if let Some(lid) = river.lillipad_at_pos(round_id, frame_id, pos) {
                 return Some(lid);
             }
         }
@@ -330,7 +330,7 @@ impl Map {
         None
     }
 
-    pub fn get_lillipad_screen_x(&self, time_us : u32, lillipad : &crate::LillipadId, ruleset_fst : &CrossyRulesetFST) -> f64 {
+    pub fn get_lillipad_screen_x(&self, frame_id : u32, lillipad : &crate::LillipadId, ruleset_fst : &CrossyRulesetFST) -> f64 {
         if let Some(map_row) = self.map_row(lillipad.round_id, lillipad.y) {
             if let RowType::LobbyRiver = &map_row.row.row_type {
                 if let CrossyRulesetFST::Lobby { raft_pos, .. } = &ruleset_fst {
@@ -339,20 +339,20 @@ impl Map {
             }
 
             if let RowObstacles::River(river) = &map_row.obstacles {
-                return river.get_lillipad_screen_x(time_us, lillipad);
+                return river.get_lillipad_screen_x(frame_id, lillipad);
             }
         }
 
         panic!("Error, could not find a lillipad from lillipad_id {:?}", lillipad);
     }
 
-    pub fn realise_pos(&self, time_us : u32, pos : &crate::Pos, ruleset_fst : &CrossyRulesetFST) -> PreciseCoords {
+    pub fn realise_pos(&self, frame_id : u32, pos : &crate::Pos, ruleset_fst : &CrossyRulesetFST) -> PreciseCoords {
         match pos {
             crate::Pos::Coord(coord) => {
                 coord.to_precise()
             },
             crate::Pos::Lillipad(lilli_id) => {
-                let x = self.get_lillipad_screen_x(time_us, lilli_id, ruleset_fst);
+                let x = self.get_lillipad_screen_x(frame_id, lilli_id, ruleset_fst);
                 PreciseCoords{x, y: lilli_id.y}
             },
             _ => {
@@ -361,17 +361,17 @@ impl Map {
         }
     }
 
-    pub fn try_apply_input(&self, time_us : u32, rule_state : &crate::crossy_ruleset::RulesState, pos : &crate::Pos, input : Input) -> Option<Pos> {
+    pub fn try_apply_input(&self, frame_id : u32, rule_state : &crate::crossy_ruleset::RulesState, pos : &crate::Pos, input : Input) -> Option<Pos> {
         let round_id = rule_state.fst.get_round_id();
-        let pos = self.realise_pos(time_us, pos, &rule_state.fst);
+        let pos = self.realise_pos(frame_id, pos, &rule_state.fst);
         let precise = pos.apply_input(input);
 
-        if let Some(lillipad_id) = self.lillipad_at_pos(round_id, time_us, precise, rule_state) {
+        if let Some(lillipad_id) = self.lillipad_at_pos(round_id, frame_id, precise, rule_state) {
             Some(Pos::Lillipad(lillipad_id))
         }
         else {
             let coord_pos = precise.to_coords();
-            if (self.solid(time_us, &rule_state, coord_pos)) {
+            if (self.solid(frame_id, &rule_state, coord_pos)) {
                 return None;
             }
             else {
@@ -616,7 +616,7 @@ fn outside_walls(x : i32, wall_width : i32) -> bool {
 }
 
 impl Row {
-    pub fn solid(&self, _time_us : u32, rule_state : &RulesState, pos : CoordPos) -> bool {
+    pub fn solid(&self, _frame_id : u32, rule_state : &RulesState, pos : CoordPos) -> bool {
         //debug_log!("Checking {:?} solid, assert value self.row_id.to_y() = {}", pos, self.row_id.to_y());
         assert!(self.row_id.to_y() == pos.y);
         let x = pos.x;

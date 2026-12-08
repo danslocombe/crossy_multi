@@ -2,25 +2,25 @@ use super::*;
 use crate::player::MoveState;
 use crate::crossy_ruleset::GameConfig;
 use crate::game::PlayerInputs;
-use crate::timeline::Timeline;
+use crate::sim::Sim;
 
-// A timeline on seed `seed` with `bots` players, through the lobby (bypassed) and the warmup to the start of round
+// A sim on seed `seed` with `bots` players, through the lobby (bypassed) and the warmup to the start of round
 // 1. With minimum_players 1 a lone bot plays until it dies.
-fn start_round(seed : &str, bots : u8) -> Timeline {
+fn start_round(seed : &str, bots : u8) -> Sim {
     let mut config = GameConfig::default();
     config.bypass_lobby = true;
     config.minimum_players = 1;
 
-    let mut timeline = Timeline::from_seed(config, seed);
+    let mut sim = Sim::from_seed(config, seed);
     for i in 0..bots {
-        timeline.add_player(PlayerId(i + 1), Pos::new_coord(5 + i as i32 * 2, 10));
+        sim.add_player(PlayerId(i + 1), Pos::new_coord(5 + i as i32 * 2, 10));
     }
 
     for _ in 0..2000 {
-        if let CrossyRulesetFST::Round(_) = timeline.top_state().rules_state.fst {
-            return timeline;
+        if let CrossyRulesetFST::Round(_) = (&sim.state).rules_state.fst {
+            return sim;
         }
-        timeline.tick(None, TICK_INTERVAL_US);
+        sim.tick(PlayerInputs::default());
     }
 
     panic!("Round never started");
@@ -46,7 +46,7 @@ struct BotRun {
 }
 
 // Plays `ticks` ticks of round 1 with every player a bot.
-fn play(timeline : &mut Timeline, bot_count : u8, ticks : u32, params : &BotParams) -> Vec<BotRun> {
+fn play(sim : &mut Sim, bot_count : u8, ticks : u32, params : &BotParams) -> Vec<BotRun> {
     let mut search = BotSearch::new();
     let mut bots = Vec::new();
     let mut runs = Vec::new();
@@ -57,7 +57,7 @@ fn play(timeline : &mut Timeline, bot_count : u8, ticks : u32, params : &BotPara
         let mut run = BotRun::default();
         run.nearest_car = f64::MAX;
         runs.push(run);
-        start_y.push(timeline.top_state().get_player(id).unwrap().pos.get_y_grid());
+        start_y.push((&sim.state).get_player(id).unwrap().pos.get_y_grid());
     }
     // When each bot was last seen landing (and whether on safe ground), and whether it was moving last tick.
     let mut landed : Vec<Option<(u32, bool)>> = Vec::new();
@@ -70,7 +70,7 @@ fn play(timeline : &mut Timeline, bot_count : u8, ticks : u32, params : &BotPara
     for tick in 1..=ticks {
         let mut inputs = PlayerInputs::new();
         for i in 0..bot_count as usize {
-            let input = search.think(&mut bots[i], timeline.top_state(), &timeline.map);
+            let input = search.think(&mut bots[i], (&sim.state), &sim.map);
             inputs.set(bots[i].player_id, input);
 
             let run = &mut runs[i];
@@ -85,9 +85,9 @@ fn play(timeline : &mut Timeline, bot_count : u8, ticks : u32, params : &BotPara
             run.max_expanded = run.max_expanded.max(search.last.expanded);
         }
 
-        timeline.tick(Some(inputs), TICK_INTERVAL_US);
+        sim.tick(inputs);
 
-        let top = timeline.top_state();
+        let top = (&sim.state);
         let in_round_1 = top.rules_state.fst.get_round_id() == 1 && matches!(top.rules_state.fst, CrossyRulesetFST::Round(_) | CrossyRulesetFST::RoundCooldown(_));
         for i in 0..bot_count as usize {
             let id = bots[i].player_id;
@@ -110,7 +110,7 @@ fn play(timeline : &mut Timeline, bot_count : u8, ticks : u32, params : &BotPara
             // Gaps: from landing (first seen standing after moving) to the next hop starting (pressed, not pushed).
             let moving = !player.can_move();
             if !moving && was_moving[i] {
-                let hazard = matches!(timeline.map.get_row(1, y).row_type, RowType::Road(_) | RowType::River(_));
+                let hazard = matches!(sim.map.get_row(1, y).row_type, RowType::Road(_) | RowType::River(_));
                 landed[i] = Some((tick, !hazard));
             }
             if let MoveState::Moving(moving_state) = player.move_state {
@@ -134,7 +134,7 @@ fn play(timeline : &mut Timeline, bot_count : u8, ticks : u32, params : &BotPara
                 (pos, _) => pos,
             };
             if let Pos::Coord(coord) = check {
-                if let Some(distance) = timeline.map.nearest_car_distance(top.time_us, 1, coord) {
+                if let Some(distance) = sim.map.nearest_car_distance(top.frame_id, 1, coord) {
                     run.nearest_car = run.nearest_car.min(distance);
                 }
             }
@@ -146,8 +146,8 @@ fn play(timeline : &mut Timeline, bot_count : u8, ticks : u32, params : &BotPara
 
 // One bot climbs through the first features of a place scene's seed without dying.
 fn assert_climbs(seed : &str, rows : i32, ticks : u32) {
-    let mut timeline = start_round(seed, 1);
-    let runs = play(&mut timeline, 1, ticks, &BotParams::default());
+    let mut sim = start_round(seed, 1);
+    let runs = play(&mut sim, 1, ticks, &BotParams::default());
     let run = &runs[0];
     println!("{} {:?}", seed, run);
     assert!(run.died_at.is_none(), "bot died on seed {}: {:?}", seed, run);
@@ -183,8 +183,8 @@ fn survey() {
     let mut climbed = 0;
     for i in 0..30 {
         let seed = format!("survey{}", i);
-        let mut timeline = start_round(&seed, 1);
-        let runs = play(&mut timeline, 1, 3600, &params);
+        let mut sim = start_round(&seed, 1);
+        let runs = play(&mut sim, 1, 3600, &params);
         let run = &runs[0];
         if run.died_at.is_some() {
             deaths += 1;
@@ -201,7 +201,7 @@ fn survey() {
 fn think_timing() {
     let params = BotParams::default();
     for seed in ["survey9", "survey25", "r3"] {
-        let mut timeline = start_round(seed, 1);
+        let mut sim = start_round(seed, 1);
         let mut search = BotSearch::new();
         let mut bot = Bot::new(PlayerId(1), params);
         let mut total = std::time::Duration::ZERO;
@@ -212,7 +212,7 @@ fn think_timing() {
         let mut edge_ticks = 0u64;
         for _ in 0..3600 {
             let start = std::time::Instant::now();
-            let input = search.think(&mut bot, timeline.top_state(), &timeline.map);
+            let input = search.think(&mut bot, (&sim.state), &sim.map);
             let took = start.elapsed();
             match search.last.outcome {
                 ThinkOutcome::Idle => {}
@@ -229,7 +229,7 @@ fn think_timing() {
             }
             let mut inputs = PlayerInputs::new();
             inputs.set(PlayerId(1), input);
-            timeline.tick(Some(inputs), TICK_INTERVAL_US);
+            sim.tick(inputs);
         }
         println!("{:10} searches {} (follows {}) mean {:?} max {:?} edge ticks per search {} | worst {:?}", seed, searches, follows, total / searches.max(1), max,
             edge_ticks / searches.max(1) as u64, worst);
@@ -254,11 +254,11 @@ fn four_bots_with(label : &str, params : &BotParams) {
     let mut config = GameConfig::default();
     config.bypass_lobby = true;
 
-    let mut timeline = Timeline::from_seed(config, "four_bots");
+    let mut sim = Sim::from_seed(config, "four_bots");
     let mut bots = Vec::new();
     for i in 0..4u8 {
         let id = PlayerId(i + 1);
-        timeline.add_player(id, Pos::new_coord(5 + i as i32 * 2, 10));
+        sim.add_player(id, Pos::new_coord(5 + i as i32 * 2, 10));
         bots.push(Bot::new(id, *params));
     }
     let mut search = BotSearch::new();
@@ -274,12 +274,12 @@ fn four_bots_with(label : &str, params : &BotParams) {
     for tick in 0..20000u32 {
         let mut inputs = PlayerInputs::new();
         for bot in bots.iter_mut() {
-            let input = search.think(bot, timeline.top_state(), &timeline.map);
+            let input = search.think(bot, (&sim.state), &sim.map);
             inputs.set(bot.player_id, input);
         }
-        timeline.tick(Some(inputs), TICK_INTERVAL_US);
+        sim.tick(inputs);
 
-        let top = timeline.top_state();
+        let top = (&sim.state);
         let fst = &top.rules_state.fst;
         if fst.get_round_id() != last_round {
             if last_round != 0 {
@@ -320,11 +320,11 @@ fn four_bots_with(label : &str, params : &BotParams) {
 fn debug_four_bot_deaths() {
     let mut config = GameConfig::default();
     config.bypass_lobby = true;
-    let mut timeline = Timeline::from_seed(config, "four_bots");
+    let mut sim = Sim::from_seed(config, "four_bots");
     let mut bots = Vec::new();
     for i in 0..4u8 {
         let id = PlayerId(i + 1);
-        timeline.add_player(id, Pos::new_coord(5 + i as i32 * 2, 10));
+        sim.add_player(id, Pos::new_coord(5 + i as i32 * 2, 10));
         bots.push(Bot::new(id, BotParams::default()));
     }
     let mut search = BotSearch::new();
@@ -334,16 +334,16 @@ fn debug_four_bot_deaths() {
         let mut inputs = PlayerInputs::new();
         let mut line = format!("t{}", tick);
         for bot in bots.iter_mut() {
-            let input = search.think(bot, timeline.top_state(), &timeline.map);
+            let input = search.think(bot, (&sim.state), &sim.map);
             inputs.set(bot.player_id, input);
-            if let Some(p) = timeline.top_state().get_player(bot.player_id) {
+            if let Some(p) = (&sim.state).get_player(bot.player_id) {
                 let ms = match p.move_state { MoveState::Stationary => "still".to_string(), MoveState::Moving(m) => format!("->{:?} push {:?}/{:?}", m.target, m.push_info.pushing, m.push_info.pushed_by) };
                 line += &format!(" | p{} {:?} {} in:{:?} {:?}", bot.player_id.0, p.pos, ms, input, search.last.outcome);
             }
         }
         history.push(line.replace("Coord(CoordPos { x: ", "(").replace(" }) ", ") ").replace("Lillipad(LillipadId { id: ", "L(").replace(", round_id: 1 })", ")"));
-        timeline.tick(Some(inputs), TICK_INTERVAL_US);
-        let fst = &timeline.top_state().rules_state.fst;
+        sim.tick(inputs);
+        let fst = &(&sim.state).rules_state.fst;
         if let CrossyRulesetFST::Round(_) | CrossyRulesetFST::RoundCooldown(_) = fst {
             for i in 0..4 {
                 let alive = fst.get_player_alive(PlayerId(i as u8 + 1)) == AliveState::Alive;
@@ -363,8 +363,8 @@ fn debug_four_bot_deaths() {
 }
 
 fn one_bot(seed : &str, params : &BotParams, ticks : u32) -> BotRun {
-    let mut timeline = start_round(seed, 1);
-    let mut runs = play(&mut timeline, 1, ticks, params);
+    let mut sim = start_round(seed, 1);
+    let mut runs = play(&mut sim, 1, ticks, params);
     runs.remove(0)
 }
 
@@ -459,24 +459,24 @@ fn survey_imperfect() {
 
 // Round 1 on rt10 (a river straight above the start line, row 11), with the bot (player 1) and an idle player 2 put
 // where given.
-fn bank_scene(bot_at : CoordPos, idle_at : CoordPos) -> Timeline {
-    let mut timeline = start_round("rt10", 2);
-    let state = timeline.top_state_mut_unsafe();
+fn bank_scene(bot_at : CoordPos, idle_at : CoordPos) -> Sim {
+    let mut sim = start_round("rt10", 2);
+    let state = (&mut sim.state);
     state.get_player_mut(PlayerId(1)).unwrap().reset_to_pos(Pos::Coord(bot_at));
     state.get_player_mut(PlayerId(2)).unwrap().reset_to_pos(Pos::Coord(idle_at));
-    timeline
+    sim
 }
 
 // The tick the idle player 2 dies on, if they do within `ticks`, with player 1 a bot with `params`.
 fn idle_dies(params : &BotParams, bot_at : CoordPos, ticks : u32) -> Option<u32> {
-    let mut timeline = bank_scene(bot_at, CoordPos::new(9, 12));
+    let mut sim = bank_scene(bot_at, CoordPos::new(9, 12));
     let mut search = BotSearch::new();
     let mut bot = Bot::new(PlayerId(1), *params);
     for tick in 1..=ticks {
         let mut inputs = PlayerInputs::new();
-        inputs.set(PlayerId(1), search.think(&mut bot, timeline.top_state(), &timeline.map));
-        timeline.tick(Some(inputs), TICK_INTERVAL_US);
-        if timeline.top_state().rules_state.fst.get_player_alive(PlayerId(2)) != AliveState::Alive {
+        inputs.set(PlayerId(1), search.think(&mut bot, (&sim.state), &sim.map));
+        sim.tick(inputs);
+        if (&sim.state).rules_state.fst.get_player_alive(PlayerId(2)) != AliveState::Alive {
             return Some(tick);
         }
     }
@@ -503,12 +503,12 @@ fn aggressive_bot_pushes_someone_into_the_river() {
 // Ticks the bot spends on the bank tiles the idle player behind it could push it into the river from (x 8 to 10:
 // from where they stand, or one hop away), before it's on the river.
 fn ticks_in_reach(params : &BotParams) -> u32 {
-    let mut timeline = bank_scene(CoordPos::new(9, 12), CoordPos::new(9, 13));
+    let mut sim = bank_scene(CoordPos::new(9, 12), CoordPos::new(9, 13));
     let mut search = BotSearch::new();
     let mut bot = Bot::new(PlayerId(1), *params);
     let mut in_reach = 0;
     for _ in 0..600 {
-        let player = *timeline.top_state().get_player(PlayerId(1)).unwrap();
+        let player = *(&sim.state).get_player(PlayerId(1)).unwrap();
         if let Pos::Coord(coord) = player.pos {
             if coord.y < 12 {
                 break;
@@ -522,8 +522,8 @@ fn ticks_in_reach(params : &BotParams) -> u32 {
         }
 
         let mut inputs = PlayerInputs::new();
-        inputs.set(PlayerId(1), search.think(&mut bot, timeline.top_state(), &timeline.map));
-        timeline.tick(Some(inputs), TICK_INTERVAL_US);
+        inputs.set(PlayerId(1), search.think(&mut bot, (&sim.state), &sim.map));
+        sim.tick(inputs);
     }
     in_reach
 }
@@ -577,7 +577,7 @@ fn churn() {
 fn churn_with(label : &str, params : &BotParams) {
     println!("{}:", label);
     let params = *params;
-    let mut timeline = start_round("survey0", 4);
+    let mut sim = start_round("survey0", 4);
     let mut search = BotSearch::new();
     let mut bots = Vec::new();
     for i in 0..3u8 {
@@ -603,7 +603,7 @@ fn churn_with(label : &str, params : &BotParams) {
     let mut ns_per_tick : Vec<f64> = Vec::new();
     for _ in 0..ticks {
         for bot in bots.iter() {
-            if timeline.top_state().rules_state.fst.get_player_alive(bot.player_id) == AliveState::Alive {
+            if (&sim.state).rules_state.fst.get_player_alive(bot.player_id) == AliveState::Alive {
                 alive_ticks += 1;
             }
         }
@@ -611,7 +611,7 @@ fn churn_with(label : &str, params : &BotParams) {
         let mut tick_time = std::time::Duration::ZERO;
         for bot in bots.iter_mut() {
             let start = std::time::Instant::now();
-            let input = search.think(bot, timeline.top_state(), &timeline.map);
+            let input = search.think(bot, (&sim.state), &sim.map);
             let took = start.elapsed();
             tick_time += took;
             inputs.set(bot.player_id, input);
@@ -645,7 +645,7 @@ fn churn_with(label : &str, params : &BotParams) {
         }
         total += tick_time;
         worst_tick = worst_tick.max(tick_time);
-        timeline.tick(Some(inputs), TICK_INTERVAL_US);
+        sim.tick(inputs);
     }
 
     println!("{} ticks: mean {:?} a tick, worst {:?}; {} searches ({:.1} a second)", ticks, total / ticks, worst_tick, searches, searches as f64 * 60.0 / ticks as f64);
@@ -668,14 +668,14 @@ fn churn_with(label : &str, params : &BotParams) {
 #[ignore]
 fn tick_cost() {
     for players in [1u8, 4] {
-        let mut timeline = start_round("survey0", players);
+        let mut sim = start_round("survey0", players);
         let mut search = BotSearch::new();
         let mut bot = Bot::new(PlayerId(1), BotParams::default());
         let mut time = std::time::Duration::ZERO;
         let mut ticks = 0u64;
         for _ in 0..1800 {
             let start = std::time::Instant::now();
-            let input = search.think(&mut bot, timeline.top_state(), &timeline.map);
+            let input = search.think(&mut bot, (&sim.state), &sim.map);
             let took = start.elapsed();
             if search.last.replan.is_some() {
                 time += took;
@@ -683,7 +683,7 @@ fn tick_cost() {
             }
             let mut inputs = PlayerInputs::new();
             inputs.set(PlayerId(1), input);
-            timeline.tick(Some(inputs), TICK_INTERVAL_US);
+            sim.tick(inputs);
         }
         println!("{} players: {} ticks searched in {:?}: {:.0}ns a tick", players, ticks, time, time.as_nanos() as f64 / ticks.max(1) as f64);
     }
@@ -693,22 +693,22 @@ fn tick_cost() {
 #[test]
 #[ignore]
 fn field_cost() {
-    let mut timeline = start_round("survey9", 1);
-    timeline.map.generate_ahead(1, -100);
+    let mut sim = start_round("survey9", 1);
+    sim.map.generate_ahead(1, -100);
     let mut search = BotSearch::new();
-    let state = timeline.top_state();
+    let state = (&sim.state);
     let start = std::time::Instant::now();
     let mut builds = 0;
     for screen_y in (-60..0).rev() {
         search.field.built_for = None;
-        search.field.build(&timeline.map, &state.rules_state, state.time_us, screen_y - FIELD_ROWS_ABOVE_SCREEN, 48);
+        search.field.build(&sim.map, &state.rules_state, state.frame_id, screen_y - FIELD_ROWS_ABOVE_SCREEN, 48);
         builds += 1;
     }
     println!("field build: {:?} each", start.elapsed() / builds);
 
     // How many sweeps relaxing takes.
     search.field.built_for = None;
-    search.field.build(&timeline.map, &state.rules_state, state.time_us, -30 - FIELD_ROWS_ABOVE_SCREEN, 48);
+    search.field.build(&sim.map, &state.rules_state, state.frame_id, -30 - FIELD_ROWS_ABOVE_SCREEN, 48);
     let tiles = 48 * FIELD_COLS;
     let mut sweeps = 0;
     loop {
@@ -728,34 +728,34 @@ fn field_cost() {
 fn countdown(params : &BotParams) -> (Vec<u32>, Vec<CoordPos>) {
     let mut config = GameConfig::default();
     config.bypass_lobby = true;
-    let mut timeline = Timeline::from_seed(config, "r2");
+    let mut sim = Sim::from_seed(config, "r2");
     let mut bots = Vec::new();
     for i in 0..2u8 {
-        timeline.add_player(PlayerId(i + 1), Pos::new_coord(5 + i as i32 * 2, 10));
+        sim.add_player(PlayerId(i + 1), Pos::new_coord(5 + i as i32 * 2, 10));
         bots.push(Bot::new(PlayerId(i + 1), *params));
     }
     for _ in 0..2000 {
-        if let CrossyRulesetFST::RoundWarmup(_) = timeline.top_state().rules_state.fst {
+        if let CrossyRulesetFST::RoundWarmup(_) = (&sim.state).rules_state.fst {
             break;
         }
-        timeline.tick(None, TICK_INTERVAL_US);
+        sim.tick(PlayerInputs::default());
     }
 
     let mut search = BotSearch::new();
     let mut hops = vec![0u32; 2];
     let mut tiles = Vec::new();
-    while let CrossyRulesetFST::RoundWarmup(_) = timeline.top_state().rules_state.fst {
+    while let CrossyRulesetFST::RoundWarmup(_) = (&sim.state).rules_state.fst {
         let mut inputs = PlayerInputs::new();
         for (i, bot) in bots.iter_mut().enumerate() {
-            let input = search.think(bot, timeline.top_state(), &timeline.map);
+            let input = search.think(bot, (&sim.state), &sim.map);
             if input != Input::None {
                 hops[i] += 1;
             }
             inputs.set(bot.player_id, input);
         }
-        timeline.tick(Some(inputs), TICK_INTERVAL_US);
+        sim.tick(inputs);
         for bot in bots.iter() {
-            if let Pos::Coord(coord) = timeline.top_state().get_player(bot.player_id).unwrap().pos {
+            if let Pos::Coord(coord) = (&sim.state).get_player(bot.player_id).unwrap().pos {
                 tiles.push(coord);
             }
         }

@@ -531,7 +531,7 @@ fn record_map_rows(run: &mut TestRun, client: &Client, snapshot: &Snapshot) {
         if rows.contains_key(&y) {
             continue;
         }
-        let row = client.timeline.map.get_row(snapshot.round, y);
+        let row = client.timeline.map().get_row(snapshot.round, y);
         rows.insert(y, row_type_name(&row.row_type));
     }
 }
@@ -551,7 +551,7 @@ fn death_cause(client: &Client, snapshot: &Snapshot, player: &PlayerSnapshot) ->
         return "screen";
     }
 
-    match client.timeline.map.get_row(snapshot.round, y).row_type {
+    match client.timeline.map().get_row(snapshot.round, y).row_type {
         RowType::River(_) | RowType::LobbyRiver => "river",
         RowType::Road(_) => "road",
         _ => "other",

@@ -1,0 +1,15 @@
+[package]
+name = "crossy_rollback"
+version = "0.1.0"
+edition = "2021"
+
+# Rollback sessions over core: each peer predicts the others' inputs, and rewinds and replays when the real ones
+# arrive. No IO: the caller moves messages between sessions (a fake network in tests, sockets in the game).
+
+[dependencies]
+crossy_multi_core = { path = "../core" }
+bincode = "1.3"
+
+# As in windows/Cargo.toml: the simulation is several times slower unoptimised, and it costs nothing in build time.
+[profile.dev.package.crossy_multi_core]
+opt-level = 3

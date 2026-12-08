@@ -1,4 +1,5 @@
-use crossy_multi_core::{bot::{Bot, BotSearch}, crossy_ruleset::{player_in_lobby_ready_zone, AliveState, CrossyRulesetFST}, game, map::RowType, math::V2, player::PlayerStatePublic, timeline::{Timeline, TICK_INTERVAL_US}, CoordPos, GameState, Input, PlayerId, PlayerInputs, Pos};
+use crossy_multi_core::{bot::{Bot, BotSearch}, crossy_ruleset::{player_in_lobby_ready_zone, AliveState, CrossyRulesetFST}, game, map::RowType, math::V2, player::{PlayerStatePublic, MOVE_TICKS}, CoordPos, GameState, Input, PlayerId, PlayerInputs, Pos};
+use crossy_rollback::Timeline;
 use froggy_rand::FroggyRand;
 use strum_macros::EnumString;
 
@@ -28,7 +29,6 @@ pub struct PlayerLocal {
     pub antenna: Option<crate::antenna::Antenna>,
 }
 
-const MOVE_T : i32 = 7 * (1000 * 1000 / 60);
 const PLAYER_FRAME_COUNT: i32 = 5;
 
 #[derive(Default)]
@@ -211,7 +211,7 @@ impl PlayerInputController {
             let params = crate::bot_config::bot_config().to_params();
             for bot in self.bots.iter_mut() {
                 bot.params = params;
-                let input = search.think(bot, timeline.top_state(), &timeline.map);
+                let input = search.think(bot, timeline.top_state(), timeline.map());
                 let mut registration = Some(bot.player_id);
                 Self::process_input(&mut registration, input, &mut player_inputs, timeline, players_local, outfit_switchers, &mut new_players, None, None);
             }
@@ -255,7 +255,9 @@ impl PlayerInputController {
         if let Some(new_id) = top.player_states.next_free() {
             *id_registration = Some(new_id);
 
-            let rand = FroggyRand::new(timeline.len() as u64);
+            // @Hack The old Timeline's history length (it kept 512 states), so joins spawn where they always have.
+            let history_len = (timeline.top_frame() as u64 + 1).min(512);
+            let rand = FroggyRand::new(history_len);
             let new_skin = Skin::rand_not_overlapping(rand, &players_local.inner, &outfit_switchers.inner);
             let pos = lobby_spawn_pos_no_overlapping(rand, &players_local.inner);
 
@@ -263,7 +265,7 @@ impl PlayerInputController {
 
 
             let top = timeline.top_state();
-            let player_state = top.player_states.get(new_id).unwrap().to_public(top.get_round_id(), top.time_us, &timeline.map, &top.rules_state.fst);
+            let player_state = top.player_states.get(new_id).unwrap().to_public(top.get_round_id(), top.frame_id, timeline.map(), &top.rules_state.fst);
             let player_local = players_local.create(Pos::Absolute(V2::default()));
             player_local.set_from(&player_state);
             player_local.update_inputs(&*timeline, player_inputs, input);
@@ -547,7 +549,7 @@ impl PlayerLocal {
         let mut x: f32 = 0.0;
         let mut y: f32 = 0.0;
         if (player_state.moving) {
-            let tt = (player_state.remaining_move_dur as f32 / MOVE_T as f32);
+            let tt = (player_state.remaining_move_ticks as f32 / MOVE_TICKS as f32);
             let lerp_t = 1.0 - tt;
 
             let x1 = player_state.t_x as f32;
@@ -681,7 +683,7 @@ impl PlayerLocal {
         };
 
         let top_state = timeline.top_state();
-        let row = timeline.map.get_row(top_state.rules_state.fst.get_round_id(), y);
+        let row = timeline.map().get_row(top_state.rules_state.fst.get_round_id(), y);
         match row.row_type {
             RowType::River(_) | RowType::LobbyRiver => {
                 // Drowning.
