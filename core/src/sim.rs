@@ -27,6 +27,12 @@ impl Sim {
         self.generate_map_ahead();
     }
 
+    // Replaces the state with another (from elsewhere: a rollback session's present), generating the map ahead of it.
+    pub fn set_state(&mut self, state : &GameState) {
+        self.state.clone_from(state);
+        self.generate_map_ahead();
+    }
+
     pub fn add_player(&mut self, player_id : PlayerId, pos : Pos) {
         self.state = self.state.add_player(player_id, pos);
     }

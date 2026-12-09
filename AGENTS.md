@@ -46,6 +46,7 @@ Arguments (parsed in `windows/src/launch_args.rs`; everything but `--debug` is i
 - `--capture <mark>[+N],...` (or `all`), `--screen`, `--region x,y,w,h` — with `--test`, save captures at marks: the 160x160 framebuffer (pixel), or after the screen shader at 1000x800 (`--screen`), cropped to a framebuffer region.
 - `--record <file.rtt> --seed <seed> [--start title|lobby|round] [--controllers <n>]` — play normally and save every press as a test input file on exit.
 - `--ticks-per-frame <n>` — simulation ticks per window update (default 1; 16 for `--test`).
+- `--net <peer> [--net-peers a:port,b:port,..] [--net-device arrows|wasd|pad0..3] [--net-bot] [--net-delay-ms n] [--net-jitter-ms n] [--net-loss 0..1]` — a networked game over UDP (`windows/src/net_game.rs`, a `crossy_rollback::Session`): one window per peer, peer 0 the coordinator, one player each, straight into a round; `--seed` must match (default `net`); the fake delay, jitter and loss apply to what that window sends. Default peers are `127.0.0.1:7000,127.0.0.1:7001`, so `--net 0` and `--net 1` in two windows is a local game. Status lines (`net: ...`) go to the console and the terminal. See `docs/rollback.md`.
 - `-c <command> <command> ...` — console commands run before the first tick, one per argument. Must be last.
 
 Ticks are `Client::tick`s (60 a second), numbered from 1 after setup; with one tick per frame they're the same as frames.

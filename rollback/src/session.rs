@@ -319,6 +319,11 @@ impl Session {
         self.removed
     }
 
+    // We've had a message from this peer.
+    pub fn heard_from(&self, peer : PeerId) -> bool {
+        self.remotes[peer.0 as usize].their_clock > 0
+    }
+
     pub fn rtt(&self, peer : PeerId) -> Option<f32> {
         self.remotes[peer.0 as usize].rtt
     }

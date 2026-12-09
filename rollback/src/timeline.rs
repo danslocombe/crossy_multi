@@ -159,6 +159,13 @@ impl Timeline {
         top - restore
     }
 
+    // Shows another state as the top (a networked client draws its session's present, which owns the real
+    // timeline). The history is left stale: nothing can be corrected after this.
+    pub fn show_state(&mut self, state : &GameState) {
+        self.sim.set_state(state);
+        self.first_corrected = None;
+    }
+
     // Local games only: a player added outside the simulation can't be replayed.
     pub fn add_player(&mut self, player_id : PlayerId, pos : Pos) {
         self.sim.add_player(player_id, pos);

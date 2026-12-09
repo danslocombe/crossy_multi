@@ -23,6 +23,15 @@
 //   --start title|lobby|round  Where tick 1 begins for --record (default lobby).
 //   --controllers <n>          Players joined by --start round for --record (default 2).
 //   --perf-log <path>          Write the debug events' timings (and entity counts) every 60 frames, see perf_log.rs.
+//   --net <peer>               A networked game (net_game.rs): this window is that peer (0 is the coordinator).
+//                              Straight into a round with one player per peer. --seed must match (default 'net').
+//   --net-peers <a,b,..>       Every peer's address:port, the same in every window (default
+//                              127.0.0.1:7000,127.0.0.1:7001).
+//   --net-device <device>      What drives this window's player: arrows (default), wasd, pad0..pad3.
+//   --net-bot                  A bot drives this window's player.
+//   --net-delay-ms <ms>        Fake latency on what this window sends (one way), plus up to
+//   --net-jitter-ms <ms>       this much more per message,
+//   --net-loss <0..1>          and this chance of losing each message.
 //   -c <command>...            Console commands to run before the first tick, one per argument. Must be last.
 
 #[cfg(feature = "publish")]
@@ -83,6 +92,13 @@ pub struct LaunchArgs {
     pub start: Option<String>,
     pub controllers: Option<i64>,
     pub perf_log: Option<String>,
+    pub net: Option<usize>,
+    pub net_peers: Option<String>,
+    pub net_device: Option<String>,
+    pub net_bot: bool,
+    pub net_delay_ms: u32,
+    pub net_jitter_ms: u32,
+    pub net_loss: f32,
     pub commands: Vec<String>,
 }
 
@@ -168,6 +184,39 @@ impl LaunchArgs {
                 parsed.start = Some(next.unwrap().clone());
                 i += 1;
             }
+            else if arg.eq_ignore_ascii_case("--net") && next.is_some() {
+                match next.unwrap().parse::<usize>() {
+                    Ok(peer) => parsed.net = Some(peer),
+                    Err(_) => println!("Expected a peer number after --net, got '{}'", next.unwrap()),
+                }
+                i += 1;
+            }
+            else if arg.eq_ignore_ascii_case("--net-peers") && next.is_some() {
+                parsed.net_peers = Some(next.unwrap().clone());
+                i += 1;
+            }
+            else if arg.eq_ignore_ascii_case("--net-device") && next.is_some() {
+                parsed.net_device = Some(next.unwrap().clone());
+                i += 1;
+            }
+            else if arg.eq_ignore_ascii_case("--net-bot") {
+                parsed.net_bot = true;
+            }
+            else if arg.eq_ignore_ascii_case("--net-delay-ms") && next.is_some() {
+                parsed.net_delay_ms = parse_positive(arg, next.unwrap()).unwrap_or(0) as u32;
+                i += 1;
+            }
+            else if arg.eq_ignore_ascii_case("--net-jitter-ms") && next.is_some() {
+                parsed.net_jitter_ms = parse_positive(arg, next.unwrap()).unwrap_or(0) as u32;
+                i += 1;
+            }
+            else if arg.eq_ignore_ascii_case("--net-loss") && next.is_some() {
+                match next.unwrap().parse::<f32>() {
+                    Ok(loss) if loss >= 0.0 && loss <= 1.0 => parsed.net_loss = loss,
+                    _ => println!("Expected a chance 0 to 1 after --net-loss, got '{}'", next.unwrap()),
+                }
+                i += 1;
+            }
             else if arg.eq_ignore_ascii_case("--controllers") && next.is_some() {
                 parsed.controllers = parse_positive(arg, next.unwrap());
                 i += 1;
@@ -180,6 +229,49 @@ impl LaunchArgs {
         }
 
         parsed
+    }
+
+    // The networked game asked for, None if not (or the arguments don't make sense, which is logged).
+    pub fn net_args(&self) -> Option<crate::net_game::NetArgs> {
+        let local_peer = self.net?;
+
+        let peers_text = match self.net_peers.as_ref() {
+            Some(text) => text.clone(),
+            None => "127.0.0.1:7000,127.0.0.1:7001".to_owned(),
+        };
+        let mut peers = Vec::new();
+        for part in peers_text.split(',') {
+            match part.trim().parse::<std::net::SocketAddr>() {
+                Ok(addr) => peers.push(addr),
+                Err(_) => {
+                    println!("Expected --net-peers address:port,address:port,.. got '{}'", part);
+                    return None;
+                }
+            }
+        }
+
+        let device = match self.net_device.as_deref() {
+            None | Some("arrows") => crate::input::InputDevice::Arrows,
+            Some("wasd") => crate::input::InputDevice::Wasd,
+            Some("pad0") => crate::input::InputDevice::Pad(0),
+            Some("pad1") => crate::input::InputDevice::Pad(1),
+            Some("pad2") => crate::input::InputDevice::Pad(2),
+            Some("pad3") => crate::input::InputDevice::Pad(3),
+            Some(other) => {
+                println!("Expected --net-device arrows, wasd or pad0..pad3, got '{}'", other);
+                return None;
+            }
+        };
+
+        Some(crate::net_game::NetArgs {
+            local_peer,
+            peers,
+            delay_ms : self.net_delay_ms,
+            jitter_ms : self.net_jitter_ms,
+            loss : self.net_loss,
+            bot : self.net_bot,
+            device,
+        })
     }
 
     pub fn ticks_per_frame(&self) -> i64 {

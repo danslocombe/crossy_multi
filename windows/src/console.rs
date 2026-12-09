@@ -41,6 +41,11 @@ fn write(line: String, line_type: LineType) {
 static mut g_console: MaybeUninit<Console<Client>> = MaybeUninit::uninit();
 static mut g_console_initialized: bool = false;
 
+// Once it is, lines go to the console (and log.txt) instead of stdout.
+pub fn initialized() -> bool {
+    unsafe { g_console_initialized }
+}
+
 pub fn init_console() {
     let commands = vec![
         Command::new("help", Box::new(do_help)),

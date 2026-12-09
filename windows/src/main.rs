@@ -74,6 +74,7 @@ mod reflection;
 mod scene;
 mod bloom;
 mod water;
+mod net_game;
 mod river_life;
 
 #[cfg(feature = "steam")]
@@ -250,8 +251,11 @@ fn main() {
 
         let framebuffer = raylib_sys::LoadRenderTexture(160, 160);
 
+        let net_args = launch_args.net_args();
         let mut seed = match launch_args.seed.as_ref() {
             Some(seed) => seed.clone(),
+            // Every window of a networked game needs the same map.
+            None if net_args.is_some() => "net".to_owned(),
             None => shitty_rand_seed(),
         };
         if let Some(script) = test_script.as_ref() {
@@ -280,6 +284,14 @@ fn main() {
         if recording {
             functional_test::setup(&mut client, record_start, record_controllers);
             scripted_input::start_recording();
+        }
+
+        if let Some(net_args) = net_args.as_ref() {
+            client.start_net(net_args);
+            let title = format!("Road Toads - net peer {}", net_args.local_peer);
+            if let Ok(title) = std::ffi::CString::new(title) {
+                raylib_sys::SetWindowTitle(title.as_ptr());
+            }
         }
 
         for command in launch_args.commands.iter() {

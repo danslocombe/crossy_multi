@@ -143,12 +143,34 @@ session lasts the life of the lobby; machines come and go inside it.
 - A roster event can't wait for the coordinator to advance (the peer being removed may be what's stalling it), so
   a stalled coordinator writes it in an input ahead of its simulation.
 
+## In the game (`--net`)
+
+`windows/src/net_game.rs`: a `Session` over a non-blocking UDP socket, one per window. `Client::tick` gives it
+this window's player's input (the device's usual buffering, or a bot) and shows `session.state()` in the client's
+timeline (`Timeline::show_state`), which everything draws from; players in the state without an entity get one
+(skin by id). Every peer is in from the start with one player, straight into a round.
+
+```
+roadtoads --net 0                      # window A, the coordinator, arrows
+roadtoads --net 1 --net-device pad0    # window B
+roadtoads --net 1 --net-bot --net-delay-ms 60 --net-jitter-ms 20 --net-loss 0.02
+```
+
+- The keyboard only reaches the focused window; gamepads reach both. One person can play window A on the
+  keyboard against `--net-bot` in window B.
+- `--net-delay-ms`, `--net-jitter-ms`, `--net-loss` fake a slower network on what that window sends (each way, so
+  set them in both windows). An outside tool works too if it can affect loopback traffic.
+- The console (backtick, or on screen with `--debug`) and the terminal get `net: connected to peer N`, a status
+  line every two seconds (frame, confirmed frame, round trip per peer, rollbacks, stalls, message size) and
+  `net: DESYNC` if peers' checksums of a confirmed frame ever differ.
+
 ## Not done yet
 
 - Coordinator migration: if peer 0 leaves, the session ends for everyone. Steam lobbies hand ownership on; a new
   coordinator would need the stable-frame reports and to carry on the roster.
 - Rejoining with the same peer id after being removed.
-- A real transport: localhost UDP, then Steam networking (the harness has the fake one). Peer ids are lobby slots.
-- The client: drawing from a session, and what effects do when a rollback undoes what they showed. Skins are
-  client-only (they'd need to be in the inputs or state).
+- Steam networking (UDP between windows works, below). Peer ids are lobby slots.
+- In the game: joining a networked game from the lobby (it starts straight into a round with a fixed roster),
+  pausing (a paused window stalls everyone), skins (client-only: by player id for now), and what effects do when a
+  rollback undoes what they showed (a death that didn't happen still played its animation).
 - Feel: a disconnect stalls everyone for the timeout (3s); maybe shorter, or a "waiting for..." message.

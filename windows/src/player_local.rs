@@ -44,6 +44,10 @@ pub struct PlayerInputController {
     // Players driven by bots (core's bot.rs) instead of a device, and the search they share (made with the first).
     bots: Vec<Bot>,
     bot_search: Option<Box<BotSearch>>,
+
+    // A networked game (net_game.rs) has its players from the start: pressing a button on another device doesn't
+    // join a new one.
+    pub joins_disabled: bool,
 }
 
 impl PlayerInputController {
@@ -69,6 +73,28 @@ impl PlayerInputController {
         }
         self.bots.push(Bot::new(player_id, crate::bot_config::bot_config().to_params()));
         Some(player_id)
+    }
+
+    // Binds a device to a player that already exists (a networked game's own player).
+    pub fn bind(&mut self, device: InputDevice, player_id: PlayerId) {
+        match device {
+            InputDevice::Arrows => self.arrow_key_player = Some(player_id),
+            InputDevice::Wasd => self.wasd_player = Some(player_id),
+            InputDevice::Pad(i) => self.controller_a_players[i as usize] = Some(player_id),
+        }
+    }
+
+    // A bot drives a player that already exists (a networked game's own player).
+    pub fn bind_bot(&mut self, player_id: PlayerId, players_local: &mut EntityContainer<PlayerLocal>) {
+        if self.bot_search.is_none() {
+            self.bot_search = Some(Box::new(BotSearch::new()));
+        }
+        for player in players_local.inner.iter_mut() {
+            if player.player_id == player_id {
+                player.antenna = Some(crate::antenna::Antenna::new(player.antenna_root(), player.x_flip));
+            }
+        }
+        self.bots.push(Bot::new(player_id, crate::bot_config::bot_config().to_params()));
     }
 
     pub fn bot_count(&self) -> usize {
@@ -160,12 +186,16 @@ impl PlayerInputController {
 
         {
             let arrow_input = crate::input::arrow_game_input();
-            Self::process_input(&mut self.arrow_key_player, arrow_input, &mut player_inputs, timeline, players_local, outfit_switchers, &mut new_players, None, None);
+            if !self.joins_disabled || self.arrow_key_player.is_some() {
+                Self::process_input(&mut self.arrow_key_player, arrow_input, &mut player_inputs, timeline, players_local, outfit_switchers, &mut new_players, None, None);
+            }
         }
 
         {
             let wasd_input = crate::input::wasd_game_input();
-            Self::process_input(&mut self.wasd_player, wasd_input, &mut player_inputs, timeline, players_local, outfit_switchers, &mut new_players, None, None);
+            if !self.joins_disabled || self.wasd_player.is_some() {
+                Self::process_input(&mut self.wasd_player, wasd_input, &mut player_inputs, timeline, players_local, outfit_switchers, &mut new_players, None, None);
+            }
         }
 
         if (crate::input::using_steam_input()) {
@@ -182,7 +212,7 @@ impl PlayerInputController {
                         }
                     }
                     else {
-                        if input != Input::None{
+                        if input != Input::None && !self.joins_disabled {
                             if let Some(i) = self.steam_input_players.find_next_free() {
                                 let mut registration = None;
                                 if let Some(pid) = Self::create_player(&mut registration, input, &mut player_inputs, timeline, players_local, outfit_switchers, &mut new_players, None, Some(controller_id)) {
@@ -202,7 +232,9 @@ impl PlayerInputController {
             for gamepad_id in 0..4
             {
                 let gamepad_input = crate::input::game_input_controller_raylib(gamepad_id);
-                Self::process_input(&mut self.controller_a_players[gamepad_id as usize], gamepad_input, &mut player_inputs, timeline, players_local, outfit_switchers, &mut new_players, Some(gamepad_id), None);
+                if !self.joins_disabled || self.controller_a_players[gamepad_id as usize].is_some() {
+                    Self::process_input(&mut self.controller_a_players[gamepad_id as usize], gamepad_input, &mut player_inputs, timeline, players_local, outfit_switchers, &mut new_players, Some(gamepad_id), None);
+                }
             }
         }
 

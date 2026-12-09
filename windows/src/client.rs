@@ -61,6 +61,9 @@ pub struct Client {
     pub frame_ring_buffer: RingBuffer<Option<Vec<u8>>>,
     pub recording_gif: bool,
     pub recording_gif_name: String,
+
+    // A networked game (net_game.rs, --net): the session owns the game; the timeline shows its present.
+    pub net: Option<crate::net_game::NetGame>,
 }
 
 // The background checkerboard: two alternating colours per row type.
@@ -215,6 +218,81 @@ impl Client {
             frame_ring_buffer: RingBuffer::new_with_value(60 * 60, None),
             recording_gif: false,
             recording_gif_name: String::default(),
+            net: None,
+        }
+    }
+
+    // Starts a networked game (--net): every peer's player in the round from the start, this window's driven by
+    // its device (or a bot), the others' by their windows.
+    pub fn start_net(&mut self, args: &crate::net_game::NetArgs) {
+        let map_seed = self.timeline.map().get_seed();
+        let net = match crate::net_game::NetGame::start(args, map_seed) {
+            Ok(net) => net,
+            Err(e) => {
+                if crate::console::initialized() {
+                    println!("Error: net: {}", e);
+                }
+                crate::console::err(&format!("net: {}", e));
+                return;
+            }
+        };
+
+        self.title_screen = None;
+        self.pause = None;
+        self.timeline.show_state(net.session.state());
+        self.add_missing_players();
+
+        self.player_input_controller.joins_disabled = true;
+        if args.bot {
+            self.player_input_controller.bind_bot(net.local_player, &mut self.entities.players);
+        }
+        else {
+            self.player_input_controller.bind(args.device, net.local_player);
+            if let crate::input::InputDevice::Pad(i) = args.device {
+                for player in self.entities.players.inner.iter_mut() {
+                    if player.player_id == net.local_player {
+                        player.controller_id = Some(i);
+                    }
+                }
+            }
+        }
+
+        let mut lines = vec![format!("net: peer {} of {}, listening on {}, map seed {}; {} drives player {:?}",
+            args.local_peer, args.peers.len(), args.peers[args.local_peer], map_seed,
+            if args.bot { "a bot".to_owned() } else { format!("{:?}", args.device) }, net.local_player)];
+        if args.delay_ms > 0 || args.jitter_ms > 0 || args.loss > 0.0 {
+            lines.push(format!("net: faking {}ms + up to {}ms jitter, {:.0}% loss on what this window sends",
+                args.delay_ms, args.jitter_ms, args.loss * 100.0));
+        }
+        for line in lines.iter() {
+            if crate::console::initialized() {
+                println!("{}", line);
+            }
+            crate::console::info(line);
+        }
+        self.net = Some(net);
+    }
+
+    // A player in the game with nothing drawing it (another window's, in a networked game) gets an entity, with a
+    // skin by id.
+    fn add_missing_players(&mut self) {
+        let top = self.timeline.top_state();
+        for (id, state) in top.player_states.iter() {
+            let mut has_entity = false;
+            for player in self.entities.players.inner.iter() {
+                if player.player_id == id {
+                    has_entity = true;
+                }
+            }
+            if has_entity {
+                continue;
+            }
+
+            let public = state.to_public(top.get_round_id(), top.frame_id, self.timeline.map(), &top.rules_state.fst);
+            let player = self.entities.players.create(Pos::Absolute(V2::default()));
+            player.set_from(&public);
+            let skins = crate::player_local::g_all_skins;
+            player.skin = Skin::from_enum(skins[id.0 as usize % skins.len()]);
         }
     }
 
@@ -304,9 +382,17 @@ impl Client {
         }
 
         let (inputs, new_players) = self.player_input_controller.tick(&mut self.timeline, &mut self.entities.players, &self.entities.outfit_switchers);
-        {
+        if let Some(net) = self.net.as_mut() {
+            let _b = crate::timed_block!("NetTick");
+            net.tick(inputs.get(net.local_player));
+            self.timeline.show_state(net.session.state());
+        }
+        else {
             let _b = crate::timed_block!("TimelineTick");
             self.timeline.tick(inputs);
+        }
+        if self.net.is_some() {
+            self.add_missing_players();
         }
 
         let transitions = {
