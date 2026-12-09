@@ -295,6 +295,34 @@ impl NetGame {
         predicted
     }
 
+    // A short line for the top of the window (main.rs, F2).
+    pub fn overlay_line(&self) -> String {
+        let s = &self.session.stats;
+        let mut line = format!("net peer {}", self.local_peer);
+        if self.session.is_removed() {
+            line.push_str(" | SESSION OVER");
+        }
+        for p in 0..self.args.peers.len() {
+            if p == self.local_peer {
+                continue;
+            }
+            if !self.heard[p] {
+                line.push_str(&format!(" | waiting for peer {}", p));
+                continue;
+            }
+            match self.session.rtt(PeerId(p as u8)) {
+                Some(rtt) => line.push_str(&format!(" | p{} {:.0}ms", p, rtt * MS_PER_TICK)),
+                None => line.push_str(&format!(" | p{} -", p)),
+            }
+        }
+        let mean_rollback = if s.rollbacks > 0 { s.rolled_back_frames as f32 / s.rollbacks as f32 } else { 0.0 };
+        line.push_str(&format!(" | rollbacks {} ({:.1}f) | stalls {}", s.rollbacks, mean_rollback, s.stalled));
+        if s.desyncs > 0 {
+            line.push_str(" | DESYNC");
+        }
+        line
+    }
+
     pub fn status_line(&self) -> String {
         let s = &self.session.stats;
         let mut rtts = String::new();

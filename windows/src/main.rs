@@ -307,6 +307,8 @@ fn main() {
         g_analysis = std::mem::MaybeUninit::new(debug_events::Analysis::new());
         let init_instant = std::time::Instant::now();
         let mut show_analysis = false;
+        // The networked game's status line at the top of the window (F2).
+        let mut show_net_status = true;
         let mut perf_log = match launch_args.perf_log.as_ref() {
             Some(path) => perf_log::PerfLog::create(path),
             None => None,
@@ -448,8 +450,23 @@ fn main() {
                     pause.draw_gui();
                 }
 
+                if !launch_args::PUBLISH && key_pressed(raylib_sys::KeyboardKey::KEY_F2) {
+                    show_net_status = !show_net_status;
+                }
+                // In captures (unlike the console's lines): a networked game's screenshots show how it was going.
+                if let Some(net) = client.net.as_ref() {
+                    if show_net_status {
+                        let line = net.overlay_line();
+                        let width = raylib_sys::MeasureText(c_str_temp(&line), 20);
+                        raylib_sys::DrawRectangle(4, 4, width + 12, 28, raylib_sys::Color { r: 0, g: 0, b: 0, a: 160 });
+                        raylib_sys::DrawText(c_str_temp(&line), 10, 8, 20, WHITE);
+                    }
+                }
+
                 // Before the console so log lines don't end up in captures.
                 if launch_args.should_capture(tick) {
+                    // Text and shapes wait in raylib's batch: draw them before reading the screen back.
+                    raylib_sys::rlDrawRenderBatchActive();
                     capture_frame(&launch_args, tick, &framebuffer);
                 }
 
