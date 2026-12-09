@@ -149,6 +149,45 @@ impl BigTextController {
         });
     }
 
+    // The round's last moments have started (a reaction, reactions.rs): the winner's face and text, or no winner.
+    pub fn announce_round_end(&mut self, winner: Option<PlayerId>, players: &EntityContainer<PlayerLocal>) {
+        let mut winner_player = None;
+        if let Some(winner_id) = winner {
+            winner_player = players.inner.iter().find(|x| x.player_id == winner_id);
+        }
+
+        if let Some(player) = winner_player {
+            self.face = Some(Face {
+                sprite: player.skin.dialogue_sprite,
+                face_pos: big_text_config().face_pos_top,
+                t: 0,
+                letterbox: 0.0,
+                face_scale: 0.0,
+                scale_factor: 0.0,
+                face_x_off: 0.0,
+                image_index: 0,
+                t_end: 120,
+                creator_pos: player.pos * 8.0,
+                close_triggered: false,
+            });
+
+            self.text = Some(BigText {
+                sprite: "winner",
+                image_index: 0,
+                lifetime: 120,
+                offset: V2::default(),
+            })
+        }
+        else {
+            self.text = Some(BigText {
+                sprite: "no_winner",
+                image_index: 0,
+                lifetime: 120,
+                offset: V2::default(),
+            })
+        }
+    }
+
     pub fn tick(&mut self, timeline: &Timeline, players: &EntityContainer<PlayerLocal>, transitions: &StateTransition, new_players: &[PlayerId], camera_y: f32) {
         let rules = &timeline.top_state().rules_state.fst;
 
@@ -245,41 +284,7 @@ impl BigTextController {
             }
 
             if let Some(CrossyRulesetFST::Round(_)) = &self.last_rule_state_fst {
-                // Moving into round end
-
-                if let Some(winner_id) = winner {
-                    // @Hack
-                    let player = players.inner.iter().find(|x| x.player_id == winner_id).unwrap();
-
-                    self.face = Some(Face {
-                        sprite: player.skin.dialogue_sprite,
-                        face_pos: big_text_config().face_pos_top,
-                        t: 0,
-                        letterbox: 0.0,
-                        face_scale: 0.0,
-                        scale_factor: 0.0,
-                        face_x_off: 0.0,
-                        image_index: 0,
-                        t_end: 120,
-                        creator_pos: player.pos * 8.0,
-                        close_triggered: false,
-                    });
-
-                    self.text = Some(BigText {
-                        sprite: "winner",
-                        image_index: 0,
-                        lifetime: 120,
-                        offset: V2::default(),
-                    })
-                }
-                else {
-                    self.text = Some(BigText {
-                        sprite: "no_winner",
-                        image_index: 0,
-                        lifetime: 120,
-                        offset: V2::default(),
-                    })
-                }
+                // Moving into round end: the announcement is a reaction (announce_round_end, reactions.rs).
             }
             else {
                 // Check for death to trigger no winner.

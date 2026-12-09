@@ -381,6 +381,12 @@ impl NetGame {
             return;
         }
         if let Some(complete) = self.session.state_at(self.session.complete_frame()) {
+            // Changing round (the view's in the next, or back at the lobby, before it's certain): everything from
+            // complete, so the scene only changes once it's sure to. Nobody's input matters across the boundary.
+            if complete.get_round_id() != self.session.state().get_round_id() {
+                timeline.show_state(complete);
+                return;
+            }
             timeline.top_state_mut_unsafe().rules_state.clone_from(&complete.rules_state);
         }
     }

@@ -3,7 +3,7 @@ use crossy_rollback::Timeline;
 use froggy_rand::FroggyRand;
 use strum_macros::EnumString;
 
-use crate::{audio, bigtext::BigTextController, client::VisualEffects, console, diff, entities::{create_dust, Bubble, Corpse, Crown, Dust, Entity, EntityContainer, EntityType, IsEntity, OutfitSwitcher}, gamepad_pressed, input::InputDevice, key_pressed, lerp_snap, sprites};
+use crate::{audio, bigtext::BigTextController, client::VisualEffects, console, diff, entities::{Bubble, Corpse, Crown, Entity, EntityContainer, EntityType, IsEntity, OutfitSwitcher}, gamepad_pressed, input::InputDevice, key_pressed, lerp_snap, sprites};
 
 #[derive(Debug)]
 pub struct PlayerLocal {
@@ -14,11 +14,8 @@ pub struct PlayerLocal {
     pub x_flip: bool,
     pub image_index: i32,
     pub buffered_input: Input,
+    // Dead (reactions.rs): no longer drawn, a corpse or bubbles instead.
     pub created_corpse: bool,
-    // The round created_corpse was set in, and the corpse made (hit by a car), so a death a rollback undoes can be
-    // taken back (networked games: see tick).
-    pub corpse_round: u8,
-    pub corpse_entity: Option<i32>,
     // Networked games, other windows' players: a hop first seen late (its input arrived after it started) is drawn
     // from where the player was to the target over the ticks it has left, instead of jumping in partway. The hop
     // being drawn: its start, ticks, and (to tell a new one) the target and ticks left last seen.
@@ -552,8 +549,6 @@ impl PlayerLocal {
             image_index: 0,
             buffered_input: Input::None,
             created_corpse: false,
-            corpse_round: 0,
-            corpse_entity: None,
             smooth_late_hops: false,
             hop_from: V2::default(),
             hop_ticks: 0.0,
@@ -610,9 +605,6 @@ impl PlayerLocal {
         timeline: &Timeline,
         visual_effects: &mut VisualEffects,
         bigtext: &mut BigTextController,
-        dust: &mut EntityContainer<Dust>,
-        bubbles: &mut EntityContainer<Bubble>,
-        corpses: &mut EntityContainer<Corpse>,
         crowns: &mut EntityContainer<Crown>,
         outfit_switchers: &mut EntityContainer<OutfitSwitcher>
     ) {
@@ -708,51 +700,7 @@ impl PlayerLocal {
             }
         }
 
-        if (player_state.moving && !self.moving) {
-            // @Hack
-            let sound = match self.player_id.0 {
-                1 => "move1",
-                2 => "move2",
-                3 => "move3",
-                4 => "move4",
-                _ => "move_alt",
-            };
-            audio::play(sound);
-
-            if (player_state.pushing >= 0) {
-                audio::play("push");
-                visual_effects.set_gamepad_vibration(self.controller_id, self.steam_controller_id);
-            }
-
-            if (player_state.pushed_by >= 0) {
-                visual_effects.set_gamepad_vibration(self.controller_id, self.steam_controller_id);
-            }
-
-            // Started moving, do effects.
-            let rand = FroggyRand::from_hash((self.player_id.0, self.t));
-            let particles = crate::entities::particles_config();
-            for i in 0..particles.hop_dust_count {
-                let rand = rand.subrand(i);
-                create_dust(rand, dust, particles.hop_dust_offset, self.pos * 8.0 + V2::new(4.0, 4.0));
-            }
-        }
-
-        // Alive again in the round it died in: only a rollback does that (a networked game predicted a death that
-        // didn't happen). The player's back and the corpse goes; the sound and shake have been and gone.
-        let round_id = timeline.top_state().get_round_id();
-        if (alive_state == AliveState::Alive && self.created_corpse && round_id == self.corpse_round) {
-            self.created_corpse = false;
-            if let Some(corpse) = self.corpse_entity.take() {
-                corpses.delete_entity_id(corpse);
-            }
-            console::info(&format!("net: a rollback undid {:?}'s death", self.player_id));
-        }
-
-        if (alive_state == AliveState::Dead && !self.created_corpse) {
-            self.created_corpse = true;
-            self.corpse_round = round_id;
-            self.corpse_entity = self.kill_animation(visual_effects, Some(player_state), timeline, corpses, bubbles);
-        }
+        // Hops (sound, dust) and deaths (corpse, sound, shake) are reactions: reactions.rs.
 
         if (!self.created_crowns) {
             self.created_crowns = true;
@@ -790,7 +738,8 @@ impl PlayerLocal {
     }
 
     // The corpse's entity id, if it leaves one (hit by a car).
-    pub fn kill_animation(&self, visual_effects: &mut VisualEffects, player_state: Option<&PlayerStatePublic>, timeline: &Timeline, corpses: &mut EntityContainer<Corpse>, bubbles: &mut EntityContainer<Bubble>) -> Option<i32> {
+    // At the frame they died (state, frame): randomness is keyed by the frame, so every peer shows the same.
+    pub fn kill_animation(&self, visual_effects: &mut VisualEffects, player_state: Option<&PlayerStatePublic>, state: &GameState, map: &crossy_multi_core::map::Map, frame: u32, corpses: &mut EntityContainer<Corpse>, bubbles: &mut EntityContainer<Bubble>) -> Option<i32> {
         //let target_pos = V2::new((player_state.t_x * 8.0) as f32, player_state.t_y as f32 * 8.0);
         let (corpse_pos, y) = if let Some(player_state) = player_state {
             let pos = if player_state.moving {
@@ -805,13 +754,12 @@ impl PlayerLocal {
             (self.pos * 8.0, self.pos.y.round() as i32)
         };
 
-        let top_state = timeline.top_state();
-        let row = timeline.map().get_row(top_state.rules_state.fst.get_round_id(), y);
+        let row = map.get_row(state.rules_state.fst.get_round_id(), y);
         let mut corpse_entity = None;
         match row.row_type {
             RowType::River(_) | RowType::LobbyRiver => {
                 // Drowning.
-                let rand = FroggyRand::from_hash((self.player_id.0, self.t));
+                let rand = FroggyRand::from_hash((self.player_id.0, frame));
                 let particles = crate::entities::particles_config();
                 for i in 0..particles.drown_bubble_count {
                     let rand = rand.subrand(i);

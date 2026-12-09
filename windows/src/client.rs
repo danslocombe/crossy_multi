@@ -64,6 +64,8 @@ pub struct Client {
 
     // A networked game (net_game.rs, --net): the session owns the game; the timeline shows its present.
     pub net: Option<crate::net_game::NetGame>,
+    // What reacts to the game changing (reactions.rs).
+    pub reactions: crate::reactions::Reactions,
 }
 
 // The background checkerboard: two alternating colours per row type.
@@ -219,6 +221,7 @@ impl Client {
             recording_gif: false,
             recording_gif_name: String::default(),
             net: None,
+            reactions: crate::reactions::Reactions::new(),
         }
     }
 
@@ -470,15 +473,12 @@ impl Client {
                     &self.timeline,
                     &mut self.visual_effects,
                     &mut self.big_text_controller,
-                    &mut self.entities.dust,
-                    &mut self.entities.bubbles,
-                    &mut self.entities.corpses,
                     &mut self.entities.crowns,
                     &mut self.entities.outfit_switchers);
             }
             else {
                 // Remove the player
-                local_player.kill_animation(&mut self.visual_effects, None, &self.timeline, &mut self.entities.corpses, &mut self.entities.bubbles);
+                local_player.kill_animation(&mut self.visual_effects, None, top, self.timeline.map(), top.frame_id, &mut self.entities.corpses, &mut self.entities.bubbles);
                 to_remove.push((local_player.player_id, local_player.entity_id));
             }
         }
@@ -487,6 +487,8 @@ impl Client {
             self.player_input_controller.remove(remove_player_id);
             self.entities.players.delete_entity_id(remove_entity_id);
         }
+
+        crate::reactions::react(self);
 
         if (transitions.into_round_warmup)
         {
@@ -501,6 +503,7 @@ impl Client {
             }
         }
 
+        let top = self.timeline.top_state();
         let props_block = crate::timed_block!("Props");
         self.prop_controller.tick(
             &top.rules_state,
