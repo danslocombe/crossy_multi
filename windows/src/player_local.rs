@@ -109,6 +109,42 @@ impl PlayerInputController {
         self.bots.push(Bot::new(player_id, crate::bot_config::bot_config().to_params()));
     }
 
+    // Stops a bot driving a player (it's left to whatever device is bound to it).
+    pub fn unbind_bot(&mut self, player_id: PlayerId, players_local: &mut EntityContainer<PlayerLocal>) {
+        let mut i = 0;
+        while i < self.bots.len() {
+            if self.bots[i].player_id == player_id {
+                self.bots.remove(i);
+            }
+            else {
+                i += 1;
+            }
+        }
+        for player in players_local.inner.iter_mut() {
+            if player.player_id == player_id {
+                player.antenna = None;
+            }
+        }
+    }
+
+    pub fn has_bot(&self, player_id: PlayerId) -> bool {
+        for bot in self.bots.iter() {
+            if bot.player_id == player_id {
+                return true;
+            }
+        }
+        false
+    }
+
+    // Unbinds a device from its player (so a bot can drive it alone).
+    pub fn unbind(&mut self, device: InputDevice) {
+        match device {
+            InputDevice::Arrows => self.arrow_key_player = None,
+            InputDevice::Wasd => self.wasd_player = None,
+            InputDevice::Pad(i) => self.controller_a_players[i as usize] = None,
+        }
+    }
+
     pub fn bot_count(&self) -> usize {
         self.bots.len()
     }

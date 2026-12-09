@@ -20,8 +20,9 @@ pub struct NetArgs {
     pub local_peer: usize,
     // Every peer's address, the same list in every window.
     pub peers: Vec<SocketAddr>,
-    // Fake network conditions on what this window sends (one way): each message held delay_ms plus up to
-    // jitter_ms, or dropped (loss is a chance, 0 to 1).
+    // Fake network conditions on this window's link, both ways: every message it sends or receives is held
+    // delay_ms plus up to jitter_ms, or lost (loss is a chance, 0 to 1). Set in one window, they're the whole
+    // link's: delay_ms is the one-way delay, the round trip twice it. Changed live by NetGame::set_lag.
     pub delay_ms: u32,
     pub jitter_ms: u32,
     pub loss: f32,
@@ -32,6 +33,9 @@ pub struct NetArgs {
     pub instant_deaths: bool,
     // Draw other windows' late hops as they are (jumping in partway) instead of smoothed (PlayerLocal).
     pub raw_hops: bool,
+    // This window's presses apply this many frames later (SessionConfig::input_delay): its own hops lag a little,
+    // everyone else's arrive that much less late.
+    pub input_delay: u32,
     pub device: InputDevice,
 }
 
@@ -39,6 +43,9 @@ pub struct NetArgs {
 const STATUS_INTERVAL: u64 = 120;
 
 const MS_PER_TICK: f32 = 1000.0 / 60.0;
+
+// F3 steps through these one-way delays (jitter a quarter of the delay).
+const LAG_PRESETS_MS: [u32; 5] = [0, 30, 60, 100, 150];
 
 pub struct NetGame {
     pub session: Session,
@@ -48,8 +55,11 @@ pub struct NetGame {
     pub args: NetArgs,
 
     socket: UdpSocket,
-    // Messages held back to fake a slower network: (send on tick, to peer, bytes).
+    // Messages held back to fake a slower network: going out (send on tick, to peer, bytes) and coming in
+    // (deliver on tick, from peer, bytes). Until outage_until, everything both ways is lost.
     held: Vec<(u64, usize, Vec<u8>)>,
+    held_in: Vec<(u64, usize, Vec<u8>)>,
+    outage_until: u64,
     tick: u64,
     rng: u64,
     heard: [bool; MAX_PEERS],
@@ -121,6 +131,7 @@ impl NetGame {
         let mut config = SessionConfig::new(PeerId(args.local_peer as u8), roster.clone());
         // Windows started by hand can be a while apart: don't drop a peer that hasn't started yet.
         config.disconnect_timeout = 60 * 30;
+        config.input_delay = args.input_delay;
         let session = Session::new(config, Self::start_state(&roster), map_seed, &founders);
 
         Ok(Self {
@@ -131,6 +142,8 @@ impl NetGame {
             args: args.clone(),
             socket,
             held: Vec::new(),
+            held_in: Vec::new(),
+            outage_until: 0,
             tick: 0,
             rng: 0x9e37_79b9_7f4a_7c15 ^ args.local_peer as u64,
             heard: [false; MAX_PEERS],
@@ -149,6 +162,7 @@ impl NetGame {
         self.tick += 1;
 
         self.receive();
+        self.deliver_held_in();
 
         let mut peer_input = PeerInput::default();
         peer_input.inputs[0] = input;
@@ -180,12 +194,8 @@ impl NetGame {
                     let Some(peer) = peer else {
                         continue;
                     };
-                    if let Some(message) = Message::decode(&self.receive_buffer[..len]) {
-                        if message.from().0 as usize == peer {
-                            self.received_messages += 1;
-                            self.session.receive(&message);
-                        }
-                    }
+                    let bytes = self.receive_buffer[..len].to_vec();
+                    self.arrive(peer, bytes);
                 }
                 Err(e) => {
                     match e.kind() {
@@ -203,6 +213,87 @@ impl NetGame {
         }
     }
 
+    // A message off the socket, through the fake conditions (outage, loss, delay) on its way in.
+    fn arrive(&mut self, peer: usize, bytes: Vec<u8>) {
+        if self.tick < self.outage_until {
+            return;
+        }
+        if self.args.loss > 0.0 && self.next_unit() < self.args.loss {
+            return;
+        }
+        let delay_ticks = self.fake_delay_ticks();
+        if delay_ticks == 0 {
+            self.deliver(peer, &bytes);
+        }
+        else {
+            self.held_in.push((self.tick + delay_ticks, peer, bytes));
+        }
+    }
+
+    fn deliver_held_in(&mut self) {
+        let mut i = 0;
+        while i < self.held_in.len() {
+            if self.held_in[i].0 <= self.tick {
+                let (_, peer, bytes) = self.held_in.remove(i);
+                self.deliver(peer, &bytes);
+            }
+            else {
+                i += 1;
+            }
+        }
+    }
+
+    fn deliver(&mut self, peer: usize, bytes: &[u8]) {
+        if let Some(message) = Message::decode(bytes) {
+            if message.from().0 as usize == peer {
+                self.received_messages += 1;
+                self.session.receive(&message);
+            }
+        }
+    }
+
+    fn fake_delay_ticks(&mut self) -> u64 {
+        let mut delay_ms = self.args.delay_ms as f32;
+        if self.args.jitter_ms > 0 {
+            delay_ms += self.next_unit() * self.args.jitter_ms as f32;
+        }
+        (delay_ms / MS_PER_TICK).round() as u64
+    }
+
+    // The fake conditions on this window's link, both ways (NetArgs::delay_ms).
+    pub fn set_lag(&mut self, delay_ms: u32, jitter_ms: u32, loss: f32) {
+        self.args.delay_ms = delay_ms;
+        self.args.jitter_ms = jitter_ms;
+        self.args.loss = loss;
+        log_info(&format!("net: {}", self.conditions_text()));
+    }
+
+    // The next of LAG_PRESETS_MS after the current delay (F3).
+    pub fn next_lag_preset(&mut self) {
+        let mut next = LAG_PRESETS_MS[0];
+        for preset in LAG_PRESETS_MS {
+            if preset > self.args.delay_ms {
+                next = preset;
+                break;
+            }
+        }
+        self.set_lag(next, next / 4, self.args.loss);
+    }
+
+    // Everything lost both ways for a while: what a dropped connection looks like (past the disconnect timeout,
+    // 30 seconds here, the session's over).
+    pub fn outage(&mut self, seconds: f32) {
+        self.outage_until = self.tick + (seconds * 60.0) as u64;
+        log_info(&format!("net: outage for {}s", seconds));
+    }
+
+    pub fn conditions_text(&self) -> String {
+        if self.args.delay_ms == 0 && self.args.jitter_ms == 0 && self.args.loss == 0.0 {
+            return "no fake lag".to_owned();
+        }
+        format!("fake lag {}ms + up to {}ms jitter each way, {:.1}% loss", self.args.delay_ms, self.args.jitter_ms, self.args.loss * 100.0)
+    }
+
     fn next_unit(&mut self) -> f32 {
         // splitmix64
         self.rng = self.rng.wrapping_add(0x9e37_79b9_7f4a_7c15);
@@ -214,15 +305,14 @@ impl NetGame {
     }
 
     fn send(&mut self, to: usize, bytes: Vec<u8>) {
+        if self.tick < self.outage_until {
+            return;
+        }
         if self.args.loss > 0.0 && self.next_unit() < self.args.loss {
             return;
         }
 
-        let mut delay_ms = self.args.delay_ms as f32;
-        if self.args.jitter_ms > 0 {
-            delay_ms += self.next_unit() * self.args.jitter_ms as f32;
-        }
-        let delay_ticks = (delay_ms / MS_PER_TICK).round() as u64;
+        let delay_ticks = self.fake_delay_ticks();
         if delay_ticks == 0 {
             self.send_now(to, &bytes);
         }
@@ -319,6 +409,15 @@ impl NetGame {
         }
         let mean_rollback = if s.rollbacks > 0 { s.rolled_back_frames as f32 / s.rollbacks as f32 } else { 0.0 };
         line.push_str(&format!(" | rollbacks {} ({:.1}f) | stalls {}", s.rollbacks, mean_rollback, s.stalled));
+        if self.args.delay_ms > 0 || self.args.jitter_ms > 0 || self.args.loss > 0.0 {
+            line.push_str(&format!(" | lag {}+{}ms", self.args.delay_ms, self.args.jitter_ms));
+            if self.args.loss > 0.0 {
+                line.push_str(&format!(" {:.0}%", self.args.loss * 100.0));
+            }
+        }
+        if self.tick < self.outage_until {
+            line.push_str(&format!(" | OUTAGE {:.1}s", (self.outage_until - self.tick) as f32 / 60.0));
+        }
         if s.desyncs > 0 {
             line.push_str(" | DESYNC");
         }
@@ -339,10 +438,10 @@ impl NetGame {
         }
         let mean_rollback = if s.rollbacks > 0 { s.rolled_back_frames as f32 / s.rollbacks as f32 } else { 0.0 };
         format!(
-            "net: peer {} frame {} confirmed {} | rtt{} | rollbacks {} (mean {:.1}, max {}) | stalled {} waited {} | sent {} msgs {:.0} B avg, received {}",
+            "net: peer {} frame {} confirmed {} | rtt{} | rollbacks {} (mean {:.1}, max {}) | stalled {} waited {} | sent {} msgs {:.0} B avg, received {} | {}",
             self.local_peer, self.session.frame(), self.session.confirmed_frame(), rtts, s.rollbacks, mean_rollback,
             s.max_rollback, s.stalled, s.waited, self.sent_messages,
             if self.sent_messages > 0 { self.sent_bytes as f32 / self.sent_messages as f32 } else { 0.0 },
-            self.received_messages)
+            self.received_messages, self.conditions_text())
     }
 }

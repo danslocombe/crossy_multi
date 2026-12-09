@@ -257,13 +257,13 @@ impl Client {
             }
         }
 
-        let mut lines = vec![format!("net: peer {} of {}, listening on {}, map seed {}; {} drives player {:?}",
-            args.local_peer, args.peers.len(), args.peers[args.local_peer], map_seed,
-            if args.bot { "a bot".to_owned() } else { format!("{:?}", args.device) }, net.local_player)];
-        if args.delay_ms > 0 || args.jitter_ms > 0 || args.loss > 0.0 {
-            lines.push(format!("net: faking {}ms + up to {}ms jitter, {:.0}% loss on what this window sends",
-                args.delay_ms, args.jitter_ms, args.loss * 100.0));
-        }
+        let lines = vec![
+            format!("net: peer {} of {}, listening on {}, map seed {}; {} drives player {:?}",
+                args.local_peer, args.peers.len(), args.peers[args.local_peer], map_seed,
+                if args.bot { "a bot".to_owned() } else { format!("{:?}", args.device) }, net.local_player),
+            format!("net: {}. Console: net, net_lag, net_outage, net_bot, net_deaths, net_hops. F2 status line, F3 lag presets.",
+                net.conditions_text()),
+        ];
         for line in lines.iter() {
             if crate::console::initialized() {
                 println!("{}", line);

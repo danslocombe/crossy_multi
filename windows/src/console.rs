@@ -77,6 +77,12 @@ pub fn init_console() {
         Command::new("set", Box::new(do_set)),
         Command::new("clear", Box::new(do_clear)),
         Command::new("panic", Box::new(do_panic)),
+        Command::new("net", Box::new(do_net)),
+        Command::new("net_lag", Box::new(do_net_lag)),
+        Command::new("net_outage", Box::new(do_net_outage)),
+        Command::new("net_bot", Box::new(do_net_bot)),
+        Command::new("net_deaths", Box::new(do_net_deaths)),
+        Command::new("net_hops", Box::new(do_net_hops)),
     ];
 
     let command_set = CommandSet {
@@ -93,6 +99,22 @@ pub fn init_console() {
             AutocompleteHandler {
                 name: "play".to_owned(),
                 lambda: autocomplete_scene,
+            },
+            AutocompleteHandler {
+                name: "net_lag".to_owned(),
+                lambda: autocomplete_net_lag,
+            },
+            AutocompleteHandler {
+                name: "net_bot".to_owned(),
+                lambda: autocomplete_on_off,
+            },
+            AutocompleteHandler {
+                name: "net_deaths".to_owned(),
+                lambda: autocomplete_net_deaths,
+            },
+            AutocompleteHandler {
+                name: "net_hops".to_owned(),
+                lambda: autocomplete_net_hops,
             },
         ],
     };
@@ -226,6 +248,182 @@ fn do_clear(args: &[&str], _client: &mut Client) {
     }
 
     crate::config::clear_variant(args[0], true);
+}
+
+// Networked games (--net, net_game.rs). These change this window only; net_lag and net_outage act on both
+// directions of its link, so one window can set the whole connection.
+
+fn complete_from(options: &[&str], args: &[&str]) -> Vec<String> {
+    let last = match args.last() {
+        Some(last) => last.to_lowercase(),
+        None => String::new(),
+    };
+    let mut completions = Vec::new();
+    for option in options {
+        if option.starts_with(&last) {
+            completions.push(option.to_string());
+        }
+    }
+    completions
+}
+
+fn autocomplete_net_lag(args: &[&str]) -> Vec<String> {
+    complete_from(&["off", "30", "60", "100", "150"], args)
+}
+
+fn autocomplete_on_off(args: &[&str]) -> Vec<String> {
+    complete_from(&["on", "off"], args)
+}
+
+fn autocomplete_net_deaths(args: &[&str]) -> Vec<String> {
+    complete_from(&["certain", "instant"], args)
+}
+
+fn autocomplete_net_hops(args: &[&str]) -> Vec<String> {
+    complete_from(&["smooth", "raw"], args)
+}
+
+fn not_networked() {
+    err!("Not a networked game: launch with --net 0 and --net 1 (or the net_local.bat script)");
+}
+
+// net: how the networked game's going, and how it's set up.
+fn do_net(_args: &[&str], client: &mut Client) {
+    let Some(net) = client.net.as_ref() else {
+        not_networked();
+        return;
+    };
+    info!("{}", net.status_line());
+    info!("net: {}; input delay {} frames; others' deaths shown {}; others' late hops {}; this window's player driven by {}",
+        net.conditions_text(),
+        net.args.input_delay,
+        if net.args.instant_deaths { "as predicted (instant)" } else { "once certain" },
+        if net.args.raw_hops { "as they are (raw)" } else { "smoothed" },
+        if client.player_input_controller.has_bot(net.local_player) { "a bot".to_owned() } else { format!("{:?}", net.args.device) });
+    info!("net: net_lag <ms> [jitter ms] [loss %] | net_lag off | net_outage [seconds] | net_bot on|off | net_deaths certain|instant | net_hops smooth|raw | F2 status line | F3 lag presets");
+}
+
+// net_lag <ms> [jitter ms] [loss %]: fake one-way delay on this window's link, both ways. net_lag off.
+fn do_net_lag(args: &[&str], client: &mut Client) {
+    let Some(net) = client.net.as_mut() else {
+        not_networked();
+        return;
+    };
+    if args.is_empty() {
+        info!("net: {}", net.conditions_text());
+        return;
+    }
+    if args.len() > 3 {
+        err!("Usage: net_lag <ms> [jitter ms] [loss %], or net_lag off");
+        return;
+    }
+    if args[0].eq_ignore_ascii_case("off") {
+        net.set_lag(0, 0, 0.0);
+        return;
+    }
+
+    let mut numbers = [0.0f32; 3];
+    for i in 0..args.len() {
+        match args[i].parse::<f32>() {
+            Ok(x) if x >= 0.0 => numbers[i] = x,
+            _ => {
+                err!("Could not read '{}': net_lag <ms> [jitter ms] [loss %]", args[i]);
+                return;
+            }
+        }
+    }
+    let jitter = if args.len() >= 2 { numbers[1] } else { numbers[0] / 4.0 };
+    net.set_lag(numbers[0] as u32, jitter as u32, (numbers[2] / 100.0).min(1.0));
+}
+
+// net_outage [seconds]: lose everything both ways for a while (default 2s).
+fn do_net_outage(args: &[&str], client: &mut Client) {
+    let Some(net) = client.net.as_mut() else {
+        not_networked();
+        return;
+    };
+    let mut seconds = 2.0;
+    if args.len() == 1 {
+        match args[0].parse::<f32>() {
+            Ok(x) if x > 0.0 => seconds = x,
+            _ => {
+                err!("Usage: net_outage [seconds]");
+                return;
+            }
+        }
+    }
+    net.outage(seconds);
+}
+
+// net_bot on|off: a bot drives this window's player, or its device does (no argument: switch).
+fn do_net_bot(args: &[&str], client: &mut Client) {
+    let Some(net) = client.net.as_ref() else {
+        not_networked();
+        return;
+    };
+    let player = net.local_player;
+    let device = net.args.device;
+    let on = match args.first() {
+        Some(arg) if arg.eq_ignore_ascii_case("on") => true,
+        Some(arg) if arg.eq_ignore_ascii_case("off") => false,
+        Some(_) => {
+            err!("Usage: net_bot [on|off]");
+            return;
+        }
+        None => !client.player_input_controller.has_bot(player),
+    };
+
+    if on {
+        if !client.player_input_controller.has_bot(player) {
+            client.player_input_controller.unbind(device);
+            client.player_input_controller.bind_bot(player, &mut client.entities.players);
+        }
+        info!("net: a bot drives {:?}", player);
+    }
+    else {
+        client.player_input_controller.unbind_bot(player, &mut client.entities.players);
+        client.player_input_controller.bind(device, player);
+        info!("net: {:?} drives {:?}", device, player);
+    }
+}
+
+// net_deaths certain|instant: show other windows' players dying once it's certain, or as soon as it's predicted.
+fn do_net_deaths(args: &[&str], client: &mut Client) {
+    let Some(net) = client.net.as_mut() else {
+        not_networked();
+        return;
+    };
+    match args.first() {
+        Some(arg) if arg.eq_ignore_ascii_case("certain") => net.args.instant_deaths = false,
+        Some(arg) if arg.eq_ignore_ascii_case("instant") => net.args.instant_deaths = true,
+        _ => {
+            err!("Usage: net_deaths certain|instant");
+            return;
+        }
+    }
+    info!("net: others' deaths shown {}", if net.args.instant_deaths { "as predicted (instant)" } else { "once certain" });
+}
+
+// net_hops smooth|raw: draw other windows' late hops smoothed, or as they are.
+fn do_net_hops(args: &[&str], client: &mut Client) {
+    let Some(net) = client.net.as_mut() else {
+        not_networked();
+        return;
+    };
+    match args.first() {
+        Some(arg) if arg.eq_ignore_ascii_case("smooth") => net.args.raw_hops = false,
+        Some(arg) if arg.eq_ignore_ascii_case("raw") => net.args.raw_hops = true,
+        _ => {
+            err!("Usage: net_hops smooth|raw");
+            return;
+        }
+    }
+    let local_player = net.local_player;
+    let smooth = !net.args.raw_hops;
+    for player in client.entities.players.inner.iter_mut() {
+        player.smooth_late_hops = smooth && player.player_id != local_player;
+    }
+    info!("net: others' late hops {}", if smooth { "smoothed" } else { "as they are (raw)" });
 }
 
 fn autocomplete_skin(args: &[&str]) -> Vec<String> {

@@ -471,6 +471,11 @@ fn main() {
                 if !launch_args::PUBLISH && key_pressed(raylib_sys::KeyboardKey::KEY_F2) {
                     show_net_status = !show_net_status;
                 }
+                if !launch_args::PUBLISH && key_pressed(raylib_sys::KeyboardKey::KEY_F3) {
+                    if let Some(net) = client.net.as_mut() {
+                        net.next_lag_preset();
+                    }
+                }
                 // In captures (unlike the console's lines): a networked game's screenshots show how it was going.
                 if let Some(net) = client.net.as_ref() {
                     if show_net_status {

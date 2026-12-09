@@ -161,8 +161,18 @@ roadtoads --net 1 --net-device pad0    # window B
 
 - The keyboard only reaches the focused window; gamepads reach both. One person can play window A on the
   keyboard against `--net-bot` in window B.
-- `--net-delay-ms`, `--net-jitter-ms`, `--net-loss` fake a slower network on what that window sends (each way, so
-  set them in both windows). An outside tool works too if it can affect loopback traffic.
+- Fake network conditions act on both directions of the window they're set in, so one window sets the whole
+  link: `--net-delay-ms`, `--net-jitter-ms`, `--net-loss` at launch (net_local.bat gives extra arguments to window
+  0 only), or live in the console (backtick):
+  - `net`: how it's going (frames, round trip, rollbacks, stalls, conditions, presentation) and the commands.
+  - `net_lag <ms> [jitter ms] [loss %]` (jitter defaults to a quarter of the delay), `net_lag off`; F3 steps
+    through 0, 30, 60, 100 and 150ms.
+  - `net_outage [seconds]`: lose everything both ways for a while (2s by default): stalls, and past the
+    disconnect timeout (30s in `--net` windows) the end of the session.
+  - `net_bot on|off`: a bot or this window's device drives its player (one person can watch, then play).
+  - `net_deaths certain|instant`, `net_hops smooth|raw`: the presentation choices below, live.
+  - `--net-input-delay <frames>` (launch only): this window's presses apply that many frames later.
+  An outside tool works too if it can affect loopback traffic.
 - A status line at the top of each window (F2 hides it; it's in `--screenshot` captures): the round trip to each
   peer, rollbacks and their mean depth in frames, stalls, `waiting for peer N`, `SESSION OVER`, `DESYNC`. The
   console (backtick, or on screen with `--debug`) and the terminal get `net: connected to peer N`, a fuller status
@@ -221,6 +231,8 @@ crowd (peers=4 inputs=random press_rate=0.12)
 - At 100ms one way the 8 frame prediction limit starts to stall; at 150ms it stalls a third of the time.
 - Being pushed by someone you didn't see move is about the same at any delay (it's how often people push you); the
   delay sets how far the correction moves you.
+
+The decisions this leaves open are in `docs/next-steps.md`, "Online play (rollback): decisions needed".
 
 ## Not done yet
 

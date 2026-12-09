@@ -16,6 +16,47 @@ biome), and release the full game for free, ideally in time for the Steam couch 
   needs no netcode (the game only runs on the host; Steam streams video out and input back), so the risk is
   feel under streaming latency (roughly 50-100ms), not desyncs.
 
+## Online play (rollback): decisions needed
+
+Where it stands (December 2026): rollback sessions over the core (`rollback/`, `docs/rollback.md`) are soak tested
+in `rollback_harness/`, machines can join and leave a session, and two game windows play a networked round over
+localhost UDP (`--net`, `scripts\net_local.bat`). Remote Play Together is still the fallback for the festival. To
+decide, mostly by playing `net_local.bat` with `net_lag` (each with what it costs):
+
+1. **Rollback, or Remote Play only?** The question the local test answers: does a round with rollback at
+   30/60/100ms one way (`net_lag 30`, `60`, `100`) feel like Road Toads? Rollback: no input lag for anyone,
+   corrections when someone does something you didn't know about. Remote Play: no corrections, guests lag by the
+   whole round trip plus video. The numbers to judge against are in `docs/rollback.md` ("What a player would
+   see"): at 60ms another toad's hop is seen two thirds done; at 100ms a whole hop late and the game starts to
+   stall; being pushed by someone you hadn't seen move happens as often as people push you.
+2. **How other players' deaths are shown.** Now: once certain, about one one-way trip late (no deaths that get
+   undone). The alternative, `net_deaths instant`: at once, but at 120ms bots showed 10 deaths in 90s that were
+   then taken back. Keep "certain"?
+3. **How other players' late hops are drawn.** Now: smoothed (a quicker hop from where they were). The
+   alternative, `net_hops raw`: as they are, jumping in partway. Keep smoothing? At 100ms+ even smoothed it's a
+   one-tick hop.
+4. **Input delay.** None by default: your own moves are instant, everyone else's arrive a one-way trip late. With
+   `--net-input-delay 2` (in both windows) your own hops start 2 frames after the press and every correction is
+   2 frames smaller (at 60ms: mean rollback 2.8 frames instead of about 4.8). Try 1-2, or rule it out.
+5. **The prediction window and stalls.** 8 frames: past about 100ms one way the game stalls (freezes) waiting for
+   inputs rather than predict further. A longer window means fewer stalls and bigger corrections.
+6. **Disconnects.** The coordinator removes a peer it hasn't heard from in 3s (30s in `--net` windows, which you
+   start by hand); everyone freezes meanwhile. Shorter? A "waiting for <player>..." message? And when the
+   coordinator (the lobby owner) leaves the session ends for everyone: host migration, or not?
+7. **Online lobby.** A networked game now starts straight into a round with one player per window and skins by
+   player number. Joining from the lobby (the session supports machines joining mid-session) needs:
+   - what a lobby drowning does online (today it removes the toad for good; "respawn instead of removal" in
+     section 5 would fix it),
+   - skins chosen in the lobby shared with everyone (they're client-only),
+   - more than one player per machine (couch plus online; the session supports up to 4 a peer).
+8. **Pausing online.** Now a window's pause menu leaves its toad standing in the game while the others play on.
+   Or: anyone pausing pauses everyone?
+9. **Transport.** Steam networking (relays, invites through lobbies) for real games; peer to peer through Steam
+   needs no server. Localhost UDP is only for testing.
+10. **The lobby river after a game** (`@FIXME` in `core/src/map/river.rs`, found by the harness, also in local
+    play): the winner can hop onto the lobby river during the winner screen, where there's no raft. Block the hop,
+    or drown them?
+
 ## 1. Loose ends (small, do first)
 
 - ~~**Pick defaults** for the screen and the water.~~ Done (`c3b74ec`: Dan's look, variants dropped).

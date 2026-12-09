@@ -31,11 +31,12 @@
 //   --net-bot                  A bot drives this window's player.
 //   --net-instant-deaths       Show other windows' players dying as soon as it's predicted (it can be undone),
 //                              instead of once it's certain (a few frames later).
+//   --net-input-delay <frames> This window's presses apply this many frames later (others see them sooner).
 //   --net-raw-hops             Draw other windows' players' hops that arrive late as they are (jumping in partway)
 //                              instead of smoothed over the time they have left.
-//   --net-delay-ms <ms>        Fake latency on what this window sends (one way), plus up to
-//   --net-jitter-ms <ms>       this much more per message,
-//   --net-loss <0..1>          and this chance of losing each message.
+//   --net-delay-ms <ms>        Fake one-way latency on this window's link, both ways (so set it in one window:
+//   --net-jitter-ms <ms>       the round trip is twice it), plus up to this much more per message,
+//   --net-loss <0..1>          and this chance of losing each message. Live: net_lag, F3.
 //   -c <command>...            Console commands to run before the first tick, one per argument. Must be last.
 
 #[cfg(feature = "publish")]
@@ -102,6 +103,7 @@ pub struct LaunchArgs {
     pub net_bot: bool,
     pub net_instant_deaths: bool,
     pub net_raw_hops: bool,
+    pub net_input_delay: u32,
     pub net_delay_ms: u32,
     pub net_jitter_ms: u32,
     pub net_loss: f32,
@@ -214,6 +216,13 @@ impl LaunchArgs {
             else if arg.eq_ignore_ascii_case("--net-raw-hops") {
                 parsed.net_raw_hops = true;
             }
+            else if arg.eq_ignore_ascii_case("--net-input-delay") && next.is_some() {
+                match next.unwrap().parse::<u32>() {
+                    Ok(frames) if frames <= 8 => parsed.net_input_delay = frames,
+                    _ => println!("Expected 0 to 8 frames after --net-input-delay, got '{}'", next.unwrap()),
+                }
+                i += 1;
+            }
             else if arg.eq_ignore_ascii_case("--net-delay-ms") && next.is_some() {
                 parsed.net_delay_ms = parse_positive(arg, next.unwrap()).unwrap_or(0) as u32;
                 i += 1;
@@ -284,6 +293,7 @@ impl LaunchArgs {
             bot : self.net_bot,
             instant_deaths : self.net_instant_deaths,
             raw_hops : self.net_raw_hops,
+            input_delay : self.net_input_delay,
             device,
         })
     }

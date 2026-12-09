@@ -12,9 +12,10 @@ import rt
 STATUS = re.compile(r"net: peer (\d+) frame (\d+) confirmed (\d+) \| rtt p\d+ (\d+)ms \| rollbacks (\d+)")
 
 
-def run_pair(name, ticks, extra_args, ports=(7130, 7131)):
-    """Both windows for `ticks` ticks (windowed, captures at the end), the second started a second after the first.
-    Returns their console output."""
+def run_pair(name, ticks, first_args, ports=(7130, 7131)):
+    """Both windows for `ticks` ticks (windowed, captures at the end), the second started a second after the first;
+    first_args go to the first only (fake lag applies to both directions of the window it's set in). Returns their
+    console output."""
     out_dir = os.path.join(rt.OUT_ROOT, name)
     os.makedirs(out_dir, exist_ok=True)
     peers = "127.0.0.1:%d,127.0.0.1:%d" % ports
@@ -23,7 +24,9 @@ def run_pair(name, ticks, extra_args, ports=(7130, 7131)):
         capture_dir = os.path.join(out_dir, "p%d" % peer)
         os.makedirs(capture_dir, exist_ok=True)
         args = [rt.binary(), "--net", str(peer), "--net-peers", peers, "--net-bot",
-                "--screenshot", str(ticks), "--screenshot-dir", capture_dir] + extra_args
+                "--screenshot", str(ticks), "--screenshot-dir", capture_dir]
+        if peer == 0:
+            args += first_args
         log = open(os.path.join(out_dir, "p%d.txt" % peer), "w")
         processes.append((subprocess.Popen(args, stdout=log, stderr=subprocess.STDOUT, cwd=rt.REPO), log))
         if peer == 0:
@@ -69,7 +72,7 @@ class NetGame(unittest.TestCase):
         ticks = 900
         statuses = self.check_pair(run_pair("net_pair_slow", ticks, ["--net-delay-ms", "60", "--net-jitter-ms", "20", "--net-loss", "0.03"]), ticks)
         for status in statuses:
-            # About 120ms there and back plus jitter, measured by the sessions themselves.
+            # About 120ms there and back plus jitter (both ways set in the first window), measured by the sessions.
             self.assertGreater(status["rtt"], 90, status)
             self.assertLess(status["rtt"], 250, status)
             self.assertGreater(status["rollbacks"], 0, status)
