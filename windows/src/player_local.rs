@@ -19,6 +19,14 @@ pub struct PlayerLocal {
     // taken back (networked games: see tick).
     pub corpse_round: u8,
     pub corpse_entity: Option<i32>,
+    // Networked games, other windows' players: a hop first seen late (its input arrived after it started) is drawn
+    // from where the player was to the target over the ticks it has left, instead of jumping in partway. The hop
+    // being drawn: its start, ticks, and (to tell a new one) the target and ticks left last seen.
+    pub smooth_late_hops: bool,
+    pub hop_from: V2,
+    pub hop_ticks: f32,
+    pub hop_seen_target: V2,
+    pub hop_seen_remaining: u32,
     pub created_crowns: bool,
     pub t : i32,
     pub skin: Skin,
@@ -510,6 +518,11 @@ impl PlayerLocal {
             created_corpse: false,
             corpse_round: 0,
             corpse_entity: None,
+            smooth_late_hops: false,
+            hop_from: V2::default(),
+            hop_ticks: 0.0,
+            hop_seen_target: V2::default(),
+            hop_seen_remaining: 0,
             created_crowns: false,
             t: 0,
             skin: Skin::default(),
@@ -588,10 +601,33 @@ impl PlayerLocal {
         let mut y: f32 = 0.0;
         if (player_state.moving) {
             let tt = (player_state.remaining_move_ticks as f32 / MOVE_TICKS as f32);
-            let lerp_t = 1.0 - tt;
+            let mut lerp_t = 1.0 - tt;
 
             let x1 = player_state.t_x as f32;
             let y1 = player_state.t_y as f32;
+
+            let mut x0 = x0;
+            let mut y0 = y0;
+            if self.smooth_late_hops {
+                // A new hop: not moving before, more ticks left than last time, or another target (a target on a
+                // log moves, but less than half a tile a tick).
+                let remaining = player_state.remaining_move_ticks;
+                let target = V2::new(x1, y1);
+                let new_hop = !self.moving
+                    || remaining > self.hop_seen_remaining
+                    || diff(target.y, self.hop_seen_target.y) > 0.5
+                    || diff(target.x, self.hop_seen_target.x) > 0.5;
+                if new_hop {
+                    self.hop_from = self.pos;
+                    self.hop_ticks = remaining.max(1) as f32;
+                }
+                self.hop_seen_target = target;
+                self.hop_seen_remaining = remaining;
+
+                x0 = self.hop_from.x;
+                y0 = self.hop_from.y;
+                lerp_t = 1.0 - remaining as f32 / self.hop_ticks;
+            }
 
             //self.image_index = (self.image_index + 1);
             //if (self.image_index >= PLAYER_FRAME_COUNT) {

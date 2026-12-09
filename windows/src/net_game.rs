@@ -30,6 +30,8 @@ pub struct NetArgs {
     // Show other players' deaths as soon as they're predicted (see NetGame::shown_alive_state) instead of once
     // they're certain.
     pub instant_deaths: bool,
+    // Draw other windows' late hops as they are (jumping in partway) instead of smoothed (PlayerLocal).
+    pub raw_hops: bool,
     pub device: InputDevice,
 }
 
