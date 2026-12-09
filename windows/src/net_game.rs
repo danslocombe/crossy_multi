@@ -8,9 +8,9 @@
 
 use std::net::{SocketAddr, UdpSocket};
 
-use crossy_multi_core::crossy_ruleset::{AliveState, GameConfig};
+use crossy_multi_core::crossy_ruleset::GameConfig;
 use crossy_multi_core::{CoordPos, GameState, Input, PlayerId, Pos};
-use crossy_rollback::{Message, PeerId, PeerInput, Roster, Session, SessionConfig, COORDINATOR, MAX_PEERS};
+use crossy_rollback::{Message, PeerId, PeerInput, Roster, Session, SessionConfig, Timeline, COORDINATOR, MAX_PEERS};
 
 use crate::input::InputDevice;
 
@@ -28,9 +28,8 @@ pub struct NetArgs {
     pub loss: f32,
     // This window's player is a bot instead of a device.
     pub bot: bool,
-    // Show other players' deaths as soon as they're predicted (see NetGame::shown_alive_state) instead of once
-    // they're certain.
-    pub instant_deaths: bool,
+    // Show outcomes (who's alive, round ends, winners) as predicted instead of once they're certain (NetGame::show).
+    pub predicted_outcomes: bool,
     // Draw other windows' late hops as they are (jumping in partway) instead of smoothed (PlayerLocal).
     pub raw_hops: bool,
     // This window's presses apply this many frames later (SessionConfig::input_delay): its own hops lag a little,
@@ -49,7 +48,6 @@ const LAG_PRESETS_MS: [u32; 5] = [0, 30, 60, 100, 150];
 
 pub struct NetGame {
     pub session: Session,
-    pub roster: Roster,
     pub local_peer: usize,
     pub local_player: PlayerId,
     pub args: NetArgs,
@@ -137,7 +135,6 @@ impl NetGame {
         Ok(Self {
             session,
             local_player: roster.peers[args.local_peer][0].unwrap(),
-            roster,
             local_peer: args.local_peer,
             args: args.clone(),
             socket,
@@ -371,20 +368,21 @@ impl NetGame {
         }
     }
 
-    // Whether a player is shown dead. Another window's player can be predicted dead (standing in a car's path,
-    // before we know they hopped away) and brought back by a rollback, which looks like a death and a revival.
-    // Unless instant_deaths, they're shown dead only once every input up to their death is in: a few frames late
-    // (about one one-way trip), never wrong. This window's own players are shown as predicted.
-    pub fn shown_alive_state(&self, player_id: PlayerId, predicted: AliveState, round_id: u8) -> AliveState {
-        if self.args.instant_deaths || predicted != AliveState::Dead || player_id == self.local_player {
-            return predicted;
+    // Puts what to draw in the client's timeline. Positions and movement are the predicted present (so this
+    // window's own input shows at once); outcomes, the rules state (who's alive, the round ending, winners, the
+    // next countdown), come from the complete frame, the last one with every input, which can't change (but for a
+    // peer being removed). Shown as predicted, a toad in a car's path before we hear it hopped away dies and comes
+    // back, and the round it was ending flashes up its winner and goes on (bots at 50ms: about 5 a minute, the
+    // harness's "round ends undone"). From the complete frame they're a few frames late (about one one-way trip),
+    // and never wrong. predicted_outcomes shows them as predicted.
+    pub fn show(&self, timeline: &mut Timeline) {
+        timeline.show_state(self.session.state());
+        if self.args.predicted_outcomes {
+            return;
         }
         if let Some(complete) = self.session.state_at(self.session.complete_frame()) {
-            if complete.get_round_id() == round_id && complete.rules_state.fst.get_player_alive(player_id) == AliveState::Alive {
-                return AliveState::Alive;
-            }
+            timeline.top_state_mut_unsafe().rules_state.clone_from(&complete.rules_state);
         }
-        predicted
     }
 
     // A short line for the top of the window (main.rs, F2).

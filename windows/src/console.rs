@@ -81,7 +81,7 @@ pub fn init_console() {
         Command::new("net_lag", Box::new(do_net_lag)),
         Command::new("net_outage", Box::new(do_net_outage)),
         Command::new("net_bot", Box::new(do_net_bot)),
-        Command::new("net_deaths", Box::new(do_net_deaths)),
+        Command::new("net_outcomes", Box::new(do_net_outcomes)),
         Command::new("net_hops", Box::new(do_net_hops)),
     ];
 
@@ -109,8 +109,8 @@ pub fn init_console() {
                 lambda: autocomplete_on_off,
             },
             AutocompleteHandler {
-                name: "net_deaths".to_owned(),
-                lambda: autocomplete_net_deaths,
+                name: "net_outcomes".to_owned(),
+                lambda: autocomplete_net_outcomes,
             },
             AutocompleteHandler {
                 name: "net_hops".to_owned(),
@@ -275,8 +275,8 @@ fn autocomplete_on_off(args: &[&str]) -> Vec<String> {
     complete_from(&["on", "off"], args)
 }
 
-fn autocomplete_net_deaths(args: &[&str]) -> Vec<String> {
-    complete_from(&["certain", "instant"], args)
+fn autocomplete_net_outcomes(args: &[&str]) -> Vec<String> {
+    complete_from(&["certain", "predicted"], args)
 }
 
 fn autocomplete_net_hops(args: &[&str]) -> Vec<String> {
@@ -294,13 +294,13 @@ fn do_net(_args: &[&str], client: &mut Client) {
         return;
     };
     info!("{}", net.status_line());
-    info!("net: {}; input delay {} frames; others' deaths shown {}; others' late hops {}; this window's player driven by {}",
+    info!("net: {}; input delay {} frames; outcomes shown {}; others' late hops {}; this window's player driven by {}",
         net.conditions_text(),
         net.args.input_delay,
-        if net.args.instant_deaths { "as predicted (instant)" } else { "once certain" },
+        if net.args.predicted_outcomes { "as predicted" } else { "once certain" },
         if net.args.raw_hops { "as they are (raw)" } else { "smoothed" },
         if client.player_input_controller.has_bot(net.local_player) { "a bot".to_owned() } else { format!("{:?}", net.args.device) });
-    info!("net: net_lag <ms> [jitter ms] [loss %] | net_lag off | net_outage [seconds] | net_bot on|off | net_deaths certain|instant | net_hops smooth|raw | F2 status line | F3 lag presets");
+    info!("net: net_lag <ms> [jitter ms] [loss %] | net_lag off | net_outage [seconds] | net_bot on|off | net_outcomes certain|predicted | net_hops smooth|raw | F2 status line | F3 lag presets");
 }
 
 // net_lag <ms> [jitter ms] [loss %]: fake one-way delay on this window's link, both ways. net_lag off.
@@ -387,21 +387,22 @@ fn do_net_bot(args: &[&str], client: &mut Client) {
     }
 }
 
-// net_deaths certain|instant: show other windows' players dying once it's certain, or as soon as it's predicted.
-fn do_net_deaths(args: &[&str], client: &mut Client) {
+// net_outcomes certain|predicted: show who's alive, round ends and winners once they're certain, or as predicted
+// (NetGame::show).
+fn do_net_outcomes(args: &[&str], client: &mut Client) {
     let Some(net) = client.net.as_mut() else {
         not_networked();
         return;
     };
     match args.first() {
-        Some(arg) if arg.eq_ignore_ascii_case("certain") => net.args.instant_deaths = false,
-        Some(arg) if arg.eq_ignore_ascii_case("instant") => net.args.instant_deaths = true,
+        Some(arg) if arg.eq_ignore_ascii_case("certain") => net.args.predicted_outcomes = false,
+        Some(arg) if arg.eq_ignore_ascii_case("predicted") => net.args.predicted_outcomes = true,
         _ => {
-            err!("Usage: net_deaths certain|instant");
+            err!("Usage: net_outcomes certain|predicted");
             return;
         }
     }
-    info!("net: others' deaths shown {}", if net.args.instant_deaths { "as predicted (instant)" } else { "once certain" });
+    info!("net: outcomes (deaths, round ends, winners) shown {}", if net.args.predicted_outcomes { "as predicted" } else { "once certain" });
 }
 
 // net_hops smooth|raw: draw other windows' late hops smoothed, or as they are.

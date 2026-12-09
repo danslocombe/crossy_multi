@@ -3,7 +3,7 @@
 Runs rollback_harness scenarios at a range of delays and averages, per peer per minute of play: the corrections
 seen (a rollback changed a player on screen), other players moved by one (a hop shown late, partway through), the
 peer's own player moved by one (pushed by someone it didn't know had moved), deaths that appeared, deaths undone,
-and updates stalled (waiting for inputs past the prediction limit).
+round ends undone (a winner announcement shown from the predicted state, then taken back) and updates stalled (waiting for inputs past the prediction limit).
 
     python scripts/rollback_sweep.py [--seconds 120] [--seeds 3] [--delays 0,15,30,45,60,80,100,150]
 
@@ -26,7 +26,7 @@ GAMES = [
 ]
 
 PEER_LINE = re.compile(r"peer \d+:.*?updates (\d+).*?rollbacks (\d+) \(mean ([0-9.]+).*?stalled (\d+), waited (\d+)")
-SEEN_LINE = re.compile(r"seen corrections: (\d+) \(others moved (\d+), own moved (\d+), deaths (\d+), deaths undone (\d+)\)")
+SEEN_LINE = re.compile(r"seen corrections: (\d+) \(others moved (\d+), own moved (\d+), deaths (\d+), deaths undone (\d+), round ends undone (\d+)")
 
 
 def run(game_keys, delay, seconds, seed):
@@ -38,7 +38,7 @@ def run(game_keys, delay, seconds, seed):
         print(out)
         raise SystemExit("harness run failed: %s" % " ".join(args))
 
-    totals = [0] * 9  # minutes, seen, others, own, deaths, undone, stalled, rollbacks, frames rolled back
+    totals = [0] * 10  # minutes, seen, others, own, deaths, undone, stalled, rollbacks, frames rolled back, round ends undone
     peer = None
     for line in out.splitlines():
         m = PEER_LINE.search(line)
@@ -55,6 +55,7 @@ def run(game_keys, delay, seconds, seed):
             totals[6] += stalled
             totals[7] += rollbacks
             totals[8] += rolled_back
+            totals[9] += int(m.group(6))
     return totals
 
 
@@ -73,18 +74,18 @@ def main():
     for name, keys in GAMES:
         print()
         print("%s (%s)" % (name, " ".join(keys)))
-        print("| one-way delay | frames late (mean rollback) | seen corrections | others moved | own moved | deaths appeared | deaths undone | stalled updates |")
-        print("|---|---|---|---|---|---|---|---|")
+        print("| one-way delay | frames late (mean rollback) | seen corrections | others moved | own moved | deaths appeared | deaths undone | round ends undone | stalled updates |")
+        print("|---|---|---|---|---|---|---|---|---|")
         for delay in delays:
-            totals = [0] * 9
+            totals = [0] * 10
             for seed in range(1, args.seeds + 1):
                 t = run(keys, delay, args.seconds, seed)
-                for i in range(9):
+                for i in range(10):
                     totals[i] += t[i]
             minutes = totals[0]
             row = [totals[i] / minutes for i in range(1, 7)]
             late = totals[8] / totals[7] if totals[7] > 0 else 0.0
-            print("| %d ms | %.1f | %.1f | %.1f | %.2f | %.2f | %.2f | %.0f |" % (delay, late, row[0], row[1], row[2], row[3], row[4], row[5]))
+            print("| %d ms | %.1f | %.1f | %.1f | %.2f | %.2f | %.2f | %.2f | %.0f |" % (delay, late, row[0], row[1], row[2], row[3], row[4], totals[9] / minutes, row[5]))
             sys.stdout.flush()
 
 

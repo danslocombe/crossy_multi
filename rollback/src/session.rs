@@ -744,7 +744,6 @@ impl Session {
     // inputs given now are for a later frame).
     fn advance(&mut self, with_local : bool) {
         let next = self.frame() + 1;
-        let local = self.local();
 
         if with_local {
             let target = next + self.config.input_delay;

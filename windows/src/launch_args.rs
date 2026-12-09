@@ -29,8 +29,8 @@
 //                              127.0.0.1:7000,127.0.0.1:7001).
 //   --net-device <device>      What drives this window's player: arrows (default), wasd, pad0..pad3.
 //   --net-bot                  A bot drives this window's player.
-//   --net-instant-deaths       Show other windows' players dying as soon as it's predicted (it can be undone),
-//                              instead of once it's certain (a few frames later).
+//   --net-predicted-outcomes   Show who's alive, round ends and winners as predicted (they can be undone) instead
+//                              of once they're certain (a few frames later).
 //   --net-input-delay <frames> This window's presses apply this many frames later (others see them sooner).
 //   --net-raw-hops             Draw other windows' players' hops that arrive late as they are (jumping in partway)
 //                              instead of smoothed over the time they have left.
@@ -101,7 +101,7 @@ pub struct LaunchArgs {
     pub net_peers: Option<String>,
     pub net_device: Option<String>,
     pub net_bot: bool,
-    pub net_instant_deaths: bool,
+    pub net_predicted_outcomes: bool,
     pub net_raw_hops: bool,
     pub net_input_delay: u32,
     pub net_delay_ms: u32,
@@ -210,8 +210,8 @@ impl LaunchArgs {
             else if arg.eq_ignore_ascii_case("--net-bot") {
                 parsed.net_bot = true;
             }
-            else if arg.eq_ignore_ascii_case("--net-instant-deaths") {
-                parsed.net_instant_deaths = true;
+            else if arg.eq_ignore_ascii_case("--net-predicted-outcomes") {
+                parsed.net_predicted_outcomes = true;
             }
             else if arg.eq_ignore_ascii_case("--net-raw-hops") {
                 parsed.net_raw_hops = true;
@@ -291,7 +291,7 @@ impl LaunchArgs {
             jitter_ms : self.net_jitter_ms,
             loss : self.net_loss,
             bot : self.net_bot,
-            instant_deaths : self.net_instant_deaths,
+            predicted_outcomes : self.net_predicted_outcomes,
             raw_hops : self.net_raw_hops,
             input_delay : self.net_input_delay,
             device,

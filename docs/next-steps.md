@@ -29,9 +29,13 @@ decide, mostly by playing `net_local.bat` with `net_lag` (each with what it cost
    whole round trip plus video. The numbers to judge against are in `docs/rollback.md` ("What a player would
    see"): at 60ms another toad's hop is seen two thirds done; at 100ms a whole hop late and the game starts to
    stall; being pushed by someone you hadn't seen move happens as often as people push you.
-2. **How other players' deaths are shown.** Now: once certain, about one one-way trip late (no deaths that get
-   undone). The alternative, `net_deaths instant`: at once, but at 120ms bots showed 10 deaths in 90s that were
-   then taken back. Keep "certain"?
+2. **When to commit to UI.** Proposed rule, now in: movement is shown predicted (your own presses at once),
+   outcomes only once certain: who's alive, round ends and the winner announcement, the game won, the next
+   countdown come from the last frame with every input, about one one-way trip late (3 frames at 50ms). Shown as
+   predicted (`net_outcomes predicted`), a toad in a car's path before we hear it hopped away dies and comes back,
+   and with two players its round's winner announcement flashes up and goes: 2-3 times a minute at 45-80ms. Agree
+   with the rule? Anything that should be shown at once anyway (your own death, say, which a push you didn't know
+   about can undo)?
 3. **How other players' late hops are drawn.** Now: smoothed (a quicker hop from where they were). The
    alternative, `net_hops raw`: as they are, jumping in partway. Keep smoothing? At 100ms+ even smoothed it's a
    one-tick hop.

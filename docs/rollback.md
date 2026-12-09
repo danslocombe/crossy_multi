@@ -170,7 +170,7 @@ roadtoads --net 1 --net-device pad0    # window B
   - `net_outage [seconds]`: lose everything both ways for a while (2s by default): stalls, and past the
     disconnect timeout (30s in `--net` windows) the end of the session.
   - `net_bot on|off`: a bot or this window's device drives its player (one person can watch, then play).
-  - `net_deaths certain|instant`, `net_hops smooth|raw`: the presentation choices below, live.
+  - `net_outcomes certain|predicted`, `net_hops smooth|raw`: the presentation choices below, live.
   - `--net-input-delay <frames>` (launch only): this window's presses apply that many frames later.
   An outside tool works too if it can affect loopback traffic.
 - A status line at the top of each window (F2 hides it; it's in `--screenshot` captures): the round trip to each
@@ -178,12 +178,20 @@ roadtoads --net 1 --net-device pad0    # window B
   console (backtick, or on screen with `--debug`) and the terminal get `net: connected to peer N`, a fuller status
   line every two seconds, `net: DESYNC` if peers' checksums of a confirmed frame ever differ, and `net: a rollback
   undid PlayerId(n)'s death` if one does.
-- Presentation under rollback (`player_local.rs`, `net_game.rs`):
-  - Other windows' players are shown dead only once every input up to their death is in (`shown_alive_state`):
-    a few frames late (about one one-way trip), never a death that's then undone. `--net-instant-deaths` shows
-    them as predicted instead (at 120ms+40 jitter: 10 undone deaths in 90s of bots, against 0).
-  - A death a rollback undoes anyway (this window's own, pushed by someone it didn't know had moved) is taken
-    back: the player reappears and its corpse goes. Before, the player stayed invisible for the round.
+- Presentation under rollback (`player_local.rs`, `net_game.rs`). The rule: **movement is shown predicted,
+  outcomes only once they're certain** (`NetGame::show`). Positions come from the predicted present, so a
+  window's own presses show at once. The rules state (who's alive, a round ending and its winner announcement,
+  the game won, the next countdown) comes from the complete frame, the last with every input, which can't change
+  but for a peer being removed. Shown as predicted, a toad in a car's path before we hear it hopped away dies
+  and comes back, and the round it was ending flashes its winner up and goes on: with two players, 2-3 times a
+  minute at 45-80ms ("round ends undone" below; in two windows of bots at 50ms, 2 in 90s against 0). From the
+  complete frame they're about one one-way trip late (3 frames at 50ms). `--net-predicted-outcomes` (or
+  `net_outcomes predicted`) shows them as predicted, to compare. The client logs `net: a rollback undid the end
+  of round N` and `net: a rollback undid PlayerId(n)'s death` when either happens. The harness checks the rule's
+  premise in every run: a complete frame's state must be the same when it's confirmed ("complete frames that
+  changed", a failure unless someone left).
+  - A death a rollback undoes anyway (predicted outcomes) is taken back: the player reappears and its corpse goes.
+    Before, the player stayed invisible for the round.
   - Other windows' players' hops arrive a one-way trip late (5/7 of the way through at 80ms); they're drawn from
     where the player was to the target over the ticks left (`smooth_late_hops`). `--net-raw-hops` turns it off.
 - `windows/tests/functional/test_net.py` runs two processes with bots (plain, and 60ms+20 jitter with 3% loss) and
@@ -195,35 +203,35 @@ The harness counts, at every rollback, what changed about the players between th
 frame (`SeenCorrections`); `scripts/rollback_sweep.py` runs it at a range of delays. Per peer per minute, two
 minute runs, three seeds, jitter a quarter of the delay, 1% loss. "Frames late" is the mean rollback: how far into
 a remote hop it is when it's first seen (a hop is 7 frames). "Own moved": this peer's own player corrected
-(pushed by someone it didn't know had moved). Deaths are the raw simulation's; the client hides the undone ones of
-other players (above).
+(pushed by someone it didn't know had moved). Deaths and round ends are the predicted state's: what a client
+showing outcomes as predicted would get wrong; the client shows them once certain (above), so it shows none.
 
 ```
 Per peer per minute, 120s runs x 3 seeds, jitter = delay / 4, 1% loss.
 
 bots (peers=2 inputs=bots)
-| one-way delay | frames late (mean rollback) | seen corrections | others moved | own moved | deaths appeared | deaths undone | stalled updates |
-|---|---|---|---|---|---|---|---|
-| 0 ms | 1.0 | 118.6 | 118.6 | 0.00 | 0.00 | 0.17 | 0 |
-| 15 ms | 1.4 | 240.3 | 240.3 | 0.08 | 0.00 | 0.75 | 0 |
-| 30 ms | 2.5 | 250.2 | 250.2 | 0.33 | 0.00 | 1.92 | 0 |
-| 45 ms | 3.5 | 250.1 | 250.1 | 0.50 | 0.00 | 2.50 | 0 |
-| 60 ms | 4.5 | 250.0 | 250.0 | 0.42 | 0.00 | 3.25 | 0 |
-| 80 ms | 5.8 | 263.6 | 263.6 | 1.08 | 0.00 | 2.67 | 0 |
-| 100 ms | 7.3 | 267.5 | 267.5 | 1.75 | 0.00 | 3.00 | 22 |
-| 150 ms | 7.6 | 180.8 | 180.8 | 1.00 | 0.08 | 2.50 | 983 |
+| one-way delay | frames late (mean rollback) | seen corrections | others moved | own moved | deaths appeared | deaths undone | round ends undone | stalled updates |
+|---|---|---|---|---|---|---|---|---|
+| 0 ms | 1.0 | 118.6 | 118.6 | 0.00 | 0.00 | 0.17 | 0.17 | 0 |
+| 15 ms | 1.4 | 240.3 | 240.3 | 0.08 | 0.00 | 0.75 | 0.75 | 0 |
+| 30 ms | 2.5 | 250.2 | 250.2 | 0.33 | 0.00 | 1.92 | 1.92 | 0 |
+| 45 ms | 3.5 | 250.1 | 250.1 | 0.50 | 0.00 | 2.50 | 2.33 | 0 |
+| 60 ms | 4.5 | 250.0 | 250.0 | 0.42 | 0.00 | 3.25 | 3.08 | 0 |
+| 80 ms | 5.8 | 263.6 | 263.6 | 1.08 | 0.00 | 2.67 | 2.58 | 0 |
+| 100 ms | 7.3 | 267.5 | 267.5 | 1.75 | 0.00 | 3.00 | 2.83 | 22 |
+| 150 ms | 7.6 | 180.8 | 180.8 | 1.00 | 0.08 | 2.50 | 2.42 | 983 |
 
 crowd (peers=4 inputs=random press_rate=0.12)
-| one-way delay | frames late (mean rollback) | seen corrections | others moved | own moved | deaths appeared | deaths undone | stalled updates |
-|---|---|---|---|---|---|---|---|
-| 0 ms | 1.0 | 193.2 | 206.5 | 4.71 | 1.54 | 0.00 | 0 |
-| 15 ms | 1.5 | 366.4 | 401.0 | 8.46 | 2.71 | 0.00 | 0 |
-| 30 ms | 2.6 | 365.9 | 400.1 | 8.42 | 2.92 | 0.08 | 0 |
-| 45 ms | 3.6 | 365.6 | 399.4 | 8.62 | 3.00 | 0.25 | 0 |
-| 60 ms | 4.6 | 364.8 | 399.1 | 8.67 | 2.79 | 0.29 | 0 |
-| 80 ms | 5.9 | 363.7 | 399.0 | 9.29 | 3.00 | 0.29 | 0 |
-| 100 ms | 7.2 | 359.7 | 391.0 | 8.67 | 2.12 | 0.88 | 89 |
-| 150 ms | 7.6 | 307.4 | 328.8 | 6.92 | 2.29 | 1.25 | 1096 |
+| one-way delay | frames late (mean rollback) | seen corrections | others moved | own moved | deaths appeared | deaths undone | round ends undone | stalled updates |
+|---|---|---|---|---|---|---|---|---|
+| 0 ms | 1.0 | 193.2 | 206.5 | 4.71 | 1.54 | 0.00 | 0.00 | 0 |
+| 15 ms | 1.5 | 366.4 | 401.0 | 8.46 | 2.71 | 0.00 | 0.00 | 0 |
+| 30 ms | 2.6 | 365.9 | 400.1 | 8.42 | 2.92 | 0.08 | 0.04 | 0 |
+| 45 ms | 3.6 | 365.6 | 399.4 | 8.62 | 3.00 | 0.25 | 0.12 | 0 |
+| 60 ms | 4.6 | 364.8 | 399.1 | 8.67 | 2.79 | 0.29 | 0.12 | 0 |
+| 80 ms | 5.9 | 363.7 | 399.0 | 9.29 | 3.00 | 0.29 | 0.12 | 0 |
+| 100 ms | 7.2 | 359.7 | 391.0 | 8.67 | 2.12 | 0.88 | 0.33 | 89 |
+| 150 ms | 7.6 | 307.4 | 328.8 | 6.92 | 2.29 | 1.25 | 0.12 | 1096 |
 ```
 
 - A remote hop is always seen late: at 60ms about 4.5 frames (two thirds through), at 100ms 7 (finished: a jump of a

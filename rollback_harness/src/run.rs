@@ -1,5 +1,5 @@
 use crossy_rollback::crossy_multi_core::bot::{Bot, BotParams, BotSearch};
-use crossy_rollback::crossy_multi_core::crossy_ruleset::{AliveState, GameConfig};
+use crossy_rollback::crossy_multi_core::crossy_ruleset::{AliveState, CrossyRulesetFST, GameConfig};
 use crossy_rollback::crossy_multi_core::map::Map;
 use crossy_rollback::crossy_multi_core::player::MoveState;
 use crossy_rollback::crossy_multi_core::sim::Sim;
@@ -36,6 +36,9 @@ pub struct PeerReport {
     pub stopped : bool,
     // The last frame whose checksum matched the reference.
     pub checked_to : u32,
+    // Frames that had every input (the session's complete frame, which a client shows outcomes from) whose state
+    // was different by the time they were confirmed. Only a peer being removed can do that.
+    pub complete_changed : u32,
     // What a player at this peer would have seen change when a rollback replaced the frame on screen: updates
     // where anything about the players changed, and how many players moved (were somewhere else, or headed
     // somewhere else), died that hadn't, or came back to life.
@@ -51,6 +54,10 @@ pub struct SeenCorrections {
     pub moved_own : u32,
     pub deaths : u32,
     pub undone_deaths : u32,
+    // The round shown ending (cooldown, or a game won) and then not, or the other way round: a winner
+    // announcement drawn from the predicted state flashes up and goes.
+    pub round_ends_undone : u32,
+    pub round_ends_appeared : u32,
 }
 
 #[derive(Debug, Clone)]
@@ -117,8 +124,9 @@ impl Report {
                 i, status, peer.updates, peer.missed, peer.frame, peer.confirmed, s.rollbacks, mean_rollback, s.max_rollback,
                 s.caught_up, s.stalled, s.waited, peer.longest_stall, peer.messages, mean_bytes));
             text.push_str(&format!(
-                "          seen corrections: {} (others moved {}, own moved {}, deaths {}, deaths undone {})\n",
-                peer.seen.updates, peer.seen.moved_others, peer.seen.moved_own, peer.seen.deaths, peer.seen.undone_deaths));
+                "          seen corrections: {} (others moved {}, own moved {}, deaths {}, deaths undone {}, round ends undone {}, round ends appeared {}) | complete frames that changed {}\n",
+                peer.seen.updates, peer.seen.moved_others, peer.seen.moved_own, peer.seen.deaths, peer.seen.undone_deaths,
+                peer.seen.round_ends_undone, peer.seen.round_ends_appeared, peer.complete_changed));
         }
         text.push_str(&format!("  net: sent {}, lost {}, duplicated {}, arrived before start {}\n",
             self.net.sent, self.net.lost, self.net.duplicated, self.net.unheard));
@@ -186,6 +194,8 @@ pub fn run(scenario : &Scenario) -> Report {
     let mut net = FakeNet::new(rng::hash(scenario.net_seed, 0x6e65_7477_6f72_6b, 0));
     let mut reports = vec![PeerReport::default(); peer_count];
     let mut stall_runs = vec![0u32; peer_count];
+    // Each peer's complete frames as they were first seen, (frame, checksum), until they're confirmed.
+    let mut complete_seen : Vec<Vec<(u32, u64)>> = vec![Vec::new(); peer_count];
 
     let mut started_at = Vec::with_capacity(peer_count);
     let mut stops_at = Vec::with_capacity(peer_count);
@@ -277,6 +287,24 @@ pub fn run(scenario : &Scenario) -> Report {
             checker.add_inputs(p, &confirmed);
         }
         sessions[p].drain_confirmed(&mut confirmed_sums);
+        let complete = sessions[p].complete_frame();
+        let newest_seen = match complete_seen[p].last() {
+            Some(&(frame, _)) => frame,
+            None => sessions[p].confirmed_frame(),
+        };
+        if complete > newest_seen {
+            if let Some(state) = sessions[p].state_at(complete) {
+                complete_seen[p].push((complete, checksum(state)));
+            }
+        }
+        for (frame, sum) in confirmed_sums.iter() {
+            while !complete_seen[p].is_empty() && complete_seen[p][0].0 <= *frame {
+                let (seen_frame, seen_sum) = complete_seen[p].remove(0);
+                if seen_frame == *frame && seen_sum != *sum {
+                    reports[p].complete_changed += 1;
+                }
+            }
+        }
         for (frame, sum) in confirmed_sums.drain(..) {
             if checker.check(p, frame, sum, &sessions[p]) {
                 reports[p].checked_to = frame;
@@ -358,6 +386,9 @@ fn check_peers(scenario : &Scenario, sessions : &[Session], reports : &[PeerRepo
             }
         }
         let gone = report.removed || coordinator.lives()[p].is_removed();
+        if report.complete_changed > 0 && checker.leaves == 0 {
+            checker.fail(format!("peer {} had {} complete frames change before they were confirmed (nobody left)", p, report.complete_changed));
+        }
         if gone && !should_go {
             checker.fail(format!("peer {} was removed from the session", p));
         }
@@ -412,9 +443,23 @@ fn count_seen(shown : &GameState, corrected : &GameState, own : &[Option<PlayerI
             any = true;
         }
     }
+    let was_over = round_is_over(&shown.rules_state.fst);
+    let now_over = round_is_over(&corrected.rules_state.fst);
+    if was_over && !now_over {
+        seen.round_ends_undone += 1;
+        any = true;
+    }
+    if !was_over && now_over {
+        seen.round_ends_appeared += 1;
+        any = true;
+    }
     if any {
         seen.updates += 1;
     }
+}
+
+fn round_is_over(fst : &CrossyRulesetFST) -> bool {
+    matches!(fst, CrossyRulesetFST::RoundCooldown(_) | CrossyRulesetFST::EndWinner(_) | CrossyRulesetFST::EndAllLeft(_))
 }
 
 fn move_target(player : &crossy_rollback::crossy_multi_core::player::PlayerState) -> Option<Pos> {

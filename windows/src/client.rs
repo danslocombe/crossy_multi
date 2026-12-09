@@ -239,7 +239,7 @@ impl Client {
 
         self.title_screen = None;
         self.pause = None;
-        self.timeline.show_state(net.session.state());
+        net.show(&mut self.timeline);
         self.add_missing_players(net.local_player, !args.raw_hops);
 
         self.player_input_controller.joins_disabled = true;
@@ -261,7 +261,7 @@ impl Client {
             format!("net: peer {} of {}, listening on {}, map seed {}; {} drives player {:?}",
                 args.local_peer, args.peers.len(), args.peers[args.local_peer], map_seed,
                 if args.bot { "a bot".to_owned() } else { format!("{:?}", args.device) }, net.local_player),
-            format!("net: {}. Console: net, net_lag, net_outage, net_bot, net_deaths, net_hops. F2 status line, F3 lag presets.",
+            format!("net: {}. Console: net, net_lag, net_outage, net_bot, net_outcomes, net_hops. F2 status line, F3 lag presets.",
                 net.conditions_text()),
         ];
         for line in lines.iter() {
@@ -347,7 +347,7 @@ impl Client {
             // pausing it would stall every other window.
             if let Some(net) = self.net.as_mut() {
                 net.tick(Input::None);
-                self.timeline.show_state(net.session.state());
+                net.show(&mut self.timeline);
             }
 
             return;
@@ -393,7 +393,7 @@ impl Client {
         if let Some(net) = self.net.as_mut() {
             let _b = crate::timed_block!("NetTick");
             net.tick(inputs.get(net.local_player));
-            self.timeline.show_state(net.session.state());
+            net.show(&mut self.timeline);
         }
         else {
             let _b = crate::timed_block!("TimelineTick");
@@ -411,6 +411,15 @@ impl Client {
             let top = self.timeline.top_state();
             StateTransition::new(&top.rules_state.fst, &self.prev_rules)
         };
+
+        // A round shown ending and then going on: a rollback undid it, and its winner announcement flashed up.
+        if self.net.is_some() {
+            if let (Some(CrossyRulesetFST::RoundCooldown(was)), CrossyRulesetFST::Round(now)) = (&self.prev_rules, &self.timeline.top_state().rules_state.fst) {
+                if was.round_state.round_id == now.round_id {
+                    crate::console::info(&format!("net: a rollback undid the end of round {}", now.round_id));
+                }
+            }
+        }
 
         //if (transitions.into_round) {
             //self.visual_effects.whiteout();
@@ -454,10 +463,7 @@ impl Client {
         for local_player in self.entities.players.inner.iter_mut() {
             if let Some(state) = top.player_states.get(local_player.player_id) {
                 let player_state = state.to_public(top.get_round_id(), top.frame_id, self.timeline.map(), &top.rules_state.fst);
-                let mut alive_state = top.rules_state.fst.get_player_alive(local_player.player_id);
-                if let Some(net) = self.net.as_ref() {
-                    alive_state = net.shown_alive_state(local_player.player_id, alive_state, top.get_round_id());
-                }
+                let alive_state = top.rules_state.fst.get_player_alive(local_player.player_id);
                 local_player.tick(
                     &player_state,
                     alive_state,
