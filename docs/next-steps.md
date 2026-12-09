@@ -18,6 +18,8 @@ biome), and release the full game for free, ideally in time for the Steam couch 
 
 ## Online play (rollback): decisions needed
 
+Where the work stands and where to pick up: `docs/online-status.md`.
+
 Where it stands (December 2026): rollback sessions over the core (`rollback/`, `docs/rollback.md`) are soak tested
 in `rollback_harness/`, machines can join and leave a session, and two game windows play a networked round over
 localhost UDP (`--net`, `scripts\net_local.bat`). Remote Play Together is still the fallback for the festival. To
