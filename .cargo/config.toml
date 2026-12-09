@@ -1,0 +1,14 @@
+# Cargo aliases, run from the repo root (there's no workspace: they point at windows/Cargo.toml).
+#
+#   cargo g                       build and run the game without Steam (no steam_api64.dll needed): the dev build
+#   cargo g -- --net 0            ...with game arguments after --
+#   cargo gr                      the same, release
+#   cargo gs                      with the default features (demo, steam): needs windows/dependencies/steam_api64.dll
+#                                 next to the exe or on PATH
+#
+# cargo g builds the same binary as `cargo build --manifest-path windows/Cargo.toml --no-default-features`
+# (windows/target/debug/roadtoads.exe), which the tests and scripts use.
+[alias]
+g = "run --manifest-path windows/Cargo.toml --no-default-features"
+gr = "run --manifest-path windows/Cargo.toml --no-default-features --release"
+gs = "run --manifest-path windows/Cargo.toml"

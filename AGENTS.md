@@ -24,6 +24,7 @@ There is no Cargo workspace: each crate has its own manifest and `Cargo.lock`.
 
 Run cargo from `windows/` (or pass `--manifest-path windows/Cargo.toml`).
 
+- `cargo g` (from the repo root, aliases in `.cargo/config.toml`) — build and run the dev build without Steam; game arguments after `--` (`cargo g -- --net 0`). `cargo gr` is the release build, `cargo gs` the default features (demo, Steam).
 - `cargo build --no-default-features` — dev build without Steam (no `steam_api64.dll` needed). Prefer this for agent work.
 - `cargo build` — default features are `demo` and `steam`; running needs `windows/dependencies/steam_api64.dll` next to the exe or on `PATH`.
 - `prepare_build.bat` — release build with `publish,demo,steam` into `windows/builds/`.
