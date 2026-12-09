@@ -152,12 +152,9 @@ timeline (`Timeline::show_state`), which everything draws from; players in the s
 is open its session keeps going (its player standing still), so it doesn't stall the others.
 
 ```
-scripts
-et_local.bat                  # both windows: you on the arrows in 0, a bot in 1
-scripts
-et_local.bat pad              # window 1 on gamepad 0 (two people)
-scripts
-et_local.bat bot --net-delay-ms 60 --net-jitter-ms 20 --net-loss 0.02
+scripts\net_local.bat                  # both windows: you on the arrows in 0, a bot in 1
+scripts\net_local.bat pad              # window 1 on gamepad 0 (two people)
+scripts\net_local.bat bot --net-delay-ms 60 --net-jitter-ms 20 --net-loss 0.02
 roadtoads --net 0                      # or by hand: window A, the coordinator, arrows
 roadtoads --net 1 --net-device pad0    # window B
 ```
