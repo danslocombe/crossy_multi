@@ -15,6 +15,10 @@ pub struct PlayerLocal {
     pub image_index: i32,
     pub buffered_input: Input,
     pub created_corpse: bool,
+    // The round created_corpse was set in, and the corpse made (hit by a car), so a death a rollback undoes can be
+    // taken back (networked games: see tick).
+    pub corpse_round: u8,
+    pub corpse_entity: Option<i32>,
     pub created_crowns: bool,
     pub t : i32,
     pub skin: Skin,
@@ -504,6 +508,8 @@ impl PlayerLocal {
             image_index: 0,
             buffered_input: Input::None,
             created_corpse: false,
+            corpse_round: 0,
+            corpse_entity: None,
             created_crowns: false,
             t: 0,
             skin: Skin::default(),
@@ -659,9 +665,21 @@ impl PlayerLocal {
             }
         }
 
+        // Alive again in the round it died in: only a rollback does that (a networked game predicted a death that
+        // didn't happen). The player's back and the corpse goes; the sound and shake have been and gone.
+        let round_id = timeline.top_state().get_round_id();
+        if (alive_state == AliveState::Alive && self.created_corpse && round_id == self.corpse_round) {
+            self.created_corpse = false;
+            if let Some(corpse) = self.corpse_entity.take() {
+                corpses.delete_entity_id(corpse);
+            }
+            console::info(&format!("net: a rollback undid {:?}'s death", self.player_id));
+        }
+
         if (alive_state == AliveState::Dead && !self.created_corpse) {
             self.created_corpse = true;
-            self.kill_animation(visual_effects, Some(player_state), timeline, corpses, bubbles);
+            self.corpse_round = round_id;
+            self.corpse_entity = self.kill_animation(visual_effects, Some(player_state), timeline, corpses, bubbles);
         }
 
         if (!self.created_crowns) {
@@ -699,7 +717,8 @@ impl PlayerLocal {
         self.moving = player_state.moving;
     }
 
-    pub fn kill_animation(&self, visual_effects: &mut VisualEffects, player_state: Option<&PlayerStatePublic>, timeline: &Timeline, corpses: &mut EntityContainer<Corpse>, bubbles: &mut EntityContainer<Bubble>) {
+    // The corpse's entity id, if it leaves one (hit by a car).
+    pub fn kill_animation(&self, visual_effects: &mut VisualEffects, player_state: Option<&PlayerStatePublic>, timeline: &Timeline, corpses: &mut EntityContainer<Corpse>, bubbles: &mut EntityContainer<Bubble>) -> Option<i32> {
         //let target_pos = V2::new((player_state.t_x * 8.0) as f32, player_state.t_y as f32 * 8.0);
         let (corpse_pos, y) = if let Some(player_state) = player_state {
             let pos = if player_state.moving {
@@ -716,6 +735,7 @@ impl PlayerLocal {
 
         let top_state = timeline.top_state();
         let row = timeline.map().get_row(top_state.rules_state.fst.get_round_id(), y);
+        let mut corpse_entity = None;
         match row.row_type {
             RowType::River(_) | RowType::LobbyRiver => {
                 // Drowning.
@@ -738,6 +758,7 @@ impl PlayerLocal {
                 // Hit by car.
                 let corpse = corpses.create(Pos::Absolute(corpse_pos));
                 corpse.skin = self.skin.clone();
+                corpse_entity = Some(corpse.id);
                 audio::play("car");
             }
         }
@@ -745,6 +766,7 @@ impl PlayerLocal {
         visual_effects.screenshake();
         visual_effects.whiteout();
         visual_effects.set_gamepad_vibration(self.controller_id, self.steam_controller_id);
+        corpse_entity
     }
 }
 

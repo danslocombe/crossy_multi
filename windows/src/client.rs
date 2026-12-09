@@ -342,6 +342,13 @@ impl Client {
                 },
             }
 
+            // A networked game goes on without this window's player (standing still) while its menu's open:
+            // pausing it would stall every other window.
+            if let Some(net) = self.net.as_mut() {
+                net.tick(Input::None);
+                self.timeline.show_state(net.session.state());
+            }
+
             return;
         }
 
