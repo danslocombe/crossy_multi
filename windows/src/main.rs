@@ -214,6 +214,19 @@ fn main() {
 
         raylib_sys::InitWindow(1000, 800, c_str_leaky("Road Toads"));
 
+        // A networked game's windows usually share one screen: side by side, sized to fit, never fullscreen.
+        let net_args = launch_args.net_args();
+        if let Some(net) = net_args.as_ref() {
+            let monitor = raylib_sys::GetCurrentMonitor();
+            let monitor_width = raylib_sys::GetMonitorWidth(monitor);
+            let monitor_height = raylib_sys::GetMonitorHeight(monitor);
+            let slot_width = monitor_width / net.peers.len() as i32;
+            let height = ((slot_width - 16) * 4 / 5).min(monitor_height - 120).min(800).max(200);
+            let width = height * 5 / 4;
+            raylib_sys::SetWindowSize(width, height);
+            raylib_sys::SetWindowPosition(slot_width * net.local_peer as i32 + (slot_width - width) / 2, 60);
+        }
+
         let mut frame_pacing_vsync: Option<bool> = None;
         if testing {
             raylib_sys::SetTargetFPS(0);
@@ -225,7 +238,7 @@ fn main() {
         // Captures and tests are always windowed and silent so they're consistent and don't disturb anyone.
         let capturing = launch_args.screenshot_frames.is_some() || testing;
 
-        if (settings::get().fullscreen && !capturing) {
+        if (settings::get().fullscreen && !capturing && net_args.is_none()) {
             raylib_sys::ToggleBorderlessWindowed();
             raylib_sys::HideCursor();
         }
@@ -233,6 +246,12 @@ fn main() {
         raylib_sys::InitAudioDevice();
         if capturing {
             raylib_sys::SetMasterVolume(0.0);
+        }
+        // One set of sound for a networked game's windows on one machine: peer 0's.
+        if let Some(net) = net_args.as_ref() {
+            if net.local_peer != 0 {
+                raylib_sys::SetMasterVolume(0.0);
+            }
         }
 
         raylib_sys::SetExitKey(raylib_sys::KeyboardKey::KEY_NULL as i32);
@@ -251,7 +270,6 @@ fn main() {
 
         let framebuffer = raylib_sys::LoadRenderTexture(160, 160);
 
-        let net_args = launch_args.net_args();
         let mut seed = match launch_args.seed.as_ref() {
             Some(seed) => seed.clone(),
             // Every window of a networked game needs the same map.
