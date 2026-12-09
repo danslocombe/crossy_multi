@@ -29,6 +29,8 @@
 //                              127.0.0.1:7000,127.0.0.1:7001).
 //   --net-device <device>      What drives this window's player: arrows (default), wasd, pad0..pad3.
 //   --net-bot                  A bot drives this window's player.
+//   --net-instant-deaths       Show other windows' players dying as soon as it's predicted (it can be undone),
+//                              instead of once it's certain (a few frames later).
 //   --net-delay-ms <ms>        Fake latency on what this window sends (one way), plus up to
 //   --net-jitter-ms <ms>       this much more per message,
 //   --net-loss <0..1>          and this chance of losing each message.
@@ -96,6 +98,7 @@ pub struct LaunchArgs {
     pub net_peers: Option<String>,
     pub net_device: Option<String>,
     pub net_bot: bool,
+    pub net_instant_deaths: bool,
     pub net_delay_ms: u32,
     pub net_jitter_ms: u32,
     pub net_loss: f32,
@@ -202,6 +205,9 @@ impl LaunchArgs {
             else if arg.eq_ignore_ascii_case("--net-bot") {
                 parsed.net_bot = true;
             }
+            else if arg.eq_ignore_ascii_case("--net-instant-deaths") {
+                parsed.net_instant_deaths = true;
+            }
             else if arg.eq_ignore_ascii_case("--net-delay-ms") && next.is_some() {
                 parsed.net_delay_ms = parse_positive(arg, next.unwrap()).unwrap_or(0) as u32;
                 i += 1;
@@ -270,6 +276,7 @@ impl LaunchArgs {
             jitter_ms : self.net_jitter_ms,
             loss : self.net_loss,
             bot : self.net_bot,
+            instant_deaths : self.net_instant_deaths,
             device,
         })
     }

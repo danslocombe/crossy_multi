@@ -449,7 +449,10 @@ impl Client {
         for local_player in self.entities.players.inner.iter_mut() {
             if let Some(state) = top.player_states.get(local_player.player_id) {
                 let player_state = state.to_public(top.get_round_id(), top.frame_id, self.timeline.map(), &top.rules_state.fst);
-                let alive_state = top.rules_state.fst.get_player_alive(local_player.player_id);
+                let mut alive_state = top.rules_state.fst.get_player_alive(local_player.player_id);
+                if let Some(net) = self.net.as_ref() {
+                    alive_state = net.shown_alive_state(local_player.player_id, alive_state, top.get_round_id());
+                }
                 local_player.tick(
                     &player_state,
                     alive_state,

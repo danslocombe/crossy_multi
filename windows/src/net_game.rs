@@ -8,7 +8,7 @@
 
 use std::net::{SocketAddr, UdpSocket};
 
-use crossy_multi_core::crossy_ruleset::GameConfig;
+use crossy_multi_core::crossy_ruleset::{AliveState, GameConfig};
 use crossy_multi_core::{CoordPos, GameState, Input, PlayerId, Pos};
 use crossy_rollback::{Message, PeerId, PeerInput, Roster, Session, SessionConfig, COORDINATOR, MAX_PEERS};
 
@@ -27,6 +27,9 @@ pub struct NetArgs {
     pub loss: f32,
     // This window's player is a bot instead of a device.
     pub bot: bool,
+    // Show other players' deaths as soon as they're predicted (see NetGame::shown_alive_state) instead of once
+    // they're certain.
+    pub instant_deaths: bool,
     pub device: InputDevice,
 }
 
@@ -274,6 +277,22 @@ impl NetGame {
         if self.tick % STATUS_INTERVAL == 0 {
             log_info(&self.status_line());
         }
+    }
+
+    // Whether a player is shown dead. Another window's player can be predicted dead (standing in a car's path,
+    // before we know they hopped away) and brought back by a rollback, which looks like a death and a revival.
+    // Unless instant_deaths, they're shown dead only once every input up to their death is in: a few frames late
+    // (about one one-way trip), never wrong. This window's own players are shown as predicted.
+    pub fn shown_alive_state(&self, player_id: PlayerId, predicted: AliveState, round_id: u8) -> AliveState {
+        if self.args.instant_deaths || predicted != AliveState::Dead || player_id == self.local_player {
+            return predicted;
+        }
+        if let Some(complete) = self.session.state_at(self.session.complete_frame()) {
+            if complete.get_round_id() == round_id && complete.rules_state.fst.get_player_alive(player_id) == AliveState::Alive {
+                return AliveState::Alive;
+            }
+        }
+        predicted
     }
 
     pub fn status_line(&self) -> String {
