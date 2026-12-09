@@ -36,6 +36,21 @@ pub struct PeerReport {
     pub stopped : bool,
     // The last frame whose checksum matched the reference.
     pub checked_to : u32,
+    // What a player at this peer would have seen change when a rollback replaced the frame on screen: updates
+    // where anything about the players changed, and how many players moved (were somewhere else, or headed
+    // somewhere else), died that hadn't, or came back to life.
+    pub seen : SeenCorrections,
+}
+
+#[derive(Debug, Clone, Copy, Default)]
+pub struct SeenCorrections {
+    pub updates : u32,
+    // Other peers' players (a hop arriving late: shown partway through it), and this peer's own (pushed by
+    // someone it didn't know had moved: the ones that feel wrong).
+    pub moved_others : u32,
+    pub moved_own : u32,
+    pub deaths : u32,
+    pub undone_deaths : u32,
 }
 
 #[derive(Debug, Clone)]
@@ -101,6 +116,9 @@ impl Report {
                 "  peer {}:{} updates {} (missed {}), frame {}, confirmed {} | rollbacks {} (mean {:.1}, max {}), caught up {} | stalled {}, waited {}, longest {} | {} msgs of {:.1} B\n",
                 i, status, peer.updates, peer.missed, peer.frame, peer.confirmed, s.rollbacks, mean_rollback, s.max_rollback,
                 s.caught_up, s.stalled, s.waited, peer.longest_stall, peer.messages, mean_bytes));
+            text.push_str(&format!(
+                "          seen corrections: {} (others moved {}, own moved {}, deaths {}, deaths undone {})\n",
+                peer.seen.updates, peer.seen.moved_others, peer.seen.moved_own, peer.seen.deaths, peer.seen.undone_deaths));
         }
         text.push_str(&format!("  net: sent {}, lost {}, duplicated {}, arrived before start {}\n",
             self.net.sent, self.net.lost, self.net.duplicated, self.net.unheard));
@@ -229,7 +247,13 @@ pub fn run(scenario : &Scenario) -> Report {
         }
 
         let input = drivers[p].input(scenario, reports[p].updates, &sessions[p]);
+        let shown = sessions[p].state().clone();
         let result = sessions[p].update(input);
+        if result.rolled_back > 0 {
+            if let Some(corrected) = sessions[p].state_at(shown.frame_id) {
+                count_seen(&shown, corrected, &roster.peers[p], &mut reports[p].seen);
+            }
+        }
         reports[p].updates += 1;
         if result.advanced {
             stall_runs[p] = 0;
@@ -358,6 +382,45 @@ fn check_peers(scenario : &Scenario, sessions : &[Session], reports : &[PeerRepo
         else if has_time(scenario, scenario.join_ms(p).unwrap_or(0)) && report.confirmed + 2 * sessions[p].config.history < coordinator.confirmed_frame() {
             checker.fail(format!("peer {} joined but confirmed only to frame {}, the coordinator {}", p, report.confirmed, coordinator.confirmed_frame()));
         }
+    }
+}
+
+// The differences between the players as shown and as corrected at the same frame.
+fn count_seen(shown : &GameState, corrected : &GameState, own : &[Option<PlayerId>; MAX_LOCAL_PLAYERS], seen : &mut SeenCorrections) {
+    let mut any = false;
+    for (id, player) in shown.player_states.iter() {
+        let Some(other) = corrected.player_states.get(id) else {
+            continue;
+        };
+        if player.pos != other.pos || move_target(player) != move_target(other) {
+            if own.contains(&Some(id)) {
+                seen.moved_own += 1;
+            }
+            else {
+                seen.moved_others += 1;
+            }
+            any = true;
+        }
+        let was = shown.rules_state.fst.get_player_alive(id);
+        let now = corrected.rules_state.fst.get_player_alive(id);
+        if was == AliveState::Alive && now == AliveState::Dead {
+            seen.deaths += 1;
+            any = true;
+        }
+        if was == AliveState::Dead && now == AliveState::Alive {
+            seen.undone_deaths += 1;
+            any = true;
+        }
+    }
+    if any {
+        seen.updates += 1;
+    }
+}
+
+fn move_target(player : &crossy_rollback::crossy_multi_core::player::PlayerState) -> Option<Pos> {
+    match player.move_state {
+        MoveState::Moving(moving) => Some(moving.target),
+        MoveState::Stationary => None,
     }
 }
 
