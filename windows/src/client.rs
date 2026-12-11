@@ -19,6 +19,7 @@ const CAMERA_MAX_ROWS_ABOVE_SCREEN: i32 = crossy_multi_core::map::GENERATE_AHEAD
 
 pub struct Client {
     t: i32,
+    t_leave_title_screen: Option<i32>,
 
     pub debug: bool,
 
@@ -178,7 +179,7 @@ pub fn music_config() -> &'static MusicConfig {
 impl Client {
     pub fn new(debug: bool, seed: &str) -> Self {
         println!("Initialising, Seed {}", seed);
-        let mut game_config = GameConfig::default();
+        let game_config = GameConfig::default();
         //game_config.bypass_lobby = true;
         //game_config.minimum_players = 1;
         let timeline = Timeline::from_seed(game_config, seed);
@@ -190,6 +191,7 @@ impl Client {
 
         Self {
             t: 0,
+            t_leave_title_screen: None,
             debug,
             trailer_mode: false,
             seed: seed.to_owned(),
@@ -367,6 +369,7 @@ impl Client {
             if !title.tick(&mut self.visual_effects, self.bg_music.current_time_in_secs()) {
                 self.title_screen = None;
                 just_left_title = true;
+                self.t_leave_title_screen = Some(self.t);
             }
             else {
                 // @Hacky
@@ -1337,7 +1340,7 @@ impl Client {
         let camera = self.camera.to_raylib();
         crate::offscreen::draw(&self.entities.players, V2::new(camera.target.x, camera.target.y));
 
-        if (self.entities.players.inner.len() == 0)
+        if let Some(t_leave_title_screen) = self.t_leave_title_screen && self.t > (t_leave_title_screen + 45) && self.entities.players.inner.len() == 0
         {
             let bpos = V2::new(60.0, 60.0);
             let pos = bpos - V2::new(20.0, 0.0) + V2::norm_from_angle(self.t as f32 * 0.1);

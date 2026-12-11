@@ -1222,7 +1222,7 @@ impl IsEntity for OutfitSwitcher {
             let skin = Skin::from_enum(self.skin);
             unsafe {
                 let r = 8.0 * scale;
-                let rec = raylib_sys::Rectangle { 
+                let rec = raylib_sys::Rectangle {
                     //x: xx + 4.0 - r * 0.5,
                     //y: yy + 4.0 - r * 0.5,
                     x: xx,

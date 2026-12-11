@@ -76,7 +76,7 @@ impl TitleScreen {
 
         self.actor_controller.tick(music_current_time_in_secs);
 
-        self.t < 60 + self.goto_next_t.unwrap_or(self.t)
+        self.t < 110 + self.goto_next_t.unwrap_or(self.t)
     }
 
     pub fn draw(&self) {
