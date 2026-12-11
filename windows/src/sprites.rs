@@ -115,6 +115,8 @@ pub fn init_sprites() {
         load_frames("spr_keys_wasd.png", Some(1));
         load_frames("spr_keys_gamepad.png", Some(1));
 
+        load_frames("spr_fish.png", None);
+
         if (crate::DEMO) {
             load_frames("spr_demo_text.png", Some(1));
         }
@@ -221,7 +223,7 @@ fn opaque_at(pixels: &[Color], w: i32, h: i32, x: i32, y: i32) -> bool {
 }
 
 pub fn get_sprite(name: &str) -> &[raylib_sys::Texture2D] {
-    unsafe { 
+    unsafe {
         let frames = SPRITE_FRAMES.assume_init_ref();
         let frame_vec = frames.get(name).unwrap_or_else(|| {
             println!("Could not find {}", name);
@@ -247,10 +249,12 @@ pub fn draw_p(name: &str, image_index: usize, p: V2) {
 }
 
 pub fn draw(name: &str, image_index: usize, x: f32, y: f32) {
-    let spr = &get_sprite(name)[image_index];
+    let sprites = get_sprite(name);
+    let frame_count = sprites.len();
+    let spr = sprites[image_index % frame_count];
     unsafe {
         raylib_sys::DrawTexture(
-            *spr,
+            spr,
             x as i32,
             y as i32,
             crate::WHITE);
@@ -258,52 +262,56 @@ pub fn draw(name: &str, image_index: usize, x: f32, y: f32) {
 }
 
 pub fn draw_ex(name: &str, image_index: usize, pos: V2, rotation: f32, scale: f32) {
-    let sprite = &get_sprite(name)[image_index];
+    let sprites = get_sprite(name);
+    let frame_count = sprites.len();
+    let spr = sprites[image_index % frame_count];
     unsafe {
         let rect = raylib_sys::Rectangle{
             x: 0.0,
             y: 0.0,
-            width: sprite.width as f32,
-            height: sprite.height as f32,
+            width: spr.width as f32,
+            height: spr.height as f32,
         };
 
         let dest = raylib_sys::Rectangle{
             x: pos.x,
             y: pos.y,
-            width: sprite.width as f32 * scale,
-            height: sprite.height as f32 * scale,
+            width: spr.width as f32 * scale,
+            height: spr.height as f32 * scale,
         };
 
         raylib_sys::DrawTexturePro(
-            *sprite,
+            spr,
             rect,
             dest,
-            raylib_sys::Vector2::new(sprite.width as f32 * 0.5, sprite.height as f32 * 0.5),
+            raylib_sys::Vector2::new(spr.width as f32 * 0.5, spr.height as f32 * 0.5),
             rotation,
             crate::WHITE);
     }
 }
 
 pub fn draw_with_flip(name: &str, image_index: usize, x: f32, y: f32, x_flip: bool) {
-    let sprite = get_sprite(name)[image_index];
+    let sprites = get_sprite(name);
+    let frame_count = sprites.len();
+    let spr = sprites[image_index % frame_count];
     let x_flip_f = if x_flip {-1.0} else {1.0};
     let rect = raylib_sys::Rectangle{
         x: 0.0,
         y: 0.0,
-        width: sprite.width as f32 * x_flip_f,
-        height: sprite.height as f32,
+        width: spr.width as f32 * x_flip_f,
+        height: spr.height as f32,
     };
 
     let dest = raylib_sys::Rectangle{
         x,
         y,
-        width: sprite.width as f32,
-        height: sprite.height as f32,
+        width: spr.width as f32,
+        height: spr.height as f32,
     };
 
     unsafe {
         raylib_sys::DrawTexturePro(
-            sprite,
+            spr,
             rect,
             dest,
             raylib_sys::Vector2::zero(),

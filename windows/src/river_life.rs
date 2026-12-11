@@ -113,6 +113,8 @@ struct Fish {
     flee: V2,
     // 0 small, 1 big.
     size: u8,
+
+    image_index: f32,
 }
 
 struct Strider {
@@ -217,6 +219,7 @@ impl RiverLife {
                     heading: if rand.gen_unit("dir") < 0.5 { 0.0 } else { std::f32::consts::PI },
                     flee: V2::default(),
                     size: if rand.gen_unit("size") < 0.3 { 1 } else { 0 },
+                    image_index: 0.0,
                 });
             }
             for i in 0..cfg.strider_max_per_row.max(0) {
@@ -384,7 +387,13 @@ impl RiverLife {
 
             let step = V2::norm_from_angle(fish.heading) * cfg.fish_speed + fish.flee;
             fish.flee = fish.flee * cfg.fish_flee_decay.clamp(0.0, 1.0);
+
+            let prev_pos = fish.pos;
             let (bounce_x, bounce_y) = Self::move_in_water(water, Layer::Under, &mut fish.pos, step);
+
+            let delta_pos = fish.pos - prev_pos;
+            fish.image_index += delta_pos.mag() * 0.38;
+
             if bounce_x {
                 fish.heading = std::f32::consts::PI - fish.heading;
                 fish.flee.x = -fish.flee.x;
@@ -464,14 +473,15 @@ impl RiverLife {
             let facing = if fish.heading.cos() >= 0.0 { 1 } else { -1 };
             let len = if fish.size == 1 { 4 } else { 3 };
             unsafe {
-                for i in 0..len {
-                    let bx = x + i * facing;
-                    raylib_sys::DrawPixel(bx, y, col);
-                    if fish.size == 1 || (i > 0 && i < len - 1) {
-                        raylib_sys::DrawPixel(bx, y + 1, col);
-                    }
-                }
-                raylib_sys::DrawPixel(x - facing, y, col);
+                crate::sprites::draw_with_flip("fish", fish.image_index.floor() as usize, x as f32, y as f32, facing < 0);
+                //for i in 0..len {
+                //    let bx = x + i * facing;
+                //    raylib_sys::DrawPixel(bx, y, col);
+                //    if fish.size == 1 || (i > 0 && i < len - 1) {
+                //        raylib_sys::DrawPixel(bx, y + 1, col);
+                //    }
+                //}
+                //raylib_sys::DrawPixel(x - facing, y, col);
             }
         }
     }
