@@ -188,7 +188,13 @@ fn react_to_hops(prev: &GameState, next: &GameState, map: &Map, local_player: Op
         let particles = crate::entities::particles_config();
         for i in 0..particles.hop_dust_count {
             let rand = rand.subrand(i);
-            create_dust(rand, effects.dust, particles.hop_dust_offset, from * 8.0 + V2::new(4.0, 4.0));
+
+            let mut alt_skin_color = crate::WHITE;
+            if let Some(player) = effects.players.inner.iter().find(|x| x.player_id == player.id) {
+                alt_skin_color = player.skin.color;
+            }
+
+            create_dust(rand, effects.dust, particles.hop_dust_offset, from * 8.0 + V2::new(4.0, 4.0), alt_skin_color);
         }
     }
 }

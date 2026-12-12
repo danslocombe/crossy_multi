@@ -687,7 +687,7 @@ impl CStringAllocator {
                 //println!("Allocated from existing");
                 return Self::copy_into_buffer(free_start, buffer, s_bytes);
             }
-        } 
+        }
 
         // No space, allocate new
         let size = (s_bytes.len() + 1).max(1024);

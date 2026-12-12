@@ -520,8 +520,10 @@ impl Client {
                 let rand = rand.subrand(switcher.pos);
                 let particles = crate::entities::particles_config();
                 if (rand.gen_unit(1) < particles.outfit_switcher_dust_chance) {
-                    let dust = create_dust(rand, &mut self.entities.dust, particles.outfit_switcher_dust_offset, V2::new(switcher.pos.x as f32 * 8.0 + 4.0, switcher.pos.y as f32 * 8.0 + 4.0));
-                    dust.tint = (Skin::from_enum(switcher.skin).color);
+                    let color = (Skin::from_enum(switcher.skin).color);
+                    let dust = create_dust(rand, &mut self.entities.dust, particles.outfit_switcher_dust_offset, V2::new(switcher.pos.x as f32 * 8.0 + 4.0, switcher.pos.y as f32 * 8.0 + 4.0), color);
+                    _ = dust;
+                    //dust.tint = color;
                 }
             }
         }

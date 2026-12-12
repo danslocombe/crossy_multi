@@ -729,13 +729,27 @@ impl Dust {
 }
 
 // A dust puff `offset` pixels from pos in a random direction.
-pub fn create_dust(rand: FroggyRand, dust: &mut EntityContainer<Dust>, offset: FroggyGenArgs, pos: V2) -> &mut Dust {
+pub fn create_dust(rand: FroggyRand, dust: &mut EntityContainer<Dust>, offset: FroggyGenArgs, pos: V2, alt_skin_color: Color) -> &mut Dust {
     let dust_off = rand.gen_args("off", offset);
     let dust_dir = rand.gen_unit("dir") * std::f32::consts::TAU;
     let pos = pos + V2::norm_from_angle(dust_dir) * dust_off;
     let dust_part = dust.create(Pos::Absolute(pos));
     dust_part.image_index = rand.gen_usize_range("frame", 0, 3) as i32;
     dust_part.scale = rand.gen_args("scale", particles_config().dust_scale);
+    //if rand.gen_unit("col") < 0.25 {
+    //    dust_part.tint = alt_skin_color;
+    //}
+    //else if rand.gen_unit("cola") < 0.5 {
+    //    dust_part.tint = crate::lerp_color_rgba(crate::WHITE, alt_skin_color, 0.5);
+    //}
+
+    //let col_lerp_t = rand.gen_froggy("aa", 0.0, 1.0, 2).powf(2.0);
+    //let col = crate::lerp_color_rgba(crate::WHITE, alt_skin_color, col_lerp_t);
+    //dust_part.tint = col;
+
+    //dust_part.tint = alt_skin_color;
+    dust_part.tint = crate::lerp_color_rgba(crate::WHITE, alt_skin_color, 0.5);
+
     dust_part
 }
 
@@ -1084,7 +1098,8 @@ impl IsEntity for Dust {
             let size = 8.0 * self.scale;
             let x = self.pos.x - 0.5 * size;
             let y = self.pos.y + 2.0 - 0.5 * size;
-            sprites::draw_scaled_tinted("dust", self.image_index as usize, x, y, self.scale, self.tint);
+            sprites::draw_scaled_tinted("dust", self.image_index as usize, x, y, self.scale * 1.0, self.tint);
+            sprites::draw_scaled_tinted("dust", self.image_index as usize, x, y, self.scale * 0.90, crate::WHITE);
         }
     }
 
@@ -1222,7 +1237,7 @@ impl IsEntity for OutfitSwitcher {
             let skin = Skin::from_enum(self.skin);
             unsafe {
                 let r = 8.0 * scale;
-                let rec = raylib_sys::Rectangle { 
+                let rec = raylib_sys::Rectangle {
                     //x: xx + 4.0 - r * 0.5,
                     //y: yy + 4.0 - r * 0.5,
                     x: xx,
