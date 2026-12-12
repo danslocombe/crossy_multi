@@ -30,8 +30,9 @@ pub struct NetArgs {
     pub bot: bool,
     // Show outcomes (who's alive, round ends, winners) as predicted instead of once they're certain (NetGame::show).
     pub predicted_outcomes: bool,
-    // Draw other windows' late hops as they are (jumping in partway) instead of smoothed (PlayerLocal).
-    pub raw_hops: bool,
+    // How players' hops are drawn (hop_drawing.rs): other windows' late ones smoothed, as they are, or constant
+    // length hops for everyone.
+    pub hops: crate::hop_drawing::HopDrawing,
     // This window's presses apply this many frames later (SessionConfig::input_delay): its own hops lag a little,
     // everyone else's arrive that much less late.
     pub input_delay: u32,

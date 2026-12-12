@@ -170,7 +170,7 @@ roadtoads --net 1 --net-device pad0    # window B
   - `net_outage [seconds]`: lose everything both ways for a while (2s by default): stalls, and past the
     disconnect timeout (30s in `--net` windows) the end of the session.
   - `net_bot on|off`: a bot or this window's device drives its player (one person can watch, then play).
-  - `net_outcomes certain|predicted`, `net_hops smooth|raw`: the presentation choices below, live.
+  - `net_outcomes certain|predicted`, `net_hops constant|smooth|raw`: the presentation choices below, live.
   - `--net-input-delay <frames>` (launch only): this window's presses apply that many frames later.
   An outside tool works too if it can affect loopback traffic.
 - A status line at the top of each window (F2 hides it; it's in `--screenshot` captures): the round trip to each
@@ -192,8 +192,26 @@ roadtoads --net 1 --net-device pad0    # window B
   changed", a failure unless someone left).
   - A death a rollback undoes anyway (predicted outcomes) is taken back: the player reappears and its corpse goes.
     Before, the player stayed invisible for the round.
-  - Other windows' players' hops arrive a one-way trip late (5/7 of the way through at 80ms); they're drawn from
-    where the player was to the target over the ticks left (`smooth_late_hops`). `--net-raw-hops` turns it off.
+  - Other windows' players' hops arrive a one-way trip late (5/7 of the way through at 80ms). How they're drawn
+    (`windows/src/hop_drawing.rs`, `--net-hops` or `net_hops`):
+    - `constant` (the default): one rule for every player. A hop first seen `s` of the way through is drawn from
+      `min(s, 1/2)`: the first half in step with the simulation, the second half slowed so the hop is on screen for
+      exactly its length from when it's seen. The first half is what pushes depend on (a player hopping away can be
+      pushed until halfway, `MovingState::past_halfway`); past halfway a player counts as on the target (`push`
+      pushes them from it, a player hopping in behind isn't blocked), so the second half can be drawn late, even
+      after the simulation has landed them, without misdrawing anything a push depends on. A hop seen at its start
+      (this window's own) is drawn exactly as simulated. Costs: a jump of up to half a tile when a late hop is
+      first seen, and the drawn landing trails the simulation's by however late it was seen. A next hop from where
+      the drawn one lands waits for it; a rollback that changes the hop draws the new one from where the player is
+      drawn; one that undoes it goes back to standing. Drawn hops move on with the simulation's frames, so they
+      wait while a session stalls. @Incomplete: on and off logs the drawn start drifts with the target.
+    - `smooth`: other windows' late hops from where the player was to the target over the ticks left (at 100ms
+      a one-tick hop).
+    - `raw`: as simulated, jumping in partway.
+
+    Two bot windows, release build, jitter a quarter of the delay, remote hops' drawn length in frames (a local
+    hop is 8, with its landing frame): `constant` 8 at 30, 60 and 100ms, a first-frame jump of at most half a tile;
+    `smooth` 1-4 at 60ms, 1-2 at 100ms; `raw` 2-4 at 60ms, 1 at 100ms (a whole tile's jump).
 - `windows/tests/functional/test_net.py` runs two processes with bots (plain, and 60ms+20 jitter with 3% loss) and
   checks they connect, keep up, measure a sensible round trip and never desync. About a minute.
 

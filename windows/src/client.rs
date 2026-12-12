@@ -243,7 +243,7 @@ impl Client {
         self.title_screen = None;
         self.pause = None;
         net.show(&mut self.timeline);
-        self.add_missing_players(net.local_player, !args.raw_hops);
+        self.add_missing_players(net.local_player, args.hops);
 
         self.player_input_controller.joins_disabled = true;
         if args.bot {
@@ -277,8 +277,8 @@ impl Client {
     }
 
     // A player in the game with nothing drawing it (another window's, in a networked game) gets an entity, with a
-    // skin by id. Other windows' players draw late hops smoothed (PlayerLocal::smooth_late_hops) if smooth_hops.
-    fn add_missing_players(&mut self, local_player: PlayerId, smooth_hops: bool) {
+    // skin by id, drawing hops as `hops` says (hop_drawing.rs).
+    fn add_missing_players(&mut self, local_player: PlayerId, hops: crate::hop_drawing::HopDrawing) {
         let top = self.timeline.top_state();
         for (id, state) in top.player_states.iter() {
             let mut has_entity = false;
@@ -296,7 +296,7 @@ impl Client {
             player.set_from(&public);
             let skins = crate::player_local::g_all_skins;
             player.skin = Skin::from_enum(skins[id.0 as usize % skins.len()]);
-            player.smooth_late_hops = smooth_hops && id != local_player;
+            player.hop_drawing = hops.for_player(id == local_player);
         }
     }
 
@@ -404,10 +404,10 @@ impl Client {
         }
         let mut net_players = None;
         if let Some(net) = self.net.as_ref() {
-            net_players = Some((net.local_player, !net.args.raw_hops));
+            net_players = Some((net.local_player, net.args.hops));
         }
-        if let Some((local_player, smooth_hops)) = net_players {
-            self.add_missing_players(local_player, smooth_hops);
+        if let Some((local_player, hops)) = net_players {
+            self.add_missing_players(local_player, hops);
         }
 
         let transitions = {

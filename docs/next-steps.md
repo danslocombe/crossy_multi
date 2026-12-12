@@ -38,9 +38,10 @@ decide, mostly by playing `net_local.bat` with `net_lag` (each with what it cost
    and with two players its round's winner announcement flashes up and goes: 2-3 times a minute at 45-80ms. Agree
    with the rule? Anything that should be shown at once anyway (your own death, say, which a push you didn't know
    about can undo)?
-3. **How other players' late hops are drawn.** Now: smoothed (a quicker hop from where they were). The
-   alternative, `net_hops raw`: as they are, jumping in partway. Keep smoothing? At 100ms+ even smoothed it's a
-   one-tick hop.
+3. **How other players' late hops are drawn.** Now: constant length hops (`net_hops constant`, see
+   `docs/rollback.md`): a late hop's first half skipped, its second half slowed so every hop is on screen for its
+   length. The alternatives: `net_hops smooth` (a quicker hop from where they were; at 100ms+ a one-tick hop) and
+   `net_hops raw` (as they are, jumping in partway). Does constant read well at 60-100ms?
 4. **Input delay.** None by default: your own moves are instant, everyone else's arrive a one-way trip late. With
    `--net-input-delay 2` (in both windows) your own hops start 2 frames after the press and every correction is
    2 frames smaller (at 60ms: mean rollback 2.8 frames instead of about 4.8). Try 1-2, or rule it out.

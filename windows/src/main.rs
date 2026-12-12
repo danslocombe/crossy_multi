@@ -76,6 +76,7 @@ mod bloom;
 mod water;
 mod net_game;
 mod reactions;
+mod hop_drawing;
 mod river_life;
 
 #[cfg(feature = "steam")]
