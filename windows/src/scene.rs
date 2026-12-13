@@ -435,6 +435,9 @@ pub fn playing() -> bool {
 // moment. Either way control is the player's straight after.
 pub fn goto(client: &mut Client, name: &str, at: Option<&str>) -> Result<(), String> {
     let scene = find(name)?;
+    if scene.start == StartMode::Net {
+        return Err(format!("{} starts a networked game: it only plays as a test (scenes.py run, rt.py)", name));
+    }
     let mut target = None;
     if let Some(at) = at {
         let spec = parse_capture(at)?;
@@ -497,6 +500,9 @@ pub fn goto(client: &mut Client, name: &str, at: Option<&str>) -> Result<(), Str
 // play <scene>: restarts on it and plays its inputs at real speed; control returns at the end (or on stop).
 pub fn play(client: &mut Client, name: &str) -> Result<(), String> {
     let scene = find(name)?;
+    if scene.start == StartMode::Net {
+        return Err(format!("{} starts a networked game: it only plays as a test (scenes.py run, rt.py)", name));
+    }
     stop(client);
     restart(client, &scene);
 

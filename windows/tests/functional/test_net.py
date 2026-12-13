@@ -1,5 +1,11 @@
-"""Networked games (--net, windows/src/net_game.rs): two game processes on this machine, bots in both, talking over
-UDP on localhost. Real time, so about 15 seconds. See docs/rollback.md."""
+"""Networked games (windows/src/net_game.rs). See docs/rollback.md.
+
+NetLoopback: the net_loopback scene (start net): this window's session against a bot's session in the same process,
+linked by queues through the fake lag (net_loopback.rs). Test mode like any other test: hidden, 16 ticks a frame,
+deterministic, so the numbers it checks are the same every run.
+
+NetWindows: two game processes on this machine, bots in both, talking over UDP on localhost, in real time with their
+windows showing (about 35 seconds). Only with RT_NET=1: they cover the socket, which the loopback doesn't."""
 
 import os
 import re
@@ -51,7 +57,42 @@ def last_status(output):
     return {"frame": frame, "confirmed": confirmed, "rtt": rtt, "rollbacks": rollbacks}
 
 
-class NetGame(unittest.TestCase):
+LAGGY = ["--net-delay-ms", "60", "--net-jitter-ms", "20", "--net-loss", "0.03"]
+
+
+class NetLoopback(unittest.TestCase):
+    def check_session(self, run):
+        net = run.data["net"]
+        self.assertTrue(net["connected"], net)
+        self.assertEqual(net["desyncs"], 0, net)
+        self.assertFalse(net["removed"], net)
+        self.assertEqual(net["frame"], run.ticks, net)
+        # Two rounds, each ending with this window's player dying (its inputs go through the session).
+        self.assertEqual(len(run.events("state", state="RoundCooldown")), 2)
+        self.assertEqual(len(run.events("death", controller=1)), 2)
+        self.assertGreater(len(run.events("hop", controller=1)), 20)
+        return net
+
+    def test_plays_against_a_bot(self):
+        net = self.check_session(rt.run("net_loopback.rtt"))
+        # Peer 1 updates straight after this one, so everything's confirmed within a frame.
+        self.assertGreaterEqual(net["confirmed"], net["frame"] - 1, net)
+        self.assertEqual(net["stalled"], 0, net)
+
+    def test_slow_lossy_link(self):
+        net = self.check_session(rt.run("net_loopback.rtt", extra_args=LAGGY, tag="laggy"))
+        # 60ms each way plus up to 20ms jitter, as the session measures it.
+        self.assertGreater(net["rtt_ms"], 110, net)
+        self.assertLess(net["rtt_ms"], 170, net)
+        self.assertGreater(net["rollbacks"], 0, net)
+        self.assertGreater(net["max_rollback"], 1, net)
+        # Losing messages doesn't stop the game: confirmed close behind.
+        self.assertGreater(net["confirmed"], net["frame"] - 30, net)
+        self.assertEqual(net["stalled"], 0, net)
+
+
+@unittest.skipUnless(os.environ.get("RT_NET") == "1", "two real windows over UDP: set RT_NET=1")
+class NetWindows(unittest.TestCase):
     def check_pair(self, outputs, ticks):
         for peer, output in enumerate(outputs):
             other = 1 - peer

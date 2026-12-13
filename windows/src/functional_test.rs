@@ -19,6 +19,9 @@ pub enum StartMode {
     Title,
     Lobby,
     Round,
+    // A networked game against bots in this process (--net-loopback): one player per peer, straight into a round.
+    // Only in --test; the controllers' tracks drive this window's player.
+    Net,
 }
 
 impl StartMode {
@@ -32,6 +35,9 @@ impl StartMode {
         if s.eq_ignore_ascii_case("round") {
             return Some(Self::Round);
         }
+        if s.eq_ignore_ascii_case("net") {
+            return Some(Self::Net);
+        }
         None
     }
 
@@ -40,6 +46,7 @@ impl StartMode {
             Self::Title => "title",
             Self::Lobby => "lobby",
             Self::Round => "round",
+            Self::Net => "net",
         }
     }
 }
@@ -156,7 +163,86 @@ pub fn setup(client: &mut Client, start: StartMode, controllers: usize) {
         StartMode::Round => {
             crate::console::run_command(&format!("start_round {}", controllers), client);
         },
+        // main.rs starts the networked game (Client::start_net) straight after.
+        StartMode::Net => {},
     }
+}
+
+// A networked game's session at the end of a run (the JSON's "net").
+#[derive(Clone, Copy, Default)]
+struct NetSummary {
+    frame: u32,
+    confirmed: u32,
+    complete: u32,
+    rollbacks: u32,
+    rolled_back_frames: u32,
+    max_rollback: u32,
+    stalled: u32,
+    waited: u32,
+    desyncs: u32,
+    removed: bool,
+    // Every other peer heard from.
+    connected: bool,
+    // To the first other peer, in ms.
+    rtt_ms: Option<f32>,
+    sent_messages: u64,
+    received_messages: u64,
+}
+
+fn net_summary(net: &crate::net_game::NetGame) -> NetSummary {
+    let session = &net.session;
+    let stats = &session.stats;
+    let mut connected = true;
+    let mut rtt_ms = None;
+    for p in 0..net.args.peers.len() {
+        if p == net.local_peer {
+            continue;
+        }
+        let peer = crossy_rollback::PeerId(p as u8);
+        if !session.heard_from(peer) {
+            connected = false;
+        }
+        if rtt_ms.is_none() {
+            if let Some(rtt) = session.rtt(peer) {
+                rtt_ms = Some(rtt * 1000.0 / 60.0);
+            }
+        }
+    }
+    NetSummary {
+        frame: session.frame(),
+        confirmed: session.confirmed_frame(),
+        complete: session.complete_frame(),
+        rollbacks: stats.rollbacks,
+        rolled_back_frames: stats.rolled_back_frames,
+        max_rollback: stats.max_rollback,
+        stalled: stats.stalled,
+        waited: stats.waited,
+        desyncs: stats.desyncs,
+        removed: session.is_removed(),
+        connected,
+        rtt_ms,
+        sent_messages: net.sent_messages,
+        received_messages: net.received_messages,
+    }
+}
+
+fn net_summary_json(net: &NetSummary) -> Value {
+    json!({
+        "frame": net.frame,
+        "confirmed": net.confirmed,
+        "complete": net.complete,
+        "rollbacks": net.rollbacks,
+        "rolled_back_frames": net.rolled_back_frames,
+        "max_rollback": net.max_rollback,
+        "stalled": net.stalled,
+        "waited": net.waited,
+        "desyncs": net.desyncs,
+        "removed": net.removed,
+        "connected": net.connected,
+        "rtt_ms": net.rtt_ms,
+        "sent_messages": net.sent_messages,
+        "received_messages": net.received_messages,
+    })
 }
 
 #[derive(Clone, PartialEq)]
@@ -260,6 +346,8 @@ pub struct TestRun {
     captures: Vec<Value>,
     // Row types seen on screen, per round.
     map: BTreeMap<u8, BTreeMap<i32, String>>,
+    // A networked game's session, as of the last tick.
+    net: Option<NetSummary>,
 }
 
 static mut g_run: Option<TestRun> = None;
@@ -305,6 +393,7 @@ pub fn begin(scene: &Scene, captures: Vec<CaptureSpec>, capture_class: CaptureCl
         states: Vec::new(),
         captures: Vec::new(),
         map: BTreeMap::new(),
+        net: None,
     };
 
     unsafe {
@@ -387,6 +476,10 @@ pub fn add_capture(spec: &str, tick: i64, path: &str) {
 pub fn after_tick(tick: i64, client: &Client) {
     let run = run_mut();
     let (events, snapshot) = run.watcher.step_snapshot(tick, client);
+
+    if let Some(net) = client.net.as_ref() {
+        run.net = Some(net_summary(net));
+    }
 
     record_map_rows(run, client, &snapshot);
 
@@ -730,6 +823,11 @@ pub fn write(completed: bool, panic: Option<String>) {
         }
     }
 
+    let mut net = Value::Null;
+    if let Some(summary) = run.net.as_ref() {
+        net = net_summary_json(summary);
+    }
+
     let output = json!({
         "version": 2,
         "input": run.input,
@@ -748,6 +846,7 @@ pub fn write(completed: bool, panic: Option<String>) {
         "captures": run.captures,
         "missing_captures": missing_captures,
         "map": map,
+        "net": net,
     });
 
     let text = match serde_json::to_string_pretty(&output) {

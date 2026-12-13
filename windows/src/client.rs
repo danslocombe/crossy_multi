@@ -270,9 +270,15 @@ impl Client {
             }
         }
 
+        let link = if args.loopback {
+            "the others bots in this process (loopback)".to_owned()
+        }
+        else {
+            format!("listening on {}", args.peers[args.local_peer])
+        };
         let lines = vec![
-            format!("net: peer {} of {}, listening on {}, map seed {}; {} drives player {:?}",
-                args.local_peer, args.peers.len(), args.peers[args.local_peer], map_seed,
+            format!("net: peer {} of {}, {}, map seed {}; {} drives player {:?}",
+                args.local_peer, args.peers.len(), link, map_seed,
                 if args.bot { "a bot".to_owned() } else { format!("{:?}", args.device) }, net.local_player),
             format!("net: {}. Console: net, net_lag, net_outage, net_bot, net_outcomes, net_hops. F2 status line, F3 lag presets.",
                 net.conditions_text()),

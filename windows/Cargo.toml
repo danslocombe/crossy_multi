@@ -52,3 +52,7 @@ inotify = { version = "0.10", default-features = false }
 # dropped frame). Results are the same either way (no fast-math), so dev and release runs still match.
 [profile.dev.package.crossy_multi_core]
 opt-level = 3
+
+# Rollback (cloning and replaying states) too, for networked games and their tests.
+[profile.dev.package.crossy_rollback]
+opt-level = 3

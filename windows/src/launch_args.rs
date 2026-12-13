@@ -37,6 +37,10 @@
 //   --net-delay-ms <ms>        Fake one-way latency on this window's link, both ways (so set it in one window:
 //   --net-jitter-ms <ms>       the round trip is twice it), plus up to this much more per message,
 //   --net-loss <0..1>          and this chance of losing each message. Live: net_lag, F3.
+//   --net-loopback             The other peers are bots in this process (net_loopback.rs), linked by queues instead
+//                              of UDP: one window, a networked game against bots, with the fake lag above. Implies
+//                              --net 0; --net-peers only says how many peers (default 2). A --test scene that
+//                              starts 'net' always plays this way.
 //   -c <command>...            Console commands to run before the first tick, one per argument. Must be last.
 
 #[cfg(feature = "publish")]
@@ -107,6 +111,7 @@ pub struct LaunchArgs {
     pub net_delay_ms: u32,
     pub net_jitter_ms: u32,
     pub net_loss: f32,
+    pub net_loopback: bool,
     pub commands: Vec<String>,
 }
 
@@ -210,6 +215,9 @@ impl LaunchArgs {
             else if arg.eq_ignore_ascii_case("--net-bot") {
                 parsed.net_bot = true;
             }
+            else if arg.eq_ignore_ascii_case("--net-loopback") {
+                parsed.net_loopback = true;
+            }
             else if arg.eq_ignore_ascii_case("--net-predicted-outcomes") {
                 parsed.net_predicted_outcomes = true;
             }
@@ -254,8 +262,24 @@ impl LaunchArgs {
 
     // The networked game asked for, None if not (or the arguments don't make sense, which is logged).
     pub fn net_args(&self) -> Option<crate::net_game::NetArgs> {
-        let local_peer = self.net?;
+        let local_peer = match self.net {
+            Some(peer) => peer,
+            None if self.net_loopback => 0,
+            None => return None,
+        };
+        self.build_net_args(local_peer, self.net_loopback)
+    }
 
+    // The networked game for a test scene that starts 'net': always loopback, the other --net-* arguments as given.
+    pub fn test_net_args(&self) -> Option<crate::net_game::NetArgs> {
+        let local_peer = match self.net {
+            Some(peer) => peer,
+            None => 0,
+        };
+        self.build_net_args(local_peer, true)
+    }
+
+    fn build_net_args(&self, local_peer: usize, loopback: bool) -> Option<crate::net_game::NetArgs> {
         let peers_text = match self.net_peers.as_ref() {
             Some(text) => text.clone(),
             None => "127.0.0.1:7000,127.0.0.1:7001".to_owned(),
@@ -295,6 +319,7 @@ impl LaunchArgs {
             raw_hops : self.net_raw_hops,
             input_delay : self.net_input_delay,
             device,
+            loopback,
         })
     }
 

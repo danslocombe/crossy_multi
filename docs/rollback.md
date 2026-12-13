@@ -152,6 +152,8 @@ timeline (`Timeline::show_state`), which everything draws from; players in the s
 is open its session keeps going (its player standing still), so it doesn't stall the others.
 
 ```
+scripts\net_bot.bat                    # one window: you on the arrows, against a bot in this process (loopback)
+scripts\net_bot.bat --net-delay-ms 60 --net-jitter-ms 20
 scripts\net_local.bat                  # both windows: you on the arrows in 0, a bot in 1
 scripts\net_local.bat pad              # window 1 on gamepad 0 (two people)
 scripts\net_local.bat bot --net-delay-ms 60 --net-jitter-ms 20 --net-loss 0.02
@@ -159,6 +161,11 @@ roadtoads --net 0                      # or by hand: window A, the coordinator, 
 roadtoads --net 1 --net-device pad0    # window B
 ```
 
+- `--net-loopback` (`scripts\net_bot.bat`): one window, the other peers bots in their own sessions in the same
+  process (`windows/src/net_loopback.rs`), linked by queues of encoded messages instead of the socket (only
+  `NetGame::receive` and `send_now` know). Everything to and from them goes through the window's fake conditions,
+  so it plays like another machine on that link. Every peer updates once a tick, in step: nothing reads a clock, so
+  a loopback game plays out the same at any speed (what it leaves out is a real socket and drift).
 - The keyboard only reaches the focused window; gamepads reach both. One person can play window A on the
   keyboard against `--net-bot` in window B.
 - Fake network conditions act on both directions of the window they're set in, so one window sets the whole
@@ -194,8 +201,11 @@ roadtoads --net 1 --net-device pad0    # window B
     Before, the player stayed invisible for the round.
   - Other windows' players' hops arrive a one-way trip late (5/7 of the way through at 80ms); they're drawn from
     where the player was to the target over the ticks left (`smooth_late_hops`). `--net-raw-hops` turns it off.
-- `windows/tests/functional/test_net.py` runs two processes with bots (plain, and 60ms+20 jitter with 3% loss) and
-  checks they connect, keep up, measure a sensible round trip and never desync. About a minute.
+- `windows/tests/functional/test_net.py` plays the `net_loopback` scene (`start net`: a loopback game in test mode,
+  hidden and 16 ticks a frame, deterministic; the JSON's `net` has the session's numbers), plain and at 60ms+20
+  jitter with 3% loss, and checks it connects, keeps up, measures a sensible round trip, rolls back and never
+  desyncs; about 15 seconds. With `RT_NET=1` it also runs two real windows over UDP, in real time (about 35
+  seconds).
 
 ## What a player would see, by delay
 

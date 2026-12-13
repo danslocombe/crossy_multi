@@ -5,6 +5,9 @@
 // The session owns the real game state. Each tick, Client::tick gives it this window's player's input (the
 // usual devices and buffering, or a bot), and shows the session's present in the client's own timeline, which
 // everything else draws from. A rollback just changes what's shown next.
+//
+// With --net-loopback (and in functional tests) the other peers aren't windows: they're sessions in this process
+// with bots playing, linked by queues instead of the socket (net_loopback.rs). Only receive and send_now know.
 
 use std::net::{SocketAddr, UdpSocket};
 
@@ -13,6 +16,7 @@ use crossy_multi_core::{CoordPos, GameState, Input, PlayerId, Pos};
 use crossy_rollback::{Message, PeerId, PeerInput, Roster, Session, SessionConfig, Timeline, COORDINATOR, MAX_PEERS};
 
 use crate::input::InputDevice;
+use crate::net_loopback::Loopback;
 
 #[derive(Debug, Clone)]
 pub struct NetArgs {
@@ -36,6 +40,8 @@ pub struct NetArgs {
     // everyone else's arrive that much less late.
     pub input_delay: u32,
     pub device: InputDevice,
+    // The other peers are bots in this process (net_loopback.rs), not other windows: peers only gives how many.
+    pub loopback: bool,
 }
 
 // How often the status line goes to the console (ticks).
@@ -52,7 +58,7 @@ pub struct NetGame {
     pub local_player: PlayerId,
     pub args: NetArgs,
 
-    socket: UdpSocket,
+    link: Link,
     // Messages held back to fake a slower network: going out (send on tick, to peer, bytes) and coming in
     // (deliver on tick, from peer, bytes). Until outage_until, everything both ways is lost.
     held: Vec<(u64, usize, Vec<u8>)>,
@@ -66,9 +72,15 @@ pub struct NetGame {
 
     outgoing: Vec<(PeerId, Message)>,
     receive_buffer: Vec<u8>,
-    sent_bytes: u64,
-    sent_messages: u64,
-    received_messages: u64,
+    pub sent_bytes: u64,
+    pub sent_messages: u64,
+    pub received_messages: u64,
+}
+
+// How messages get to the other peers: a UDP socket, or queues to peers in this process.
+enum Link {
+    Udp(UdpSocket),
+    Loopback(Box<Loopback>),
 }
 
 // Network lines go to the in-game console (backtick; on screen with --debug) and the terminal that launched it.
@@ -112,32 +124,40 @@ impl NetGame {
             return Err(format!("--net {} isn't one of the {} peers", args.local_peer, peer_count));
         }
 
-        let socket = match UdpSocket::bind(args.peers[args.local_peer]) {
-            Ok(socket) => socket,
-            Err(e) => return Err(format!("couldn't listen on {}: {}", args.peers[args.local_peer], e)),
-        };
-        if let Err(e) = socket.set_nonblocking(true) {
-            return Err(format!("couldn't make the socket non-blocking: {}", e));
-        }
-
         let roster = Roster::simple(peer_count, 1);
         let mut founders = Vec::new();
         for p in 0..peer_count {
             founders.push(PeerId(p as u8));
         }
+        let start_state = Self::start_state(&roster);
 
         let mut config = SessionConfig::new(PeerId(args.local_peer as u8), roster.clone());
         // Windows started by hand can be a while apart: don't drop a peer that hasn't started yet.
         config.disconnect_timeout = 60 * 30;
         config.input_delay = args.input_delay;
-        let session = Session::new(config, Self::start_state(&roster), map_seed, &founders);
+        let disconnect_timeout = config.disconnect_timeout;
+        let session = Session::new(config, start_state.clone(), map_seed, &founders);
+
+        let link = if args.loopback {
+            Link::Loopback(Box::new(Loopback::new(args.local_peer, &roster, &start_state, map_seed, &founders, disconnect_timeout)))
+        }
+        else {
+            let socket = match UdpSocket::bind(args.peers[args.local_peer]) {
+                Ok(socket) => socket,
+                Err(e) => return Err(format!("couldn't listen on {}: {}", args.peers[args.local_peer], e)),
+            };
+            if let Err(e) = socket.set_nonblocking(true) {
+                return Err(format!("couldn't make the socket non-blocking: {}", e));
+            }
+            Link::Udp(socket)
+        };
 
         Ok(Self {
             session,
             local_player: roster.peers[args.local_peer][0].unwrap(),
             local_peer: args.local_peer,
             args: args.clone(),
-            socket,
+            link,
             held: Vec::new(),
             held_in: Vec::new(),
             outage_until: 0,
@@ -175,12 +195,29 @@ impl NetGame {
         self.outgoing = outgoing;
         self.flush_held();
 
+        // The peers in this process update straight after this one, each tick.
+        if let Link::Loopback(loopback) = &mut self.link {
+            loopback.tick();
+        }
+
         self.log_changes();
     }
 
     fn receive(&mut self) {
+        if let Link::Loopback(loopback) = &mut self.link {
+            let mut arrived = Vec::new();
+            loopback.take_arrived(&mut arrived);
+            for (peer, bytes) in arrived {
+                self.arrive(peer, bytes);
+            }
+            return;
+        }
+
         loop {
-            match self.socket.recv_from(&mut self.receive_buffer) {
+            let Link::Udp(socket) = &self.link else {
+                return;
+            };
+            match socket.recv_from(&mut self.receive_buffer) {
                 Ok((len, from)) => {
                     let mut peer = None;
                     for p in 0..self.args.peers.len() {
@@ -334,8 +371,13 @@ impl NetGame {
     fn send_now(&mut self, to: usize, bytes: &[u8]) {
         self.sent_messages += 1;
         self.sent_bytes += bytes.len() as u64;
-        // A peer that isn't running yet just doesn't get it (resent until acknowledged).
-        let _ = self.socket.send_to(bytes, self.args.peers[to]);
+        match &mut self.link {
+            // A peer that isn't running yet just doesn't get it (resent until acknowledged).
+            Link::Udp(socket) => {
+                let _ = socket.send_to(bytes, self.args.peers[to]);
+            }
+            Link::Loopback(loopback) => loopback.send(to, bytes),
+        }
     }
 
     // Says on the console when peers are first heard from, the session's lost or desyncs, and every couple of
@@ -344,7 +386,12 @@ impl NetGame {
         for p in 0..self.args.peers.len() {
             if p != self.local_peer && !self.heard[p] && self.session.heard_from(PeerId(p as u8)) {
                 self.heard[p] = true;
-                log_info(&format!("net: connected to peer {} ({})", p, self.args.peers[p]));
+                if self.args.loopback {
+                    log_info(&format!("net: connected to peer {} (a bot in this process)", p));
+                }
+                else {
+                    log_info(&format!("net: connected to peer {} ({})", p, self.args.peers[p]));
+                }
             }
         }
 

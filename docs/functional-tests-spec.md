@@ -61,7 +61,7 @@ p2
 | `seed <seed>` | Required. The map seed. |
 | `ticks <n>` | Required. The run stops after tick `n`. |
 | `controllers <n>` | Required, 1 to 6. Track `pN` is the Nth device in join order: arrows, wasd, pad0..pad3. |
-| `start title` / `start lobby` / `start round` | Where tick 1 begins. `title`: the real title screen (an `x` press moves on). `lobby`: title skipped; each controller joins with its first press, as in real play. `round`: every controller joined (`start_round`), tick 1 is the first tick of round 1. |
+| `start title` / `start lobby` / `start round` | Where tick 1 begins. `title`: the real title screen (an `x` press moves on). `lobby`: title skipped; each controller joins with its first press, as in real play. `round`: every controller joined (`start_round`), tick 1 is the first tick of round 1. `net`: a networked game against bots in the same process (`--net-loopback`, one player per peer, straight into a round), the tracks driving this window's player; `--net-*` arguments set the link, and the JSON's `net` has the session's numbers. |
 | `command <console command...>` | Optional, run before tick 1 after `start`, e.g. `set <variant> <value>`. |
 | `mark <name> <tick>` / `mark <name> on <event> [p<N>] [<n>]` | Optional. A named moment: a tick, or the nth (default first) event of a type (for a controller). The JSON reports each mark's tick; `--capture <mark>[+N],...` saves captures there. See `docs/scenes.md`. |
 | `p<N> <track>` | Controller N's presses. A missing or empty track presses nothing. |

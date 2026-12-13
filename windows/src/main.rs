@@ -75,6 +75,7 @@ mod scene;
 mod bloom;
 mod water;
 mod net_game;
+mod net_loopback;
 mod river_life;
 
 #[cfg(feature = "steam")]
@@ -214,9 +215,25 @@ fn main() {
 
         raylib_sys::InitWindow(1000, 800, c_str_leaky("Road Toads"));
 
-        // A networked game's windows usually share one screen: side by side, sized to fit, never fullscreen.
-        let net_args = launch_args.net_args();
+        // A test scene that starts 'net' plays a networked game against bots in this process (loopback).
+        let net_args = match test_script.as_ref() {
+            Some(script) if script.start == functional_test::StartMode::Net => launch_args.test_net_args(),
+            Some(_) => {
+                if launch_args.net.is_some() || launch_args.net_loopback {
+                    err!("--net with --test needs a scene that starts 'net'; ignoring it");
+                }
+                None
+            }
+            None => launch_args.net_args(),
+        };
+        // A networked game's windows (not loopback's one) usually share one screen: side by side, sized to fit,
+        // never fullscreen.
+        let mut net_windows = false;
         if let Some(net) = net_args.as_ref() {
+            net_windows = !net.loopback;
+        }
+        if net_windows {
+            let net = net_args.as_ref().unwrap();
             let monitor = raylib_sys::GetCurrentMonitor();
             let monitor_width = raylib_sys::GetMonitorWidth(monitor);
             let monitor_height = raylib_sys::GetMonitorHeight(monitor);
@@ -238,7 +255,7 @@ fn main() {
         // Captures and tests are always windowed and silent so they're consistent and don't disturb anyone.
         let capturing = launch_args.screenshot_frames.is_some() || testing;
 
-        if (settings::get().fullscreen && !capturing && net_args.is_none()) {
+        if (settings::get().fullscreen && !capturing && !net_windows) {
             raylib_sys::ToggleBorderlessWindowed();
             raylib_sys::HideCursor();
         }
@@ -295,6 +312,10 @@ fn main() {
             functional_test::begin(script, test_captures.clone(), capture_class, launch_args.capture_region, &json_path, launch_args.ticks_per_frame(), state_every);
 
             functional_test::setup(&mut client, script.start, script.controllers);
+            // Before the scene's commands, so they can change it (net_lag...).
+            if let Some(net_args) = net_args.as_ref() {
+                client.start_net(net_args);
+            }
             for command in script.commands.iter() {
                 console::run_command(command, &mut client);
             }
@@ -305,8 +326,15 @@ fn main() {
         }
 
         if let Some(net_args) = net_args.as_ref() {
-            client.start_net(net_args);
-            let title = format!("Road Toads - net peer {}", net_args.local_peer);
+            if client.net.is_none() && test_script.is_none() {
+                client.start_net(net_args);
+            }
+            let title = if net_args.loopback {
+                format!("Road Toads - net peer {} against bots (loopback)", net_args.local_peer)
+            }
+            else {
+                format!("Road Toads - net peer {}", net_args.local_peer)
+            };
             if let Ok(title) = std::ffi::CString::new(title) {
                 raylib_sys::SetWindowTitle(title.as_ptr());
             }
