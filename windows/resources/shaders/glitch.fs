@@ -5,7 +5,7 @@
 // Ideas from the PICO-8 demo "Puroresu no Seishin":
 // - Torn bands: rows are grouped into bands of a few rows, and whole bands shift sideways by a random
 //   amount (like drawing the screen back one sspr strip at a time with a random x).
-// - Row dropout: random single rows go black.
+// - Row dropout: random single rows go black. (Road Toads: see below.)
 // - Palette scramble: pixels matching a palette colour are remapped to another colour, like
 //   pal(c, grey, 1) on the PICO-8 screen palette. The remap table is rolled on the CPU each frame.
 // Keep the uniforms in sync with GlitchShader in src/screen_shader.rs.
@@ -14,6 +14,9 @@
 // - Most of the screen isn't exactly a palette colour (config colours are lerps of the palette, the water is
 //   shaded), so a pixel takes the remap of its nearest palette entry within paletteMatchDist, not only an exact
 //   match. The whole palette is passed (palette), with each entry's remap in paletteTo (alpha 1 if remapped).
+// - Nothing goes black: a shifted band wraps round the screen, and instead of dropping out, a glitched row has
+//   a segment (tearSegmentMinPx up to the whole row, wrapping) that either smears one pixel's colour from the
+//   same row across it (tearSmearChance) or copies the row up to tearCopyRows away.
 
 #version 330
 
@@ -35,8 +38,14 @@ uniform int tearBandRows;
 uniform float tearBandChance;
 // Max shift of a band in pixels at full strength.
 uniform float tearShiftPx;
-// Chance a row goes black at full strength.
-uniform float tearRowDropout;
+// Road Toads: chance a row glitches at full strength (a smeared or copied segment, rather than black).
+uniform float tearRowGlitch;
+// Of the glitched rows, the fraction smeared with one pixel's colour; the rest copy a nearby row.
+uniform float tearSmearChance;
+// A copied segment comes from 1..tearCopyRows rows away, up or down.
+uniform int tearCopyRows;
+// A glitched row's segment is at least this wide, up to the whole row.
+uniform float tearSegmentMinPx;
 
 uniform int paletteCount;
 uniform vec3 palette[MAX_PALETTE];
@@ -72,9 +81,26 @@ void main()
     if (amount > 0.0) {
         int row = int(floor(uv.y * size.y));
 
-        if (hash01(row, iTime, 3) < tearRowDropout * amount) {
-            finalColor = vec4(0.0, 0.0, 0.0, 1.0);
-            return;
+        // Road Toads: a glitched row's segment smears or copies rather than going black.
+        if (hash01(row, iTime, 3) < tearRowGlitch * amount) {
+            float segmentMin = clamp(tearSegmentMinPx, 1.0, size.x);
+            float segmentLength = mix(segmentMin, size.x, hash01(row, iTime, 4));
+            float segmentStart = floor(hash01(row, iTime, 5) * size.x);
+            float col = floor(uv.x * size.x);
+            if (mod(col - segmentStart + size.x, size.x) < segmentLength) {
+                if (hash01(row, iTime, 6) < tearSmearChance) {
+                    uv.x = (floor(hash01(row, iTime, 7) * size.x) + 0.5) / size.x;
+                }
+                else {
+                    int copyRows = max(tearCopyRows, 1);
+                    int dy = 1 + int(hash01(row, iTime, 8) * float(copyRows));
+                    if (hash01(row, iTime, 9) < 0.5) {
+                        dy = -dy;
+                    }
+                    float fromRow = clamp(float(row + dy), 0.0, size.y - 1.0);
+                    uv.y = (fromRow + 0.5) / size.y;
+                }
+            }
         }
 
         int cellRows = max(tearBandRows, 2);
@@ -91,10 +117,8 @@ void main()
             uv.x += floor(shift + 0.5) / size.x;
         }
 
-        if (uv.x < 0.0 || uv.x > 1.0) {
-            finalColor = vec4(0.0, 0.0, 0.0, 1.0);
-            return;
-        }
+        // Road Toads: wrap round rather than black.
+        uv.x = fract(uv.x);
     }
 
     vec4 c = texture(texture0, uv);

@@ -48,7 +48,10 @@ pub struct ScreenShaderConfig {
     pub tear_band_rows: i32,
     pub tear_band_chance: f32,
     pub tear_shift_px: f32,
-    pub tear_row_dropout: f32,
+    pub tear_row_glitch: f32,
+    pub tear_smear_chance: f32,
+    pub tear_copy_rows: i32,
+    pub tear_segment_min_px: f32,
     pub palette_scramble_match_dist: f32,
     pub palette_scramble_include_black: bool,
     pub palette_scramble_color_0: ConfigColor,
@@ -181,7 +184,10 @@ pub struct GlitchShader {
     loc_tear_band_rows: i32,
     loc_tear_band_chance: i32,
     loc_tear_shift_px: i32,
-    loc_tear_row_dropout: i32,
+    loc_tear_row_glitch: i32,
+    loc_tear_smear_chance: i32,
+    loc_tear_copy_rows: i32,
+    loc_tear_segment_min_px: i32,
     loc_palette_count: i32,
     loc_palette: i32,
     loc_palette_to: i32,
@@ -204,7 +210,10 @@ impl GlitchShader {
             loc_tear_band_rows: location(shader, "tearBandRows"),
             loc_tear_band_chance: location(shader, "tearBandChance"),
             loc_tear_shift_px: location(shader, "tearShiftPx"),
-            loc_tear_row_dropout: location(shader, "tearRowDropout"),
+            loc_tear_row_glitch: location(shader, "tearRowGlitch"),
+            loc_tear_smear_chance: location(shader, "tearSmearChance"),
+            loc_tear_copy_rows: location(shader, "tearCopyRows"),
+            loc_tear_segment_min_px: location(shader, "tearSegmentMinPx"),
             loc_palette_count: location(shader, "paletteCount"),
             loc_palette: location(shader, "palette"),
             loc_palette_to: location(shader, "paletteTo"),
@@ -266,6 +275,11 @@ impl GlitchShader {
         Self::roll_palette(i_time, params.palette_scramble as usize, &mut palette, &mut palette_to);
 
         unsafe {
+            // Both copies replace what's there, alpha and all: the framebuffer has partly transparent pixels
+            // (the screen shader ignores alpha), and blending them over the clear would darken them.
+            raylib_sys::rlSetBlendFactors(1, 0, 0x8006);
+            raylib_sys::BeginBlendMode(raylib_sys::BlendMode::BLEND_CUSTOM as i32);
+
             // Render textures are stored upside down: each copy flips, so two copies put it back.
             let w = framebuffer.texture.width as f32;
             let h = framebuffer.texture.height as f32;
@@ -286,7 +300,10 @@ impl GlitchShader {
             set_int(self.shader, self.loc_tear_band_rows, config.tear_band_rows);
             set_float(self.shader, self.loc_tear_band_chance, config.tear_band_chance);
             set_float(self.shader, self.loc_tear_shift_px, config.tear_shift_px);
-            set_float(self.shader, self.loc_tear_row_dropout, config.tear_row_dropout);
+            set_float(self.shader, self.loc_tear_row_glitch, config.tear_row_glitch);
+            set_float(self.shader, self.loc_tear_smear_chance, config.tear_smear_chance);
+            set_int(self.shader, self.loc_tear_copy_rows, config.tear_copy_rows);
+            set_float(self.shader, self.loc_tear_segment_min_px, config.tear_segment_min_px);
             set_int(self.shader, self.loc_palette_count, GLITCH_MAX_PALETTE as i32);
             set_float(self.shader, self.loc_palette_match_dist, config.palette_scramble_match_dist);
             raylib_sys::SetShaderValueV(
@@ -309,6 +326,7 @@ impl GlitchShader {
             raylib_sys::EndShaderMode();
 
             raylib_sys::EndTextureMode();
+            raylib_sys::EndBlendMode();
         }
     }
 }
