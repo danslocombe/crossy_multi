@@ -54,6 +54,7 @@ events, once each, in order.
 | Hop start: hop sound, push sound, rumble, dust | speculative for this window's own players, certain for others | your own hops at once; others' when certain (they're seen late in the view anyway) |
 | Death: corpse or drowning bubbles, sound, shake, whiteout, rumble | certain | a push you didn't know about can save you |
 | Round end: winner face and text, no winner | certain | |
+| Round start (into the countdown or the lobby): last round's dead drawn again (`created_corpse` cleared) | certain | paired with the death reaction that set it |
 
 Round changeover: while the view and complete are in different rounds, everything is drawn from complete (no
 scene change until it's certain; nobody's input matters across the boundary).
@@ -72,8 +73,10 @@ scene change until it's certain; nobody's input matters across the boundary).
 - `crossy_rollback::reactions`: `ReactionCursor` (each complete frame once, in order) and `FiredKeys` (fire once by
   key, a 2 frame tolerance, forgotten once complete). Unit tests in `rollback/src/reactions/tests.rs`.
 - `windows/src/reactions.rs`: the driver (`react`, called in `Client::tick` after the players' pose, before the
-  round-start resets) and three reactions: hops (`react_to_hops`), deaths (`react_to_deaths`), the round's end
-  (`react_to_round_end`, which calls `BigTextController::announce_round_end`). Their code came out of
+  round-start resets) and four reactions, an enum (`Reaction`) run in the order of `CERTAIN_REACTIONS`, with
+  `SPECULATIVE_REACTIONS` also run on predicted frames: hops (`react_to_hops`), deaths (`react_to_deaths`), the
+  round's end (`react_to_round_end`, which calls `BigTextController::announce_round_end`), and the round's start
+  (`react_to_round_start`, which clears the `created_corpse` deaths set; `PlayerLocal::reset` no longer does). Their code came out of
   `PlayerLocal::tick` and `BigTextController::tick`; `kill_animation` takes the frame's state and map, and keys its
   randomness by the frame. The "no winner" text when the survivor dies in the cooldown stays in `BigTextController`
   (it shows while the cooldown's state says so).

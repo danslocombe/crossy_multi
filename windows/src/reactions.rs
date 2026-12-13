@@ -2,10 +2,10 @@
 // consecutive simulation frames by one driver so they're right under rollback. See docs/reactions.md.
 //
 // Each tick, after the simulation, `react` runs:
-//   - the certain pass: every reaction on each newly complete frame pair, exactly once, in order. In a local game
-//     that's one pair a tick (complete is the present).
-//   - the speculative pass (networked games): reactions marked speculative on the view's frames past complete,
-//     each event fired once by key (FiredKeys), even when a rollback replays its frame or it later becomes complete.
+//   - the certain pass: every reaction (CERTAIN_REACTIONS) on each newly complete frame pair, exactly once, in
+//     order. In a local game that's one pair a tick (complete is the present).
+//   - the speculative pass (networked games): SPECULATIVE_REACTIONS on the view's frames past complete, each event
+//     fired once by key (FiredKeys), even when a rollback replays its frame or it later becomes complete.
 //
 // A reaction diffs its pair (prev, next) and reads positions and randomness from them, not from entity counters,
 // so every peer reacts the same way.
@@ -19,7 +19,8 @@ use froggy_rand::FroggyRand;
 
 use crate::audio;
 use crate::client::Client;
-use crate::entities::create_dust;
+use crate::entities::{create_dust, EntityContainer};
+use crate::player_local::PlayerLocal;
 use crossy_multi_core::math::V2;
 
 // ReactionKey kinds.
@@ -64,8 +65,38 @@ impl<'a> Frames<'a> {
     }
 }
 
+// Every reaction, in the order the certain pass runs them.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Reaction {
+    Hops,
+    Deaths,
+    RoundEnd,
+    RoundStart,
+}
+
+const CERTAIN_REACTIONS: [Reaction; 4] = [Reaction::Hops, Reaction::Deaths, Reaction::RoundEnd, Reaction::RoundStart];
+
+// Reactions that also run on predicted frames, each firing once by key: this window's own hops, which only change
+// if someone we haven't heard from pushes us first, and should feel instant.
+const SPECULATIVE_REACTIONS: [Reaction; 1] = [Reaction::Hops];
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Pass {
+    Certain,
+    Speculative,
+}
+
+// Consecutive simulation frames, and what reactions read alongside them.
+struct FramePair<'a> {
+    prev: &'a GameState,
+    next: &'a GameState,
+    map: &'a Map,
+    // This window's player in a networked game.
+    local_player: Option<PlayerId>,
+}
+
 pub fn react(client: &mut Client) {
-    let mut reactions = std::mem::replace(&mut client.reactions, Reactions::new());
+    let reactions = &mut client.reactions;
 
     let (frames, local_player) = match client.net.as_ref() {
         Some(net) => (Frames {
@@ -102,48 +133,61 @@ pub fn react(client: &mut Client) {
         let (Some(prev), Some(next)) = (frames.state_at(f - 1), frames.state_at(f)) else {
             continue;
         };
-        react_to_hops(prev, next, frames.map(), local_player, Pass::Certain, &mut reactions.fired, &mut effects);
-        react_to_deaths(prev, next, frames.map(), &mut effects);
-        react_to_round_end(prev, next, &mut effects);
+        let pair = FramePair { prev, next, map: frames.map(), local_player };
+        for reaction in CERTAIN_REACTIONS {
+            run_reaction(reaction, &pair, Pass::Certain, &mut reactions.fired, &mut effects);
+        }
     }
 
-    // This window's own hops as soon as they're predicted: they only change if someone we haven't heard from
-    // pushes us first, and they should feel instant.
     if local_player.is_some() {
         for f in (frames.complete + 1)..=frames.top {
             let (Some(prev), Some(next)) = (frames.state_at(f - 1), frames.state_at(f)) else {
                 continue;
             };
-            react_to_hops(prev, next, frames.map(), local_player, Pass::Speculative, &mut reactions.fired, &mut effects);
+            let pair = FramePair { prev, next, map: frames.map(), local_player };
+            for reaction in SPECULATIVE_REACTIONS {
+                run_reaction(reaction, &pair, Pass::Speculative, &mut reactions.fired, &mut effects);
+            }
         }
     }
     reactions.fired.forget_through(frames.complete);
-
-    client.reactions = reactions;
 }
 
-#[derive(Clone, Copy, PartialEq, Eq)]
-enum Pass {
-    Certain,
-    Speculative,
+fn run_reaction(reaction: Reaction, pair: &FramePair, pass: Pass, fired: &mut FiredKeys, effects: &mut Effects) {
+    match reaction {
+        Reaction::Hops => react_to_hops(pair, pass, fired, effects),
+        Reaction::Deaths => react_to_deaths(pair, effects),
+        Reaction::RoundEnd => react_to_round_end(pair, effects),
+        Reaction::RoundStart => react_to_round_start(pair, effects),
+    }
 }
 
 // What reactions change.
 struct Effects<'a> {
-    players: &'a mut crate::entities::EntityContainer<crate::player_local::PlayerLocal>,
-    dust: &'a mut crate::entities::EntityContainer<crate::entities::Dust>,
-    bubbles: &'a mut crate::entities::EntityContainer<crate::entities::Bubble>,
-    corpses: &'a mut crate::entities::EntityContainer<crate::entities::Corpse>,
+    players: &'a mut EntityContainer<PlayerLocal>,
+    dust: &'a mut EntityContainer<crate::entities::Dust>,
+    bubbles: &'a mut EntityContainer<crate::entities::Bubble>,
+    corpses: &'a mut EntityContainer<crate::entities::Corpse>,
     visual_effects: &'a mut crate::client::VisualEffects,
     big_text: &'a mut crate::bigtext::BigTextController,
+}
+
+fn player_entity<'a>(players: &'a mut EntityContainer<PlayerLocal>, id: PlayerId) -> Option<&'a mut PlayerLocal> {
+    for player in players.inner.iter_mut() {
+        if player.player_id == id {
+            return Some(player);
+        }
+    }
+    None
 }
 
 // A player standing still in prev is hopping (or being pushed) in next: the hop sound, the push sound and rumble,
 // and dust where they hopped from. Speculative for this window's own player (fired once by key), certain for
 // everyone else.
-fn react_to_hops(prev: &GameState, next: &GameState, map: &Map, local_player: Option<PlayerId>, pass: Pass, fired: &mut FiredKeys, effects: &mut Effects) {
+fn react_to_hops(pair: &FramePair, pass: Pass, fired: &mut FiredKeys, effects: &mut Effects) {
+    let (prev, next) = (pair.prev, pair.next);
     for (id, player) in next.player_states.iter() {
-        let speculative = Some(id) == local_player;
+        let speculative = Some(id) == pair.local_player;
         if pass == Pass::Speculative && !speculative {
             continue;
         }
@@ -160,7 +204,7 @@ fn react_to_hops(prev: &GameState, next: &GameState, map: &Map, local_player: Op
             continue;
         }
 
-        let Some(entity) = effects.players.inner.iter().find(|x| x.player_id == id) else {
+        let Some(entity) = player_entity(effects.players, id) else {
             continue;
         };
 
@@ -182,7 +226,7 @@ fn react_to_hops(prev: &GameState, next: &GameState, map: &Map, local_player: Op
             effects.visual_effects.set_gamepad_vibration(entity.controller_id, entity.steam_controller_id);
         }
 
-        let from = map.realise_pos(prev.frame_id, &before.pos, &prev.rules_state.fst);
+        let from = pair.map.realise_pos(prev.frame_id, &before.pos, &prev.rules_state.fst);
         let from = V2::new(from.x as f32, from.y as f32);
         let rand = FroggyRand::from_hash((id.0, next.frame_id));
         let particles = crate::entities::particles_config();
@@ -201,12 +245,13 @@ fn react_to_hops(prev: &GameState, next: &GameState, map: &Map, local_player: Op
 
 // Alive in prev, dead in next: the corpse (or drowning bubbles), the sound, shake, whiteout and rumble; the player
 // stops being drawn.
-fn react_to_deaths(prev: &GameState, next: &GameState, map: &Map, effects: &mut Effects) {
+fn react_to_deaths(pair: &FramePair, effects: &mut Effects) {
+    let (prev, next, map) = (pair.prev, pair.next, pair.map);
     for (id, player) in next.player_states.iter() {
         if prev.rules_state.fst.get_player_alive(id) != AliveState::Alive || next.rules_state.fst.get_player_alive(id) != AliveState::Dead {
             continue;
         }
-        let Some(entity) = effects.players.inner.iter_mut().find(|x| x.player_id == id) else {
+        let Some(entity) = player_entity(effects.players, id) else {
             continue;
         };
         let public = player.to_public(next.get_round_id(), next.frame_id, map, &next.rules_state.fst);
@@ -216,8 +261,8 @@ fn react_to_deaths(prev: &GameState, next: &GameState, map: &Map, effects: &mut 
 }
 
 // The round's last moments start (Round to RoundCooldown): the winner's face and text, or no winner.
-fn react_to_round_end(prev: &GameState, next: &GameState, effects: &mut Effects) {
-    let (CrossyRulesetFST::Round(_), CrossyRulesetFST::RoundCooldown(cooldown)) = (&prev.rules_state.fst, &next.rules_state.fst) else {
+fn react_to_round_end(pair: &FramePair, effects: &mut Effects) {
+    let (CrossyRulesetFST::Round(_), CrossyRulesetFST::RoundCooldown(cooldown)) = (&pair.prev.rules_state.fst, &pair.next.rules_state.fst) else {
         return;
     };
     let mut winner = None;
@@ -228,4 +273,18 @@ fn react_to_round_end(prev: &GameState, next: &GameState, effects: &mut Effects)
         }
     }
     effects.big_text.announce_round_end(winner, effects.players);
+}
+
+// A round's countdown starts, or the game goes back to the lobby: last round's dead are drawn again.
+fn react_to_round_start(pair: &FramePair, effects: &mut Effects) {
+    let into_warmup = matches!(pair.next.rules_state.fst, CrossyRulesetFST::RoundWarmup(_))
+        && !matches!(pair.prev.rules_state.fst, CrossyRulesetFST::RoundWarmup(_));
+    let into_lobby = matches!(pair.next.rules_state.fst, CrossyRulesetFST::Lobby { .. })
+        && !matches!(pair.prev.rules_state.fst, CrossyRulesetFST::Lobby { .. });
+    if !into_warmup && !into_lobby {
+        return;
+    }
+    for player in effects.players.inner.iter_mut() {
+        player.created_corpse = false;
+    }
 }

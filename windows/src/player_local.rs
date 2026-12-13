@@ -569,8 +569,8 @@ impl PlayerLocal {
         }
     }
 
+    // A new round or the lobby. created_corpse is cleared by a reaction (react_to_round_start, reactions.rs).
     pub fn reset(&mut self) {
-        self.created_corpse = false;
         self.created_crowns = false;
         self.visible = true;
         self.constant_hop.reset();
