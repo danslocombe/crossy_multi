@@ -584,6 +584,13 @@ unsafe fn draw_game(client: &mut Client, framebuffer: &raylib_sys::RenderTexture
     raylib_sys::BeginTextureMode(*framebuffer);
     client.draw(reflection);
     raylib_sys::EndTextureMode();
+
+    // The glitch pass: torn bands and the palette scramble, in place, so captures see it too.
+    let glitch_params = client.visual_effects.glitch_params();
+    if screen_shader::GlitchShader::active(glitch_params) {
+        let _b = timed_block!("Glitch");
+        client.glitch.run(client.visual_effects.t, glitch_params, *framebuffer);
+    }
 }}
 
 // The raw 160x160 game framebuffer, before the screen shader.

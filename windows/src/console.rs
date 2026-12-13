@@ -56,6 +56,7 @@ pub fn init_console() {
         Command::new("win", Box::new(do_win)),
         Command::new("min_players", Box::new(do_set_min_players)),
         Command::new("invincible", Box::new(do_invincible)),
+        Command::new("glitch", Box::new(do_glitch)),
         Command::new("perf_dump", Box::new(do_perf_dump)),
         Command::new("restart", Box::new(do_restart)),
         Command::new("lobby", Box::new(do_lobby)),
@@ -577,6 +578,33 @@ fn do_invincible(args: &[&str], client: &mut Client) {
     };
     client.timeline.top_state_mut_unsafe().rules_state.config.invincible = on;
     info!("Invincible {}", if on { "on" } else { "off" });
+}
+
+// glitch <tear 0..1> [palette_scramble count]: trigger the glitch pass (torn bands, palette scramble), which
+// screenshake and whiteout set. Ported from Crunda's console.
+fn do_glitch(args: &[&str], client: &mut Client) {
+    if args.is_empty() || args.len() > 2 {
+        info!("Usage: glitch <tear 0..1> [palette_scramble count]");
+        info!("e.g. glitch 1 90");
+        return;
+    }
+
+    let Ok(tear) = args[0].parse::<f32>() else {
+        err!("Could not parse {} as a number", args[0]);
+        return;
+    };
+
+    let mut palette_scramble = 0.0;
+    if args.len() == 2 {
+        let Ok(x) = args[1].parse::<f32>() else {
+            err!("Could not parse {} as a number", args[1]);
+            return;
+        };
+        palette_scramble = x;
+    }
+
+    client.visual_effects.tear = tear;
+    client.visual_effects.palette_scramble = palette_scramble;
 }
 
 // perf_dump [path]: the debug events' per-block timings (mean over the last 128 and 32 frames, max, last) and

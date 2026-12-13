@@ -41,6 +41,7 @@ pub struct Client {
     pub visual_effects: VisualEffects,
 
     pub screen_shader: crate::screen_shader::ScreenShader,
+    pub glitch: crate::screen_shader::GlitchShader,
     pub reflection: crate::reflection::Reflection,
     pub bloom: crate::bloom::Bloom,
     pub water: crate::water::Water,
@@ -142,6 +143,14 @@ pub fn camera_config() -> &'static CameraConfig {
 #[derive(Debug, Default, FieldsInspect)]
 pub struct VisualEffectsConfig {
     pub whiteout_frames: i32,
+    // whiteout() scrambles the palette (the glitch pass, see [ScreenShaderConfig]) rather than flashing white.
+    pub whiteout_palette_swap: bool,
+    // Palette remaps rolled per frame after whiteout() (with whiteout_palette_swap), and the fraction kept each tick.
+    pub palette_scramble: f32,
+    pub palette_scramble_decay: f32,
+    // 0..1 strength of the torn bands after screenshake(), and the fraction kept each tick.
+    pub tear: f32,
+    pub tear_decay: f32,
     // Strengths set by screenshake() / noise(), and how fast they decay each tick.
     pub screenshake: f32,
     pub noise: f32,
@@ -202,6 +211,7 @@ impl Client {
             prop_controller: PropController::new(),
             visual_effects: VisualEffects::default(),
             screen_shader: crate::screen_shader::ScreenShader::load(),
+            glitch: crate::screen_shader::GlitchShader::load(),
             reflection: crate::reflection::Reflection::load(),
             bloom: crate::bloom::Bloom::load(),
             water: crate::water::Water::load(),
@@ -1359,7 +1369,7 @@ impl Client {
 
         {
             let settings = crate::settings::get();
-            if (settings.flashing && self.visual_effects.whiteout > 0) {
+            if (settings.flashing && self.visual_effects.whiteout > 0 && !visual_effects_config().whiteout_palette_swap) {
                 raylib_sys::DrawRectangle(0, 0, 160, 160, WHITE);
             }
         }
@@ -1470,6 +1480,9 @@ pub struct VisualEffects {
     pub whiteout: i32,
     pub screenshake: f32,
     pub noise: f32,
+    // Read by the glitch pass (screen_shader::GlitchShader). 0 is off.
+    pub tear: f32,
+    pub palette_scramble: f32,
 
     pub controller_vibrations: Vec<f32>,
 
@@ -1489,6 +1502,8 @@ impl Default for VisualEffects {
             whiteout: 0,
             screenshake: 0.0,
             noise: 0.0,
+            tear: 0.0,
+            palette_scramble: 0.0,
             controller_vibrations: vibration,
 
             #[cfg(feature = "steam")]
@@ -1499,13 +1514,27 @@ impl Default for VisualEffects {
 
 impl VisualEffects {
     pub fn whiteout(&mut self) {
-        self.whiteout = self.whiteout.max(visual_effects_config().whiteout_frames);
+        let cfg = visual_effects_config();
+        if cfg.whiteout_palette_swap {
+            self.palette_scramble = self.palette_scramble.max(cfg.palette_scramble);
+        }
+        else {
+            self.whiteout = self.whiteout.max(cfg.whiteout_frames);
+        }
     }
 
     pub fn screenshake(&mut self) {
         let cfg = visual_effects_config();
         self.screenshake = self.screenshake.max(cfg.screenshake);
         self.noise = self.noise.max(cfg.noise);
+        self.tear = self.tear.max(cfg.tear);
+    }
+
+    pub fn glitch_params(&self) -> crate::screen_shader::GlitchParams {
+        crate::screen_shader::GlitchParams {
+            tear: self.tear,
+            palette_scramble: self.palette_scramble,
+        }
     }
 
     pub fn noise(&mut self) {
@@ -1543,6 +1572,8 @@ impl VisualEffects {
         self.whiteout = (self.whiteout - 1).max(0);
         self.screenshake *= cfg.screenshake_decay;
         self.noise *= cfg.noise_decay;
+        self.tear *= cfg.tear_decay;
+        self.palette_scramble *= cfg.palette_scramble_decay;
 
         let settings = crate::settings::get();
         if (settings.vibration) {
