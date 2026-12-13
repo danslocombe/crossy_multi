@@ -8,15 +8,17 @@ Details live in `docs/rollback.md` (how it works), `docs/reactions.md` (effects 
 ## Git
 
 - `main`: everything below up to "outcomes once certain" (`f07b93b`), pushed.
-- `reactions` (branch off `main`), not merged: see "Reactions" below. Pushed up to this note (`c46e33d`); the
-  commits since aren't pushed yet:
-  - `56d8091` constant length hops for other windows' late hops (see "Remote hops" below),
-  - `17e14f5` docs: online play is full rollback over Steam peer to peer,
-  - `536e4bf` reactions cleanup (concern 1),
-  - `873b124` `Client::view()` / `Client::committed()`, and "complete" renamed "committed" (concern 2),
-  - `9cf91a6` core emits events; reactions, the harness and the functional tests read them (concerns 4 and 5).
-  - `7e4e958` this note brought up to date,
-  - constant length hops at a steady speed, and every move drawn as a hop (see "Remote hops" below).
+- `reactions` (branch off `main`), not merged: see "Reactions" below. Pushed up to `8dc710b` (visual tuning on
+  shadows and dust); the commits since aren't pushed yet:
+  - `75edadc` constant length hops for other windows' late hops (see "Remote hops" below),
+  - `8c333d6` docs: online play is full rollback over Steam peer to peer,
+  - `6c812f5` reactions cleanup (concern 1),
+  - `058a08d` `Client::view()` / `Client::committed()`, and "complete" renamed "committed" (concern 2),
+  - `2200a41` core emits events; reactions, the harness and the functional tests read them (concerns 4 and 5),
+  - `469911a` this note brought up to date,
+  - `4108732` constant length hops at a steady speed, and every move drawn as a hop,
+  - `d3d6cf2` other windows' toads turn to face their hops,
+  - and this list.
 
 ## What exists
 
