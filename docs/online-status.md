@@ -1,14 +1,20 @@
 # Online play: where we are
 
-Handover note, 9 December 2026: the state of the online (rollback) work, what's left open, and where to pick up.
+Handover note, 9 December 2026, brought up to date 13 December: the state of the online (rollback) work, what's
+left open, and where to pick up.
 Details live in `docs/rollback.md` (how it works), `docs/reactions.md` (effects under rollback) and
 `docs/next-steps.md`, "Online play (rollback): decisions needed".
 
 ## Git
 
 - `main`: everything below up to "outcomes once certain" (`f07b93b`), pushed.
-- `reactions` (branch off `main`, pushed): `9fb4875`, the reactions MVP, this note, and constant length hops
-  (`56d8091`). Not merged: see "Reactions" below.
+- `reactions` (branch off `main`), not merged: see "Reactions" below. Pushed up to this note (`c46e33d`); five
+  commits not pushed yet:
+  - `56d8091` constant length hops for other windows' late hops (see "Remote hops" below),
+  - `17e14f5` docs: online play is full rollback over Steam peer to peer,
+  - `536e4bf` reactions cleanup (concern 1),
+  - `873b124` `Client::view()` / `Client::committed()`, and "complete" renamed "committed" (concern 2),
+  - `9cf91a6` core emits events; reactions, the harness and the functional tests read them (concerns 4 and 5).
 
 ## What exists
 
@@ -19,7 +25,8 @@ Details live in `docs/rollback.md` (how it works), `docs/reactions.md` (effects 
 | Harness | `rollback_harness/` | Done. Fake network (delay, jitter, loss, duplication, outages, cut links, drift, freezes, joins, leaves), bots and random players, every confirmed frame checked against a reference run. 21 scenario tests; soaks of hundreds of runs pass; planted bugs are caught. |
 | Two windows on one PC | `windows/src/net_game.rs`, `scripts\net_local.bat` | Works over localhost UDP. Fixed roster (one player a window), straight into a round, skins by player number. |
 | Dev tools | console `net`, `net_lag`, `net_outage`, `net_bot`, `net_outcomes`, `net_hops`; F2 status line, F3 lag presets; `cargo g` | Done. |
-| Presentation | `Client::view`, `Client::committed`, `hop_drawing.rs` | Movement predicted; outcomes (alive, round ends, winners) from the committed frame; late remote hops smoothed. |
+| Presentation | `Client::view`, `Client::committed`, `hop_drawing.rs` | Movement predicted; outcomes (alive, round ends, winners) from the committed frame; late remote hops drawn at constant length. |
+| Events | `core/src/events.rs`, `windows/src/reactions.rs` | Core emits what happened each tick; effects fire from them, each kind committed or speculative. |
 | Measurements | `scripts/rollback_sweep.py`, table in `docs/rollback.md` | What a player would see corrected, by one-way delay. |
 
 To play: `cargo g` (builds), then `scripts\net_local.bat` (you on arrows, a bot in window 1; `pad` for two
@@ -35,16 +42,19 @@ people). In the game, backtick opens the console; `net_lag 50` sets 50ms each wa
 
 ## Reactions (branch `reactions`)
 
-The answer to "when do effects commit": effects are reactions fed consecutive simulation frames by one driver
-(`windows/src/reactions.rs`): a committed pass over committed frames (each once, in order), and a speculative pass
-(predicted frames, fired once by key) for a window's own hops. Moved so far: hops (sound, dust), deaths (corpse,
-sound, shake), the round's end (winner announcement). Across a round changeover everything is drawn from the
-committed frame. Checked: local game state identical (captures differ only in hop dust), two windows behave, and
-the harness checks every peer's committed pass sees exactly the reference run's events.
+The answer to "when do effects commit": core's simulation emits events (what happened each tick: hops, pushes,
+deaths with their cause, round and game transitions), and effects are reactions to them, fed by one driver
+(`windows/src/reactions.rs`): a committed pass over each committed frame's events (once, in order), and a
+speculative pass over predicted frames for events whose `policy` is speculative (a window's own hops and pushes),
+fired once by key. Moved so far: hops and pushes (sound, dust, rumble), deaths (corpse, sound, shake), the round's
+end (winner announcement), the round's start (corpses cleared). Across a round changeover everything is drawn from
+the committed frame. Checked: every scene's states and captures identical to before events, two windows behave,
+and the harness checks every peer's committed events are exactly the reference run's. Details: `docs/reactions.md`.
 
 Concerns from the review, in the order I'd tackle them:
 
-1. ~~Small fixes~~ (done): clearing `created_corpse` at a round's start is a reaction (`react_to_round_start`),
+1. ~~Small fixes~~ (done): clearing `created_corpse` at a round's start is a reaction (now to `RoundCountdown` and
+   `BackToLobby`),
    the driver borrows the client's fields directly (no `std::mem::replace`) and finds players with a loop (no
    closures), and reactions are an enum run from two lists (`COMMITTED_REACTIONS`, `SPECULATIVE_REACTIONS`).
    Captures of deaths and round changeovers identical before and after.
@@ -70,6 +80,31 @@ Concerns from the review, in the order I'd tackle them:
    had been wrong (a pushed player's extra `hop`, the game's last `round_won`, lobby drownings now a `death`, new
    `slide`s).
 5. ~~Chained hops get no sound or dust~~ (done): a hop on the landing tick is a `Hop` event like any other.
+
+## Remote hops: constant length (`windows/src/hop_drawing.rs`)
+
+Another window's hop is first seen late, partway through: its input arrives a one-way trip after it happened, and
+the rollback puts the player `t0` of the way through the hop (two thirds at 60ms, all of it at 100ms). The scheme
+(`net_hops constant`, the default; details in `docs/rollback.md`, "Presentation under rollback"):
+
+- A hop has two halves that behave differently. Until halfway the player can still be pushed off it
+  (`MovingState::past_halfway`); past halfway they count as on the target (pushes push them from there, a player
+  hopping in behind isn't blocked). So the first half must stay in step with the simulation, and the second half
+  can be drawn late without misdrawing anything a push depends on.
+- A hop of length `L` first seen at `t0` is drawn for `L` ticks from when it's seen, starting from `min(t0, 1/2)`:
+  - `t0 < 1/2`: from `t0` to halfway in step with the simulation (`(1/2 - t0) L` ticks), then the second half
+    slowed to fill the rest (`(1/2 + t0) L` ticks).
+  - `t0 >= 1/2`: from halfway, the second half over all `L` ticks.
+  - A hop seen at its start (every one of this window's own) is drawn exactly as simulated.
+- Costs: a jump of up to half a tile when a late hop is first seen; the drawn landing trails the simulation's by up
+  to half a hop. A next hop from where the drawn one lands waits for it to land; a rollback that changes the hop
+  draws the new one from where the player is drawn; one that undoes it goes back to standing. Drawn hops move on
+  with the simulation's frames, so they wait while a session stalls.
+- Measured (two bot windows, release): remote hops drawn over 8 frames at 30, 60 and 100ms (a local hop is 8 with
+  its landing frame), against 1-4 frames for `smooth` at 60ms and 1-2 for `raw` at 100ms.
+- Open: `@Incomplete` on and off logs the drawn start drifts with the target. Not yet judged by eye at 60-100ms
+  (decision 3 in `docs/next-steps.md`). Hops are drawn from the view's state, so `Pushed` events' effects and the
+  drawn hop can disagree by a few frames for remote players (the effects wait for the committed frame).
 
 ## Decided
 
