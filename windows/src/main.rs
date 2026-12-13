@@ -50,6 +50,7 @@ mod offscreen;
 mod rope;
 mod grass;
 mod wear;
+mod gore;
 mod ring_buffer;
 mod debug_events;
 mod draw_analysis;
@@ -603,6 +604,10 @@ unsafe fn draw_game(client: &mut Client, framebuffer: &raylib_sys::RenderTexture
     {
         let _b = timed_block!("UnderwaterPrepass");
         client.draw_underwater_prepass();
+    }
+    {
+        let _b = timed_block!("GorePrepass");
+        client.draw_gore_prepass();
     }
     {
         let _b = timed_block!("HeatPrepass");

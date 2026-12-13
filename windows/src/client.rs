@@ -48,6 +48,7 @@ pub struct Client {
     pub river_life: crate::river_life::RiverLife,
     pub grass: crate::grass::GrassField,
     pub wear: crate::wear::Wear,
+    pub gore: crate::gore::Gore,
     pub snow: crate::snow::Snow,
     pub road_air: crate::road_air::RoadAir,
 
@@ -219,6 +220,7 @@ impl Client {
             river_life: crate::river_life::RiverLife::new(),
             grass: crate::grass::GrassField::new(),
             wear: crate::wear::Wear::new(),
+            gore: crate::gore::Gore::new(),
             snow: crate::snow::Snow::new(),
             road_air: crate::road_air::RoadAir::load(),
             big_text_controller: Default::default(),
@@ -624,6 +626,10 @@ impl Client {
             self.wear.tick(self.timeline.map(), top, self.camera.y as i32 / 8, &self.entities.players.inner);
         }
         {
+            let _b = crate::timed_block!("GoreTick");
+            self.gore.tick(self.timeline.map(), top.get_round_id(), &self.entities.corpses);
+        }
+        {
             let _b = crate::timed_block!("SnowTick");
             self.snow.tick(self.timeline.map(), top.get_round_id(), self.camera.y as i32 / 8, &self.entities.players.inner);
         }
@@ -710,16 +716,23 @@ impl Client {
         raylib_sys::EndTextureMode();
     }}
 
-    // The ground: the checkerboard and row furniture, wear, and the grass behind players. The main pass's first
-    // layer, and what the heat haze bends (draw_heat_prepass).
+    // The ground: the checkerboard and row furniture, wear, blood, and the grass behind players. The main pass's
+    // first layer, and what the heat haze bends (draw_heat_prepass).
     unsafe fn draw_ground(&self, screen_y: i32) { unsafe {
         let ground = true;
         let edge_cols = 0;
         let mirror = false;
         self.draw_background(screen_y, ground, edge_cols, mirror);
         self.wear.draw();
+        let camera = self.camera.to_raylib();
+        self.gore.draw(V2::new(camera.target.x, camera.target.y));
         self.grass.draw_back();
     }}
+
+    // The blood's metaball field (gore.rs), before the main pass and the heat prepass, which draw it with the ground.
+    pub fn draw_gore_prepass(&self) {
+        self.gore.draw_field(self.camera.to_raylib());
+    }
 
     // The ground into the road air's target, before the main pass, which draws it back bent by the hot air over the
     // roads (RoadAir::draw_haze). Nothing if no road is on screen.

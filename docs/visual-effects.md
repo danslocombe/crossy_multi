@@ -106,6 +106,11 @@ in a debug build).
 
 Deaths leave metaball splats: blobs that merge, wobble and slowly settle, instead of single sprites.
 
+**Status: first pass in** (`windows/src/gore.rs`, `gore.fs`, `GoreConfig`; scene `gore_splat`; `set gore off`).
+Blood red, a splat per corpse lasting as long as it does, sprayed along the lane on a road. Drawn as a field target
+(soft bumps added, then thresholded) rather than Crunda's per-quad point list, so splats merge. Not yet: a setting
+in the pause menu, skin-coloured goo, cars smearing it into tyre tracks, footprints.
+
 - **How**: Crunda's `metaball.fs` (used for gas and thought bubbles) as a small render pass: corpse and splat particles drawn as soft circles into a target, thresholded into a gooey shape in the skin's colour, drawn under entities.
 - **Effort**: medium.
 - **Open**: how strong. There's a `flashing` setting already; gore may want its own toggle.
@@ -137,8 +142,8 @@ Animal Well's signature: an air field that everything visibly moves in. Map it o
 
 Done: 1 (river ripples, depth, wakes), 2 (river life: fish, striders, weeds; no glints or midges), 4 (heat
 shimmer, via the road air), 5 (grass bushes and riverbed weeds), part of 7 (the fluid sim over roads). Also road
-markings, reflections about where things stand, ice reflections, snow on the ice, and wear (off). Not started: 3
-(critters), 6 (gore), the shared wind field. Performance: see `docs/progress.md` (Performance).
+markings, reflections about where things stand, ice reflections, snow on the ice, and wear (off). First pass of 6 (gore). Not started:
+3 (critters), the shared wind field. Performance: see `docs/progress.md` (Performance).
 
 ## Suggested order
 

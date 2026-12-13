@@ -1,0 +1,8 @@
+# Gore (gore.rs): p1 hops up onto the busy road and is run over; p2 and p3 stand still so the round goes on and the
+# splat stays on screen. For the spray along the lane, the droplets skidding and merging, and the settled puddle.
+seed r2
+ticks 260
+controllers 3
+start round
+mark death on death p1
+p1 9w8w8w8w8w42w
