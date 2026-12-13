@@ -1,6 +1,6 @@
 use std::{io::BufWriter, mem::MaybeUninit, str::FromStr};
 
-use crossy_multi_core::{crossy_ruleset::{CrossyRulesetFST, EndWinnerState, WINNER_TICKS}, ring_buffer::RingBuffer, DebugLogger, Input, PlayerId, PlayerInputs, Pos};
+use crossy_multi_core::{crossy_ruleset::{CrossyRulesetFST, EndWinnerState, WINNER_TICKS}, ring_buffer::RingBuffer, DebugLogger, Input, PlayerId, PlayerInputs};
 use crossy_rollback::Timeline;
 
 use crate::{console_lib::{AutocompleteHandler, Command, CommandSet, Console, LineType}, player_local::{PlayerInputController, Skin}, Client};

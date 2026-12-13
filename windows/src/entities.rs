@@ -76,7 +76,7 @@ pub fn props_config() -> &'static PropsConfig {
     unsafe { g_props_config.assume_init_ref() }
 }
 
-use crate::{client::StateTransition, hex_color, player_local::{PlayerLocal, PlayerSkin, Skin}, raft::RaftSail, rope::{Lattice, NodeType, RopeWorld}, sprites, to_vector2};
+use crate::{client::StateTransition, player_local::{PlayerLocal, PlayerSkin, Skin}, raft::RaftSail, sprites};
 
 pub struct PropController {
     gen_to : i32,

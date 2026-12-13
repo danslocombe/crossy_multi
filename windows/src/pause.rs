@@ -1,7 +1,7 @@
 use std::mem::MaybeUninit;
 
 use crossy_multi_core::math::V2;
-use crate::{audio::{self, g_music_volume}, c_str_leaky, c_str_temp, client::VisualEffects, gamepad_pressed, input::MenuInput, key_pressed, lerp_color_rgba, to_vector2, WHITE};
+use crate::{audio, c_str_leaky, c_str_temp, client::VisualEffects, input::MenuInput, to_vector2, WHITE};
 
 //static mut g_font_roboto: MaybeUninit<raylib_sys::Font> = MaybeUninit::uninit();
 static mut g_font_roboto: [(i32, MaybeUninit<raylib_sys::Font>); 7] = [
@@ -490,7 +490,6 @@ impl PauseDrawInfo {
 
         unsafe {
             let text_size_vector2 = raylib_sys::MeasureTextEx(font, text_c_left, font_size, spacing);
-            let text_size = V2::new(text_size_vector2.x, text_size_vector2.y);
             //let pos = pos - text_size * 0.5;
             let pos = V2::new(self.left, self.pos.y);
             raylib_sys::DrawTextEx(font, text_c_left, to_vector2(pos), font_size, spacing, color);

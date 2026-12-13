@@ -85,7 +85,6 @@ mod steam;
 
 use std::mem::MaybeUninit;
 
-use fields_iter::FieldsInspect;
 
 use client::Client;
 use pause::Pause;

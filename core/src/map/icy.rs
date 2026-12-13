@@ -3,7 +3,7 @@ use std::{collections::{BTreeMap, BTreeSet}, num::Wrapping};
 use froggy_rand::FroggyRand;
 use serde::{Deserialize, Serialize};
 use smallvec::SmallVec;
-use crate::{bitmap::BitMap, map::RowType, CoordPos, Input, ALL_INPUTS, SCREEN_SIZE};
+use crate::{bitmap::BitMap, map::RowType, CoordPos, Input, ALL_INPUTS};
 
 use super::{PathDescr, Row, RowId};
 

@@ -1,7 +1,7 @@
 use crossy_multi_core::{math::V2};
 use froggy_rand::FroggyRand;
 
-use crate::{audio, client::VisualEffects, player_local::{g_all_skins, Skin}, rope::{self, Lattice, NodeType, RopeWorld}, sprites, to_vector2};
+use crate::{audio, client::VisualEffects, player_local::{g_all_skins, Skin}, rope::{Lattice, RopeWorld}, sprites, to_vector2};
 
 pub struct TitleScreen {
     pub t: i32,

@@ -1,10 +1,10 @@
-use crossy_multi_core::{crossy_ruleset::{CrossyRulesetFST, GameConfig, RulesState}, map::RowType, math::V2, ring_buffer::RingBuffer, CoordPos, Input, PlayerId, PlayerInputs, Pos, TICKS_PER_SECOND};
+use crossy_multi_core::{crossy_ruleset::{CrossyRulesetFST, GameConfig, RulesState}, map::RowType, math::V2, ring_buffer::RingBuffer, CoordPos, Input, PlayerId, Pos, TICKS_PER_SECOND};
 use crossy_multi_core::GameState;
 use crossy_multi_core::map::Map;
 use crossy_multi_core::events::Event;
 use crossy_rollback::Timeline;
 use crate::net_game::NetGame;
-use crate::{audio::{self, g_music_volume}, dan_lerp, entities::{self, create_dust, Entity, EntityContainer, EntityManager, IsEntity, OutfitSwitcher, PropController}, gamepad_pressed, hex_color, key_pressed, lerp_color_rgba, pause::{Pause, PauseResult}, player_local::{PlayerInputController, PlayerLocal, Skin}, rope::NodeType, sprites, title_screen::{self, ActorController, TitleScreen}, to_vector2, BLACK, WHITE};
+use crate::{audio::{self, g_music_volume}, dan_lerp, entities::{self, create_dust, Entity, EntityContainer, EntityManager, IsEntity, OutfitSwitcher, PropController}, lerp_color_rgba, pause::{Pause, PauseResult}, player_local::{PlayerInputController, PlayerLocal, Skin}, sprites, title_screen::{ActorController, TitleScreen}, BLACK, WHITE};
 use froggy_rand::FroggyRand;
 use fields_iter::FieldsInspect;
 use std::mem::MaybeUninit;
@@ -622,12 +622,11 @@ impl Client {
 
         let pub_lillies = self.timeline.map().get_lillipads_in_rows(view.get_round_id(), view.frame_id, near_rows_min, near_rows_max);
         for pub_lilly in pub_lillies.iter() {
-            let lilly_id = self.entities.create_entity(Entity {
+            self.entities.create_entity(Entity {
                 id: 0,
                 entity_type: entities::EntityType::Lillipad,
                 pos: Pos::Absolute(V2::new(pub_lilly.0 as f32 * 8.0, pub_lilly.1 as f32 * 8.0)),
             });
-            let lilly = self.entities.lillipads.get_mut(lilly_id).unwrap();
         }
 
         if let CrossyRulesetFST::Lobby { raft_pos, .. } = &committed.rules_state.fst {
@@ -1541,7 +1540,7 @@ pub struct VisualEffects {
 impl Default for VisualEffects {
     fn default() -> Self {
         let mut vibration = Vec::new();
-        for i in 0..4 {
+        for _i in 0..4 {
             vibration.push(0.0);
         }
 
@@ -1795,7 +1794,7 @@ impl TitleBGMusic {
             let music_path = format!("{}/sounds/morrislike_simple.mp3", crate::resource_dir());
             //let music_path = format!("{}/sounds/snd_viper_full.mp3", crate::resource_dir());
             let mut music = raylib_sys::LoadMusicStream(crate::c_str_leaky(&music_path));
-            raylib_sys::SetMusicVolume(music, { g_music_volume });
+            raylib_sys::SetMusicVolume(music, g_music_volume);
             music.looping = true;
             raylib_sys::AttachAudioStreamProcessor(music.stream, Some(rl_low_pass));
             music

@@ -5,7 +5,6 @@ use serde::{Deserialize, Serialize};
 use crate::math::V2;
 use crate::player_id_map::PlayerIdMap;
 use crate::crossy_ruleset::{RulesState, GameConfig, AliveState};
-use crate::map::Map;
 
 use crate::player::*;
 use crate::events::Event;
@@ -467,6 +466,7 @@ impl GameState {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::map::Map;
 
     // The lobby's map, generated as Sim would for the start of a game. The tests' players stand on its open
     // ground (x 2 to 17, y 4 to 13).

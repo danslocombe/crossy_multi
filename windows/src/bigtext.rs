@@ -1,12 +1,10 @@
-use std::pin;
 
-use crossy_multi_core::{crossy_ruleset::{AliveState, CrossyRulesetFST, RulesState, INTRO_COUNTDOWN_TICKS}, TICKS_PER_SECOND, math::V2, PlayerId};
-use raylib_sys::Ray;
+use crossy_multi_core::{crossy_ruleset::{AliveState, CrossyRulesetFST, INTRO_COUNTDOWN_TICKS}, TICKS_PER_SECOND, math::V2, PlayerId};
 
 use fields_iter::FieldsInspect;
 use std::mem::MaybeUninit;
 
-use crate::{audio, client::{StateTransition, VisualEffects}, entities::EntityContainer, player_local::{PlayerLocal, PlayerSkin, Skin}, to_vector2};
+use crate::{audio, client::StateTransition, entities::EntityContainer, player_local::{PlayerLocal, Skin}, to_vector2};
 
 struct Face {
     sprite: &'static str,
@@ -199,7 +197,6 @@ impl BigTextController {
 
         if let CrossyRulesetFST::RoundWarmup(state) = rules {
             let time_s = (state.remaining_ticks / TICKS_PER_SECOND) as i32;
-            let full_s = (state.full_ticks / TICKS_PER_SECOND) as i32;
             let prev_time_s = if let Some(CrossyRulesetFST::RoundWarmup(last_state)) = &self.last_rule_state_fst {
                 (last_state.remaining_ticks / TICKS_PER_SECOND) as i32
             }
@@ -383,7 +380,7 @@ impl Pinwheel {
 
         let mut angle = self.theta;
 
-        for i in 0..n {
+        for _i in 0..n {
             let pos1 = self.pos + V2::norm_from_angle(angle) * len;
             angle += 3.141 * 2.0 / n as f32;
 

@@ -1,9 +1,9 @@
-use crossy_multi_core::{bot::{Bot, BotSearch}, crossy_ruleset::{player_in_lobby_ready_zone, AliveState, CrossyRulesetFST}, game, map::RowType, math::V2, player::{PlayerStatePublic, MOVE_TICKS}, CoordPos, GameState, Input, PlayerId, PlayerInputs, Pos};
+use crossy_multi_core::{bot::{Bot, BotSearch}, crossy_ruleset::{AliveState, CrossyRulesetFST}, map::RowType, math::V2, player::{PlayerStatePublic, MOVE_TICKS}, CoordPos, GameState, Input, PlayerId, PlayerInputs, Pos};
 use crossy_rollback::Timeline;
 use froggy_rand::FroggyRand;
 use strum_macros::EnumString;
 
-use crate::{audio, bigtext::BigTextController, client::VisualEffects, console, diff, entities::{Bubble, Corpse, Crown, Entity, EntityContainer, EntityType, IsEntity, OutfitSwitcher}, gamepad_pressed, hop_drawing::{ConstantHop, HopDrawing}, input::InputDevice, key_pressed, lerp_snap, sprites};
+use crate::{audio, bigtext::BigTextController, client::VisualEffects, console, diff, entities::{Bubble, Corpse, Crown, Entity, EntityContainer, EntityType, IsEntity, OutfitSwitcher}, hop_drawing::{ConstantHop, HopDrawing}, input::InputDevice, lerp_snap, sprites};
 
 #[derive(Debug)]
 pub struct PlayerLocal {

@@ -531,7 +531,6 @@ impl Water {
 
     // Wakes: water piles up ahead of each log group and drops away behind it, in proportion to how far it moved.
     fn push_logs(&mut self, fst: &CrossyRulesetFST, logs_now: &[ObstaclePublic]) {
-        let cfg = water_config();
 
         // Each log is a tile at (x, row) in tiles; where it was last tick gives its movement. The map keeps logs
         // in the same order, but rivers can be added as rows generate, so only trust a match in the same row

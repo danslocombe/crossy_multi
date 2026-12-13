@@ -1,4 +1,3 @@
-use froggy_rand::FroggyRand;
 use serde::{Deserialize, Serialize};
 use crate::SCREEN_SIZE;
 
@@ -14,7 +13,6 @@ pub struct BushDescr {
 impl BushDescr {
     pub fn hydrate(&self) -> HydratedBushRow {
         let mut bushes = Vec::new();
-        let rng = FroggyRand::from_hash((self.y, self.seed));
 
         for x in 0..SCREEN_SIZE {
             if (x <= self.path_descr.wall_width as i32 || x >= (SCREEN_SIZE - self.path_descr.wall_width as i32 - 1)) {
