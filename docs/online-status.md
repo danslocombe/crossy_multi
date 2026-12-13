@@ -19,7 +19,7 @@ Details live in `docs/rollback.md` (how it works), `docs/reactions.md` (effects 
 | Harness | `rollback_harness/` | Done. Fake network (delay, jitter, loss, duplication, outages, cut links, drift, freezes, joins, leaves), bots and random players, every confirmed frame checked against a reference run. 21 scenario tests; soaks of hundreds of runs pass; planted bugs are caught. |
 | Two windows on one PC | `windows/src/net_game.rs`, `scripts\net_local.bat` | Works over localhost UDP. Fixed roster (one player a window), straight into a round, skins by player number. |
 | Dev tools | console `net`, `net_lag`, `net_outage`, `net_bot`, `net_outcomes`, `net_hops`; F2 status line, F3 lag presets; `cargo g` | Done. |
-| Presentation | `NetGame::show`, `PlayerLocal::smooth_late_hops` | Movement predicted; outcomes (alive, round ends, winners) from the complete frame; late remote hops smoothed. |
+| Presentation | `Client::view`, `Client::committed`, `hop_drawing.rs` | Movement predicted; outcomes (alive, round ends, winners) from the committed frame; late remote hops smoothed. |
 | Measurements | `scripts/rollback_sweep.py`, table in `docs/rollback.md` | What a player would see corrected, by one-way delay. |
 
 To play: `cargo g` (builds), then `scripts\net_local.bat` (you on arrows, a bot in window 1; `pad` for two
@@ -28,7 +28,7 @@ people). In the game, backtick opens the console; `net_lag 50` sets 50ms each wa
 ## What testing has shown
 
 - 50ms one way "looks roughly good" (playing against a bot). The winner announcement flashing up wrongly was
-  found and fixed: outcomes now wait for the complete frame (about one one-way trip, 3 frames at 50ms).
+  found and fixed: outcomes now wait for the committed frame (about one one-way trip, 3 frames at 50ms).
 - Remote hops are always seen late: two thirds through at 60ms, a whole hop at 100ms. Past about 100ms one way
   the 8 frame prediction window stalls the game.
 - A dropped peer freezes everyone until the coordinator's timeout (30s in `--net` windows, 3s by default).
@@ -36,21 +36,30 @@ people). In the game, backtick opens the console; `net_lag 50` sets 50ms each wa
 ## Reactions (branch `reactions`)
 
 The answer to "when do effects commit": effects are reactions fed consecutive simulation frames by one driver
-(`windows/src/reactions.rs`): a certain pass over complete frames (each once, in order), and a speculative pass
+(`windows/src/reactions.rs`): a committed pass over committed frames (each once, in order), and a speculative pass
 (predicted frames, fired once by key) for a window's own hops. Moved so far: hops (sound, dust), deaths (corpse,
 sound, shake), the round's end (winner announcement). Across a round changeover everything is drawn from the
-complete frame. Checked: local game state identical (captures differ only in hop dust), two windows behave, and
-the harness checks every peer's certain pass sees exactly the reference run's events.
+committed frame. Checked: local game state identical (captures differ only in hop dust), two windows behave, and
+the harness checks every peer's committed pass sees exactly the reference run's events.
 
 Concerns from the review, in the order I'd tackle them:
 
 1. ~~Small fixes~~ (done): clearing `created_corpse` at a round's start is a reaction (`react_to_round_start`),
    the driver borrows the client's fields directly (no `std::mem::replace`) and finds players with a loop (no
-   closures), and reactions are an enum run from two lists (`CERTAIN_REACTIONS`, `SPECULATIVE_REACTIONS`).
+   closures), and reactions are an enum run from two lists (`COMMITTED_REACTIONS`, `SPECULATIVE_REACTIONS`).
    Captures of deaths and round changeovers identical before and after.
-2. The drawn state is a composite (predicted positions with complete rules) read through
-   `timeline.top_state()` in about 12 places that can't tell which is which. Replace with explicit
-   `client.view()` / `client.complete()`.
+2. ~~The drawn state is a composite~~ (done): `NetGame::show` wrote predicted positions with committed's rules
+   state into the client's timeline, read through `timeline.top_state()` everywhere. Now every read for drawing
+   and effects says which it wants: `client.view()` (positions, hops, cars and logs, rows) or
+   `client.committed()` (the rules state), and `client.map()`; the client's timeline only mirrors the predicted
+   present for input and bots (which now think on it, not the composite). The same mix as before, made explicit,
+   so it shows what to question next: the camera follows committed's `screen_y` while players are drawn
+   predicted (so near the bottom edge a predicted player can be below a screen that hasn't scrolled yet); the
+   lobby raft is placed from committed (the lobby isn't online yet); `to_public` places a player with the view's
+   position but committed's rules. Local game captures identical (366 frames over 14 scenes); a two-window game
+   at 80ms with jitter and loss through three rounds, a game won and the next game started, no desyncs or panics.
+   Terminology: "complete" (the last frame with every input) is now "committed" everywhere, and the reactions'
+   "certain pass" the "committed pass" (`Session::committed_frame`, `net_outcomes committed|predicted`).
 3. Half the effects still diff ticks: lobby and round transitions (`StateTransition`), countdown numbers and "go",
    crowns, outfit switching (also client-only state). Move them to reactions.
 4. "What counts as an event" exists twice (the client's reactions and the harness's `frame_events`). Decide
@@ -68,19 +77,19 @@ Concerns from the review, in the order I'd tackle them:
 
 From `docs/next-steps.md` ("Online play (rollback): decisions needed") and since:
 
-- The "when to commit to UI" rule: movement predicted, outcomes once certain. Agreed in discussion; your own death
+- The "when to commit to UI" rule: movement predicted, outcomes once committed. Agreed in discussion; your own death
   waits too (a push can save you).
 - Where events come from: core-emitted or diffed (point 4 above). To discuss.
 - Late speculative effects: a system for delaying or skipping them, to design carefully.
-- Round changeover: a transition, and no scene change until it's certain (the rule's in; the transition isn't).
+- Round changeover: a transition, and no scene change until it's committed (the rule's in; the transition isn't).
 - Later: skins as game state, the online lobby (drowning removes a toad for good today), input delay, the
   prediction window, disconnect timeout and host migration (Steam lobbies hand ownership on), pausing, the lobby
   river `@FIXME`.
 
 ## Next steps
 
-1. **Clean up `reactions` and merge it.** The small fixes (1), then `view()`/`complete()` (2), then the remaining
-   transitions (3), with the events decision (4). Merge into `main` once the local game's captures are explained
+1. **Clean up `reactions` and merge it.** The small fixes (1) and `view()`/`committed()` (2) are done; then the
+   remaining transitions (3), with the events decision (4). Merge into `main` once the local game's captures are explained
    and the soaks pass.
 2. **Steam peer to peer transport.** Real games between machines, wired through Steam's networking:
    - Messages over `ISteamNetworkingMessages` (in the `steamworks` crate we already use, behind the `steam`

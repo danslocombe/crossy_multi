@@ -1,7 +1,6 @@
 use std::pin;
 
 use crossy_multi_core::{crossy_ruleset::{AliveState, CrossyRulesetFST, RulesState, INTRO_COUNTDOWN_TICKS}, TICKS_PER_SECOND, math::V2, PlayerId};
-use crossy_rollback::Timeline;
 use raylib_sys::Ray;
 
 use fields_iter::FieldsInspect;
@@ -188,8 +187,8 @@ impl BigTextController {
         }
     }
 
-    pub fn tick(&mut self, timeline: &Timeline, players: &EntityContainer<PlayerLocal>, transitions: &StateTransition, new_players: &[PlayerId], camera_y: f32) {
-        let rules = &timeline.top_state().rules_state.fst;
+    // rules: the committed frame's (Client::committed).
+    pub fn tick(&mut self, rules: &CrossyRulesetFST, players: &EntityContainer<PlayerLocal>, transitions: &StateTransition, new_players: &[PlayerId], camera_y: f32) {
 
         if let CrossyRulesetFST::Lobby { .. } = rules {
             if let Some(new_player) = new_players.iter().next() {

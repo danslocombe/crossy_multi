@@ -32,7 +32,7 @@ localhost UDP (`--net`, `scripts\net_local.bat`). To decide, mostly by playing `
    ("What a player would see"): at 60ms another toad's hop is seen two thirds done; at 100ms a whole hop late and
    the game starts to stall; being pushed by someone you hadn't seen move happens as often as people push you.
 2. **When to commit to UI.** Proposed rule, now in: movement is shown predicted (your own presses at once),
-   outcomes only once certain: who's alive, round ends and the winner announcement, the game won, the next
+   outcomes only once committed: who's alive, round ends and the winner announcement, the game won, the next
    countdown come from the last frame with every input, about one one-way trip late (3 frames at 50ms). Shown as
    predicted (`net_outcomes predicted`), a toad in a car's path before we hear it hopped away dies and comes back,
    and with two players its round's winner announcement flashes up and goes: 2-3 times a minute at 45-80ms. Agree

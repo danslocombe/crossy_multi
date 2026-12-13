@@ -1,5 +1,8 @@
 use crossy_multi_core::{crossy_ruleset::{CrossyRulesetFST, GameConfig, RulesState}, map::RowType, math::V2, ring_buffer::RingBuffer, CoordPos, Input, PlayerId, PlayerInputs, Pos, TICKS_PER_SECOND};
+use crossy_multi_core::GameState;
+use crossy_multi_core::map::Map;
 use crossy_rollback::Timeline;
+use crate::net_game::NetGame;
 use crate::{audio::{self, g_music_volume}, dan_lerp, entities::{self, create_dust, Entity, EntityContainer, EntityManager, IsEntity, OutfitSwitcher, PropController}, gamepad_pressed, hex_color, key_pressed, lerp_color_rgba, pause::{Pause, PauseResult}, player_local::{PlayerInputController, PlayerLocal, Skin}, rope::NodeType, sprites, title_screen::{self, ActorController, TitleScreen}, to_vector2, BLACK, WHITE};
 use froggy_rand::FroggyRand;
 use fields_iter::FieldsInspect;
@@ -32,6 +35,8 @@ pub struct Client {
 
     pub title_screen: Option<TitleScreen>,
 
+    // The local game. In a networked game the session owns the game and this mirrors its predicted present (for
+    // input and bots, and the map). Read the game through view() and committed().
     pub timeline: Timeline,
     pub camera: Camera,
 
@@ -62,8 +67,8 @@ pub struct Client {
     pub recording_gif: bool,
     pub recording_gif_name: String,
 
-    // A networked game (net_game.rs, --net): the session owns the game; the timeline shows its present.
-    pub net: Option<crate::net_game::NetGame>,
+    // A networked game (net_game.rs, --net): the session owns the game.
+    pub net: Option<NetGame>,
     // What reacts to the game changing (reactions.rs).
     pub reactions: crate::reactions::Reactions,
 }
@@ -178,6 +183,24 @@ pub fn music_config() -> &'static MusicConfig {
 }
 
 impl Client {
+    // The game as the client reads it (docs/reactions.md, "The model"); in a local game both are the present.
+    // view: where things are and how they move (players, hops, the frame's cars and logs). In a networked game the
+    // predicted present, with this window's input at once, held at the committed frame across a round changeover.
+    pub fn view(&self) -> &GameState {
+        view_state(&self.timeline, &self.net)
+    }
+
+    // committed: outcomes, from the rules state (who's alive, the countdown, the round ending, winners, the screen's
+    // scroll). In a networked game the last frame with every input, which won't change.
+    pub fn committed(&self) -> &GameState {
+        committed_state(&self.timeline, &self.net)
+    }
+
+    // Generated ahead of the present (the predicted present in a networked game), so it has every row either reads.
+    pub fn map(&self) -> &Map {
+        self.timeline.map()
+    }
+
     pub fn new(debug: bool, seed: &str) -> Self {
         println!("Initialising, Seed {}", seed);
         let mut game_config = GameConfig::default();
@@ -242,7 +265,7 @@ impl Client {
 
         self.title_screen = None;
         self.pause = None;
-        net.show(&mut self.timeline);
+        net.mirror(&mut self.timeline);
         self.add_missing_players(net.local_player, args.hops);
 
         self.player_input_controller.joins_disabled = true;
@@ -279,8 +302,9 @@ impl Client {
     // A player in the game with nothing drawing it (another window's, in a networked game) gets an entity, with a
     // skin by id, drawing hops as `hops` says (hop_drawing.rs).
     fn add_missing_players(&mut self, local_player: PlayerId, hops: crate::hop_drawing::HopDrawing) {
-        let top = self.timeline.top_state();
-        for (id, state) in top.player_states.iter() {
+        let view = view_state(&self.timeline, &self.net);
+        let committed = committed_state(&self.timeline, &self.net);
+        for (id, state) in view.player_states.iter() {
             let mut has_entity = false;
             for player in self.entities.players.inner.iter() {
                 if player.player_id == id {
@@ -291,7 +315,7 @@ impl Client {
                 continue;
             }
 
-            let public = state.to_public(top.get_round_id(), top.frame_id, self.timeline.map(), &top.rules_state.fst);
+            let public = state.to_public(view.get_round_id(), view.frame_id, self.timeline.map(), &committed.rules_state.fst);
             let player = self.entities.players.create(Pos::Absolute(V2::default()));
             player.set_from(&public);
             let skins = crate::player_local::g_all_skins;
@@ -350,7 +374,7 @@ impl Client {
             // pausing it would stall every other window.
             if let Some(net) = self.net.as_mut() {
                 net.tick(Input::None);
-                net.show(&mut self.timeline);
+                net.mirror(&mut self.timeline);
             }
 
             return;
@@ -384,7 +408,7 @@ impl Client {
             }
         }
         else {
-            if let CrossyRulesetFST::Lobby { .. } = &self.timeline.top_state().rules_state.fst {
+            if let CrossyRulesetFST::Lobby { .. } = &self.committed().rules_state.fst {
                 self.bg_music.mode = BGMusicMode::Normal;
             }
             else {
@@ -396,7 +420,7 @@ impl Client {
         if let Some(net) = self.net.as_mut() {
             let _b = crate::timed_block!("NetTick");
             net.tick(inputs.get(net.local_player));
-            net.show(&mut self.timeline);
+            net.mirror(&mut self.timeline);
         }
         else {
             let _b = crate::timed_block!("TimelineTick");
@@ -411,13 +435,12 @@ impl Client {
         }
 
         let transitions = {
-            let top = self.timeline.top_state();
-            StateTransition::new(&top.rules_state.fst, &self.prev_rules)
+            StateTransition::new(&self.committed().rules_state.fst, &self.prev_rules)
         };
 
         // A round shown ending and then going on: a rollback undid it, and its winner announcement flashed up.
         if self.net.is_some() {
-            if let (Some(CrossyRulesetFST::RoundCooldown(was)), CrossyRulesetFST::Round(now)) = (&self.prev_rules, &self.timeline.top_state().rules_state.fst) {
+            if let (Some(CrossyRulesetFST::RoundCooldown(was)), CrossyRulesetFST::Round(now)) = (&self.prev_rules, &self.committed().rules_state.fst) {
                 if was.round_state.round_id == now.round_id {
                     crate::console::info(&format!("net: a rollback undid the end of round {}", now.round_id));
                 }
@@ -459,18 +482,20 @@ impl Client {
             }
         }
 
-        self.camera.tick(Some(self.timeline.top_state().get_rule_state()), &self.visual_effects, &transitions);
+        let view = view_state(&self.timeline, &self.net);
+        let committed = committed_state(&self.timeline, &self.net);
+        self.camera.tick(Some(&committed.rules_state), &self.visual_effects, &transitions);
 
-        let top = self.timeline.top_state();
         let mut to_remove = Vec::new();
         for local_player in self.entities.players.inner.iter_mut() {
-            if let Some(state) = top.player_states.get(local_player.player_id) {
-                let player_state = state.to_public(top.get_round_id(), top.frame_id, self.timeline.map(), &top.rules_state.fst);
-                let alive_state = top.rules_state.fst.get_player_alive(local_player.player_id);
+            if let Some(state) = view.player_states.get(local_player.player_id) {
+                let player_state = state.to_public(view.get_round_id(), view.frame_id, self.timeline.map(), &committed.rules_state.fst);
+                let alive_state = committed.rules_state.fst.get_player_alive(local_player.player_id);
                 local_player.tick(
                     &player_state,
                     alive_state,
-                    &self.timeline,
+                    view,
+                    committed,
                     &mut self.visual_effects,
                     &mut self.big_text_controller,
                     &mut self.entities.crowns,
@@ -478,7 +503,7 @@ impl Client {
             }
             else {
                 // Remove the player
-                local_player.kill_animation(&mut self.visual_effects, None, top, self.timeline.map(), top.frame_id, &mut self.entities.corpses, &mut self.entities.bubbles);
+                local_player.kill_animation(&mut self.visual_effects, None, view, self.timeline.map(), view.frame_id, &mut self.entities.corpses, &mut self.entities.bubbles);
                 to_remove.push((local_player.player_id, local_player.entity_id));
             }
         }
@@ -503,18 +528,19 @@ impl Client {
             }
         }
 
-        let top = self.timeline.top_state();
+        let view = view_state(&self.timeline, &self.net);
+        let committed = committed_state(&self.timeline, &self.net);
         let props_block = crate::timed_block!("Props");
         self.prop_controller.tick(
-            &top.rules_state,
+            &committed.rules_state,
             self.timeline.map(),
             &mut self.entities,
             &transitions,
             self.camera.y as i32 / 8);
 
-        if let CrossyRulesetFST::Lobby { .. } = &top.rules_state.fst {
-            let rand = FroggyRand::from_hash((self.timeline.map().get_seed(), top.rules_state.fst.get_round_id(), top.rules_state.game_id, self.prop_controller.t));
-            create_outfit_switchers(rand, &self.timeline, &self.entities.players, &mut self.entities.outfit_switchers);
+        if let CrossyRulesetFST::Lobby { .. } = &committed.rules_state.fst {
+            let rand = FroggyRand::from_hash((self.timeline.map().get_seed(), committed.rules_state.fst.get_round_id(), committed.rules_state.game_id, self.prop_controller.t));
+            create_outfit_switchers(rand, &self.entities.players, &mut self.entities.outfit_switchers);
 
             for switcher in self.entities.outfit_switchers.inner.iter() {
                 let rand = rand.subrand(switcher.pos);
@@ -529,7 +555,7 @@ impl Client {
         }
 
         // Handle crowd sounds.
-        match &top.rules_state.fst {
+        match &committed.rules_state.fst {
             CrossyRulesetFST::RoundWarmup(_) | CrossyRulesetFST::Round(_) | CrossyRulesetFST::RoundCooldown(_)
             => {
                 let screen_offset = (self.camera.y.min(0.0)).abs();
@@ -553,7 +579,7 @@ impl Client {
         // limit as the round goes on (and so would everything that loops over cars and logs).
         let near_rows_min = self.camera.y as i32 / 8 - NEAR_ROWS_ABOVE;
         let near_rows_max = self.camera.y as i32 / 8 + 20 + NEAR_ROWS_BELOW;
-        let pub_cars = self.timeline.map().get_cars_in_rows(top.get_round_id(), top.frame_id, near_rows_min, near_rows_max);
+        let pub_cars = self.timeline.map().get_cars_in_rows(view.get_round_id(), view.frame_id, near_rows_min, near_rows_max);
         for pub_car in pub_cars {
             let car_id = self.entities.create_entity(Entity {
                 id: 0,
@@ -564,7 +590,7 @@ impl Client {
             car.flipped = pub_car.2;
         }
 
-        let pub_lillies = self.timeline.map().get_lillipads_in_rows(top.get_round_id(), top.frame_id, near_rows_min, near_rows_max);
+        let pub_lillies = self.timeline.map().get_lillipads_in_rows(view.get_round_id(), view.frame_id, near_rows_min, near_rows_max);
         for pub_lilly in pub_lillies.iter() {
             let lilly_id = self.entities.create_entity(Entity {
                 id: 0,
@@ -574,7 +600,7 @@ impl Client {
             let lilly = self.entities.lillipads.get_mut(lilly_id).unwrap();
         }
 
-        if let CrossyRulesetFST::Lobby { raft_pos, .. } = &top.rules_state.fst {
+        if let CrossyRulesetFST::Lobby { raft_pos, .. } = &committed.rules_state.fst {
             // The raft floats at the water's level, below the far bank's face.
             let pos = V2::new(*raft_pos, 10.0) * 8.0 + V2::new(0.0, self.water.wall_px());
 
@@ -594,7 +620,7 @@ impl Client {
 
         {
             let _b = crate::timed_block!("WaterTick");
-            self.water.tick(self.timeline.map(), top.get_round_id(), &top.rules_state.fst, self.camera.y as i32 / 8, &self.entities.players.inner, &pub_lillies);
+            self.water.tick(self.timeline.map(), view.get_round_id(), &committed.rules_state.fst, self.camera.y as i32 / 8, &self.entities.players.inner, &pub_lillies);
         }
         {
             let _b = crate::timed_block!("RiverLifeTick");
@@ -602,19 +628,19 @@ impl Client {
         }
         {
             let _b = crate::timed_block!("GrassTick");
-            self.grass.tick(self.timeline.map(), top.get_round_id(), self.camera.y as i32 / 8, &self.entities.players.inner, &self.entities.cars.inner);
+            self.grass.tick(self.timeline.map(), view.get_round_id(), self.camera.y as i32 / 8, &self.entities.players.inner, &self.entities.cars.inner);
         }
         {
             let _b = crate::timed_block!("WearTick");
-            self.wear.tick(self.timeline.map(), top, self.camera.y as i32 / 8, &self.entities.players.inner);
+            self.wear.tick(self.timeline.map(), view, self.camera.y as i32 / 8, &self.entities.players.inner);
         }
         {
             let _b = crate::timed_block!("SnowTick");
-            self.snow.tick(self.timeline.map(), top.get_round_id(), self.camera.y as i32 / 8, &self.entities.players.inner);
+            self.snow.tick(self.timeline.map(), view.get_round_id(), self.camera.y as i32 / 8, &self.entities.players.inner);
         }
         {
             let _b = crate::timed_block!("RoadAirTick");
-            self.road_air.tick(self.timeline.map(), top.get_round_id(), self.camera.y as i32 / 8, &self.entities.cars.inner, &self.entities.players.inner);
+            self.road_air.tick(self.timeline.map(), view.get_round_id(), self.camera.y as i32 / 8, &self.entities.cars.inner, &self.entities.players.inner);
         }
 
         // Players on the water (logs, the raft) sit at its level: wall_px lower, blended across a hop on or off.
@@ -627,19 +653,19 @@ impl Client {
             player.water_drop = drop * (here * (1.0 - f) + next * f);
         }
 
-        self.big_text_controller.tick(&self.timeline, &self.entities.players, &transitions, &new_players, self.camera.y);
+        self.big_text_controller.tick(&committed.rules_state.fst, &self.entities.players, &transitions, &new_players, self.camera.y);
 
         // The bottom of the screen in world pixels, plus a margin: what's further down can go. (screen_y is in rows.)
-        let camera_y_max = ((top.rules_state.fst.get_screen_y() + 20 + NEAR_ROWS_BELOW) * 8) as f32;
+        let camera_y_max = ((committed.rules_state.fst.get_screen_y() + 20 + NEAR_ROWS_BELOW) * 8) as f32;
         self.entities.bubbles.prune_dead(camera_y_max);
         self.entities.props.prune_dead(camera_y_max);
         self.entities.dust.prune_dead(camera_y_max);
         self.entities.crowns.prune_dead(camera_y_max);
         self.entities.snowflakes.prune_dead(camera_y_max);
 
-        self.prev_rules = Some(top.rules_state.clone().fst);
+        self.prev_rules = Some(committed.rules_state.fst.clone());
 
-        if let CrossyRulesetFST::Lobby { .. } = &top.rules_state.fst {
+        if let CrossyRulesetFST::Lobby { .. } = &committed.rules_state.fst {
             self.actor_controller.tick(self.bg_music.current_time_in_secs());
         }
         else {
@@ -655,9 +681,9 @@ impl Client {
     // target, before the main pass, which draws it through the surface (Water::draw_underwater). Nothing if there's
     // no water on screen.
     pub unsafe fn draw_underwater_prepass(&self) { unsafe {
-        let top = self.timeline.top_state();
+        let view = self.view();
         let screen_y = self.camera.y as i32 / 8;
-        if crate::reflection::water_blocks(self.timeline.map(), top.get_round_id(), screen_y).is_empty() {
+        if crate::reflection::water_blocks(self.timeline.map(), view.get_round_id(), screen_y).is_empty() {
             return;
         }
 
@@ -667,7 +693,7 @@ impl Client {
 
         // The river's checker, as draw_background draws it, water rows only.
         let colors = row_colors_config();
-        let rows = self.timeline.map().get_row_view(top.get_round_id(), screen_y);
+        let rows = self.timeline.map().get_row_view(view.get_round_id(), screen_y);
         for row_with_y in rows {
             if !crate::reflection::is_water(&row_with_y.row.row_type) {
                 continue;
@@ -772,9 +798,9 @@ impl Client {
             return None;
         };
 
-        let top = self.timeline.top_state();
+        let view = self.view();
         let screen_y = self.camera.y as i32 / 8;
-        let water = crate::reflection::water_blocks(self.timeline.map(), top.get_round_id(), screen_y);
+        let water = crate::reflection::water_blocks(self.timeline.map(), view.get_round_id(), screen_y);
         if water.is_empty() && self.ice_tiles(screen_y).is_empty() {
             return None;
         }
@@ -799,7 +825,7 @@ impl Client {
         let water_cfg = crate::water::water_config();
         let wall = self.water.wall_px();
         if wall > 0.0 {
-            let blocks = crate::reflection::water_blocks(self.timeline.map(), top.get_round_id(), screen_y - extra_rows);
+            let blocks = crate::reflection::water_blocks(self.timeline.map(), view.get_round_id(), screen_y - extra_rows);
             for block in blocks.iter() {
                 raylib_sys::DrawRectangle(-64, (block.top - wall) as i32, 320, wall as i32, *water_cfg.bank_wall_color);
             }
@@ -861,8 +887,7 @@ impl Client {
 
     // Every ice tile on screen (not the blocks on icy rows), as (x, row).
     fn ice_tiles(&self, screen_y: i32) -> Vec<(i32, i32)> {
-        let top = self.timeline.top_state();
-        let rows = self.timeline.map().get_row_view(top.get_round_id(), screen_y);
+        let rows = self.timeline.map().get_row_view(self.view().get_round_id(), screen_y);
         let mut tiles = Vec::new();
         for row_with_y in rows {
             if let RowType::IcyRow(state) = &row_with_y.row.row_type {
@@ -882,8 +907,8 @@ impl Client {
     // for the reflection prepass's margin, so the rippled reflection reaches the edge of the screen.
     // With mirror (the reflection prepass), each row's furniture is drawn upside down about the row's bottom.
     unsafe fn draw_background(&self, screen_y: i32, ground: bool, edge_cols: i32, mirror: bool) { unsafe {
-        let top = self.timeline.top_state();
-        let round_id = top.get_round_id();
+        let round_id = self.view().get_round_id();
+        let committed = self.committed();
         let rows = self.timeline.map().get_row_view(round_id, screen_y);
 
         for row_with_y in rows {
@@ -1013,7 +1038,7 @@ impl Client {
                     sprites::draw("block", 0, (19.0 - i as f32) * 8.0, y as f32 * 8.0);
                 }
 
-                if let CrossyRulesetFST::RoundWarmup(_) = &top.rules_state.fst {
+                if let CrossyRulesetFST::RoundWarmup(_) = &committed.rules_state.fst {
                     for i in 7..(20-7) {
                         sprites::draw("barrier", 0, i as f32 * 8.0, y as f32 * 8.0);
                     }
@@ -1066,9 +1091,9 @@ impl Client {
         for log in self.entities.lillipads.inner.iter() {
             logs.push(log.pos);
         }
-        let top = self.timeline.top_state();
-        if let CrossyRulesetFST::Lobby { raft_pos, .. } = &top.rules_state.fst {
-            let rows = self.timeline.map().get_row_view(top.get_round_id(), screen_y);
+        let committed = self.committed();
+        if let CrossyRulesetFST::Lobby { raft_pos, .. } = &committed.rules_state.fst {
+            let rows = self.timeline.map().get_row_view(self.view().get_round_id(), screen_y);
             for row_with_y in rows {
                 if let RowType::LobbyRiver = &row_with_y.row.row_type {
                     for i in 0..4 {
@@ -1084,8 +1109,7 @@ impl Client {
     // the far bank's face), clipped to the water's surface so the near bank hides what's below its edge.
     // The far bank's shadow then falls over them (and the water) under its face. Main pass only.
     unsafe fn draw_floating(&self, screen_y: i32) { unsafe {
-        let top = self.timeline.top_state();
-        let blocks = crate::reflection::water_blocks(self.timeline.map(), top.get_round_id(), screen_y);
+        let blocks = crate::reflection::water_blocks(self.timeline.map(), self.view().get_round_id(), screen_y);
         if blocks.is_empty() {
             return;
         }
@@ -1186,7 +1210,8 @@ impl Client {
     // Debug view (set bot_debug): each bot's plan from now on, a line through where it expects to stand in its colour,
     // and a mark where the plan ends: green a goal, yellow the best it could find in its budget, red no moves.
     unsafe fn draw_bot_plans(&self) { unsafe {
-        let top = self.timeline.top_state();
+        let view = self.view();
+        let committed = self.committed();
         for bot in self.player_input_controller.bots() {
             let mut color = WHITE;
             for player in self.entities.players.inner.iter() {
@@ -1198,13 +1223,13 @@ impl Client {
             let mut prev: Option<raylib_sys::Vector2> = None;
             for step in bot.plan() {
                 let frame = bot.plan_frame_id().wrapping_add(step.t as u32);
-                if frame < top.frame_id {
+                if frame < view.frame_id {
                     continue;
                 }
                 let point = match step.expected.pos {
                     Pos::Coord(coord) => raylib_sys::Vector2 { x: coord.x as f32 * 8.0 + 4.0, y: coord.y as f32 * 8.0 + 4.0 },
                     Pos::Lillipad(lillipad) => {
-                        let x = self.timeline.map().get_lillipad_screen_x(frame, &lillipad, &top.rules_state.fst);
+                        let x = self.timeline.map().get_lillipad_screen_x(frame, &lillipad, &committed.rules_state.fst);
                         raylib_sys::Vector2 { x: x as f32 * 8.0 + 4.0, y: lillipad.y as f32 * 8.0 + 4.0 }
                     }
                     Pos::Absolute(_) => continue,
@@ -1261,7 +1286,8 @@ impl Client {
     // The world and overlays, into the bound framebuffer. reflection is this frame's prepass, if any.
     // Must not change state, so a frame can be drawn more than once (the reflection prepass draws it too).
     pub unsafe fn draw(&self, reflection: Option<ReflectionScene>) { unsafe {
-        let top = self.timeline.top_state();
+        let view = self.view();
+        let committed = self.committed();
 
         raylib_sys::BeginMode2D(self.camera.to_raylib());
 
@@ -1282,7 +1308,7 @@ impl Client {
         // Snow over the ice and its reflections, swept away where players have been.
         self.snow.draw(camera_target);
 
-        let blocks = crate::reflection::water_blocks(self.timeline.map(), top.get_round_id(), screen_y);
+        let blocks = crate::reflection::water_blocks(self.timeline.map(), view.get_round_id(), screen_y);
         if !blocks.is_empty() {
             self.water.upload();
         }
@@ -1299,11 +1325,11 @@ impl Client {
         self.river_life.draw_on_surface();
         self.draw_floating(screen_y);
 
-        if let CrossyRulesetFST::Lobby { raft_pos, .. } = &top.rules_state.fst {
-            let players_in_ready_zone = top.player_states.iter().filter(|(_, x)| crossy_multi_core::crossy_ruleset::player_in_lobby_ready_zone(x)).count();
-            let total_player_count = top.player_states.count_populated();
+        if let CrossyRulesetFST::Lobby { raft_pos, .. } = &committed.rules_state.fst {
+            let players_in_ready_zone = view.player_states.iter().filter(|(_, x)| crossy_multi_core::crossy_ruleset::player_in_lobby_ready_zone(x)).count();
+            let total_player_count = view.player_states.count_populated();
 
-            if (!self.trailer_mode && total_player_count >= top.rules_state.config.minimum_players as usize)
+            if (!self.trailer_mode && total_player_count >= committed.rules_state.config.minimum_players as usize)
             {
                 let pos = V2::new(*raft_pos, 10.0) * 8.0 + V2::new(1.0, 6.0) * 8.0;
                 let image_index = players_in_ready_zone + 1;
@@ -1593,6 +1619,21 @@ fn get_vibration_speed(x: f32) -> u16 {
     (clamped * u16::MAX as f32).floor() as u16
 }
 
+// Client::view and Client::committed from the fields, for code that holds other fields mutably at the same time.
+pub fn view_state<'a>(timeline: &'a Timeline, net: &'a Option<NetGame>) -> &'a GameState {
+    match net {
+        Some(net) => net.view(),
+        None => timeline.top_state(),
+    }
+}
+
+pub fn committed_state<'a>(timeline: &'a Timeline, net: &'a Option<NetGame>) -> &'a GameState {
+    match net {
+        Some(net) => net.committed(),
+        None => timeline.top_state(),
+    }
+}
+
 #[derive(Default)]
 pub struct StateTransition {
     pub into_lobby: bool,
@@ -1632,7 +1673,7 @@ impl StateTransition {
     }
 }
 
-fn create_outfit_switchers(rand: FroggyRand, timeline: &Timeline, players: &EntityContainer<PlayerLocal>, outfit_switchers: &mut EntityContainer<OutfitSwitcher>) {
+fn create_outfit_switchers(rand: FroggyRand, players: &EntityContainer<PlayerLocal>, outfit_switchers: &mut EntityContainer<OutfitSwitcher>) {
     if (players.inner.len() == 0) {
         return;
     }

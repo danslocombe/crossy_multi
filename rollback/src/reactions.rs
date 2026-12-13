@@ -3,15 +3,15 @@
 // frame pairs it's given.
 //
 // Every tick, after the session's update:
-//   for f in cursor.certain_frames(session.complete_frame()) { react(certain, state_at(f - 1), state_at(f)) }
-//   for f in complete + 1 ..= frame { react(speculative, state_at(f - 1), state_at(f)) }
-//   fired.forget_through(complete)
-// with speculative reactions (and certain ones that may already have fired speculatively) going through
+//   for f in cursor.committed_frames(session.committed_frame()) { react(committed, state_at(f - 1), state_at(f)) }
+//   for f in committed + 1 ..= frame { react(speculative, state_at(f - 1), state_at(f)) }
+//   fired.forget_through(committed)
+// with speculative reactions (and committed ones that may already have fired speculatively) going through
 // fired.fire_once.
 
 use std::ops::RangeInclusive;
 
-// The last frame the certain reactions have seen.
+// The last frame the committed reactions have seen.
 #[derive(Debug, Clone, Copy)]
 pub struct ReactionCursor {
     reacted_to : u32,
@@ -27,15 +27,15 @@ impl ReactionCursor {
         self.reacted_to
     }
 
-    // The frames newly complete since the last call, in order: each frame f is given exactly once (its reactions
-    // see frames f - 1 and f). Empty if complete hasn't moved on.
-    pub fn certain_frames(&mut self, complete : u32) -> RangeInclusive<u32> {
-        if complete <= self.reacted_to {
+    // The frames newly committed since the last call, in order: each frame f is given exactly once (its reactions
+    // see frames f - 1 and f). Empty if committed hasn't moved on.
+    pub fn committed_frames(&mut self, committed : u32) -> RangeInclusive<u32> {
+        if committed <= self.reacted_to {
             // An empty range.
             return 1..=0;
         }
-        let frames = (self.reacted_to + 1)..=complete;
-        self.reacted_to = complete;
+        let frames = (self.reacted_to + 1)..=committed;
+        self.reacted_to = committed;
         frames
     }
 }
@@ -48,7 +48,7 @@ pub struct ReactionKey {
     pub frame : u32,
 }
 
-// Speculative reactions fired for frames that aren't complete yet (and the complete frame's, until the certain pass
+// Speculative reactions fired for frames that aren't committed yet (and the committed frame's, until the committed pass
 // has seen it).
 #[derive(Debug, Clone, Default)]
 pub struct FiredKeys {
@@ -86,10 +86,10 @@ impl FiredKeys {
         false
     }
 
-    // Forgets keys for frames the certain pass has now seen, keeping SAME_EVENT_FRAMES more (a speculative event a
+    // Forgets keys for frames the committed pass has now seen, keeping SAME_EVENT_FRAMES more (a speculative event a
     // rollback moved later than its key must still match).
-    pub fn forget_through(&mut self, complete : u32) {
-        let keep_from = complete.saturating_sub(SAME_EVENT_FRAMES);
+    pub fn forget_through(&mut self, committed : u32) {
+        let keep_from = committed.saturating_sub(SAME_EVENT_FRAMES);
         let mut i = 0;
         while i < self.keys.len() {
             if self.keys[i].frame < keep_from {

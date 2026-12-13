@@ -17,10 +17,10 @@ no IO, and knows nothing of rendering. Background and the decisions behind it: `
 - When a real input arrives that differs from what a simulated frame used, the session corrects that frame's
   inputs in its `Timeline`, which goes back to the state before and replays to the current frame (next `update`).
   That's the only correction: no snapshots are sent during play and nothing is overwritten from outside.
-- A frame is **complete** once every peer's inputs for it are known, and **confirmed** once it can never change:
-  complete, and not past the coordinator's announced **stable** frame (see Lifecycle). Confirmed frames are
+- A frame is **committed** once every peer's inputs for it are known, and **confirmed** once it can never change:
+  committed, and not past the coordinator's announced **stable** frame (see Lifecycle). Confirmed frames are
   checksummed (`checksum`, FNV of the bincode encoding of the `GameState`) and peers compare them.
-- A session never runs more than `max_prediction` (8) frames past its complete frame, or `history` (72) past its
+- A session never runs more than `max_prediction` (8) frames past its committed frame, or `history` (72) past its
   confirmed frame: past that it stalls until inputs (or the coordinator's word) arrive. A slow or lagging peer makes
   the others wait; it never makes them diverge.
 - Time sync: each peer estimates how many frames ahead of each other peer it is (their reported frame plus half
@@ -170,7 +170,7 @@ roadtoads --net 1 --net-device pad0    # window B
   - `net_outage [seconds]`: lose everything both ways for a while (2s by default): stalls, and past the
     disconnect timeout (30s in `--net` windows) the end of the session.
   - `net_bot on|off`: a bot or this window's device drives its player (one person can watch, then play).
-  - `net_outcomes certain|predicted`, `net_hops constant|smooth|raw`: the presentation choices below, live.
+  - `net_outcomes committed|predicted`, `net_hops constant|smooth|raw`: the presentation choices below, live.
   - `--net-input-delay <frames>` (launch only): this window's presses apply that many frames later.
   An outside tool works too if it can affect loopback traffic.
 - A status line at the top of each window (F2 hides it; it's in `--screenshot` captures): the round trip to each
@@ -179,16 +179,16 @@ roadtoads --net 1 --net-device pad0    # window B
   line every two seconds, `net: DESYNC` if peers' checksums of a confirmed frame ever differ, and `net: a rollback
   undid PlayerId(n)'s death` if one does.
 - Presentation under rollback (`player_local.rs`, `net_game.rs`). The rule: **movement is shown predicted,
-  outcomes only once they're certain** (`NetGame::show`). Positions come from the predicted present, so a
-  window's own presses show at once. The rules state (who's alive, a round ending and its winner announcement,
-  the game won, the next countdown) comes from the complete frame, the last with every input, which can't change
+  outcomes only once they're committed** (`Client::view`, `Client::committed`). Positions come from the predicted
+  present, so a window's own presses show at once. The rules state (who's alive, a round ending and its winner announcement,
+  the game won, the next countdown) comes from the committed frame, the last with every input, which can't change
   but for a peer being removed. Shown as predicted, a toad in a car's path before we hear it hopped away dies
   and comes back, and the round it was ending flashes its winner up and goes on: with two players, 2-3 times a
   minute at 45-80ms ("round ends undone" below; in two windows of bots at 50ms, 2 in 90s against 0). From the
-  complete frame they're about one one-way trip late (3 frames at 50ms). `--net-predicted-outcomes` (or
+  committed frame they're about one one-way trip late (3 frames at 50ms). `--net-predicted-outcomes` (or
   `net_outcomes predicted`) shows them as predicted, to compare. The client logs `net: a rollback undid the end
   of round N` and `net: a rollback undid PlayerId(n)'s death` when either happens. The harness checks the rule's
-  premise in every run: a complete frame's state must be the same when it's confirmed ("complete frames that
+  premise in every run: a committed frame's state must be the same when it's confirmed ("committed frames that
   changed", a failure unless someone left).
   - A death a rollback undoes anyway (predicted outcomes) is taken back: the player reappears and its corpse goes.
     Before, the player stayed invisible for the round.
@@ -222,7 +222,7 @@ frame (`SeenCorrections`); `scripts/rollback_sweep.py` runs it at a range of del
 minute runs, three seeds, jitter a quarter of the delay, 1% loss. "Frames late" is the mean rollback: how far into
 a remote hop it is when it's first seen (a hop is 7 frames). "Own moved": this peer's own player corrected
 (pushed by someone it didn't know had moved). Deaths and round ends are the predicted state's: what a client
-showing outcomes as predicted would get wrong; the client shows them once certain (above), so it shows none.
+showing outcomes as predicted would get wrong; the client shows them once committed (above), so it shows none.
 
 ```
 Per peer per minute, 120s runs x 3 seeds, jitter = delay / 4, 1% loss.

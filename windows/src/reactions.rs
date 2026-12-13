@@ -2,10 +2,10 @@
 // consecutive simulation frames by one driver so they're right under rollback. See docs/reactions.md.
 //
 // Each tick, after the simulation, `react` runs:
-//   - the certain pass: every reaction (CERTAIN_REACTIONS) on each newly complete frame pair, exactly once, in
-//     order. In a local game that's one pair a tick (complete is the present).
-//   - the speculative pass (networked games): SPECULATIVE_REACTIONS on the view's frames past complete, each event
-//     fired once by key (FiredKeys), even when a rollback replays its frame or it later becomes complete.
+//   - the committed pass: every reaction (COMMITTED_REACTIONS) on each newly committed frame pair, exactly once, in
+//     order. In a local game that's one pair a tick (committed is the present).
+//   - the speculative pass (networked games): SPECULATIVE_REACTIONS on the predicted frames past committed, each event
+//     fired once by key (FiredKeys), even when a rollback replays its frame or it later becomes committed.
 //
 // A reaction diffs its pair (prev, next) and reads positions and randomness from them, not from entity counters,
 // so every peer reacts the same way.
@@ -43,7 +43,7 @@ impl Reactions {
 // The frames to react to, and what to read them from: the session's history in a networked game, the client's
 // timeline in a local one (which keeps the frame before the present).
 struct Frames<'a> {
-    complete: u32,
+    committed: u32,
     top: u32,
     session: Option<&'a crossy_rollback::Session>,
     timeline: &'a crossy_rollback::Timeline,
@@ -65,7 +65,7 @@ impl<'a> Frames<'a> {
     }
 }
 
-// Every reaction, in the order the certain pass runs them.
+// Every reaction, in the order the committed pass runs them.
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Reaction {
     Hops,
@@ -74,7 +74,7 @@ enum Reaction {
     RoundStart,
 }
 
-const CERTAIN_REACTIONS: [Reaction; 4] = [Reaction::Hops, Reaction::Deaths, Reaction::RoundEnd, Reaction::RoundStart];
+const COMMITTED_REACTIONS: [Reaction; 4] = [Reaction::Hops, Reaction::Deaths, Reaction::RoundEnd, Reaction::RoundStart];
 
 // Reactions that also run on predicted frames, each firing once by key: this window's own hops, which only change
 // if someone we haven't heard from pushes us first, and should feel instant.
@@ -82,7 +82,7 @@ const SPECULATIVE_REACTIONS: [Reaction; 1] = [Reaction::Hops];
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Pass {
-    Certain,
+    Committed,
     Speculative,
 }
 
@@ -100,13 +100,13 @@ pub fn react(client: &mut Client) {
 
     let (frames, local_player) = match client.net.as_ref() {
         Some(net) => (Frames {
-            complete: net.session.complete_frame(),
+            committed: net.session.committed_frame(),
             top: net.session.frame(),
             session: Some(&net.session),
             timeline: &client.timeline,
         }, Some(net.local_player)),
         None => (Frames {
-            complete: client.timeline.top_frame(),
+            committed: client.timeline.top_frame(),
             top: client.timeline.top_frame(),
             session: None,
             timeline: &client.timeline,
@@ -114,8 +114,8 @@ pub fn react(client: &mut Client) {
     };
 
     // A new game (a new timeline) starts again from frame 0.
-    if frames.complete < reactions.cursor.reacted_to() {
-        reactions.cursor = ReactionCursor::new(frames.complete.saturating_sub(1));
+    if frames.committed < reactions.cursor.reacted_to() {
+        reactions.cursor = ReactionCursor::new(frames.committed.saturating_sub(1));
         reactions.fired = FiredKeys::new();
     }
 
@@ -128,19 +128,19 @@ pub fn react(client: &mut Client) {
         big_text: &mut client.big_text_controller,
     };
 
-    for f in reactions.cursor.certain_frames(frames.complete) {
+    for f in reactions.cursor.committed_frames(frames.committed) {
         // Frames run without the client ticking (start_round's fast forward) aren't kept: nothing to react to.
         let (Some(prev), Some(next)) = (frames.state_at(f - 1), frames.state_at(f)) else {
             continue;
         };
         let pair = FramePair { prev, next, map: frames.map(), local_player };
-        for reaction in CERTAIN_REACTIONS {
-            run_reaction(reaction, &pair, Pass::Certain, &mut reactions.fired, &mut effects);
+        for reaction in COMMITTED_REACTIONS {
+            run_reaction(reaction, &pair, Pass::Committed, &mut reactions.fired, &mut effects);
         }
     }
 
     if local_player.is_some() {
-        for f in (frames.complete + 1)..=frames.top {
+        for f in (frames.committed + 1)..=frames.top {
             let (Some(prev), Some(next)) = (frames.state_at(f - 1), frames.state_at(f)) else {
                 continue;
             };
@@ -150,7 +150,7 @@ pub fn react(client: &mut Client) {
             }
         }
     }
-    reactions.fired.forget_through(frames.complete);
+    reactions.fired.forget_through(frames.committed);
 }
 
 fn run_reaction(reaction: Reaction, pair: &FramePair, pass: Pass, fired: &mut FiredKeys, effects: &mut Effects) {
@@ -182,7 +182,7 @@ fn player_entity<'a>(players: &'a mut EntityContainer<PlayerLocal>, id: PlayerId
 }
 
 // A player standing still in prev is hopping (or being pushed) in next: the hop sound, the push sound and rumble,
-// and dust where they hopped from. Speculative for this window's own player (fired once by key), certain for
+// and dust where they hopped from. Speculative for this window's own player (fired once by key), committed for
 // everyone else.
 fn react_to_hops(pair: &FramePair, pass: Pass, fired: &mut FiredKeys, effects: &mut Effects) {
     let (prev, next) = (pair.prev, pair.next);

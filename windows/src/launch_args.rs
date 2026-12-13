@@ -30,7 +30,7 @@
 //   --net-device <device>      What drives this window's player: arrows (default), wasd, pad0..pad3.
 //   --net-bot                  A bot drives this window's player.
 //   --net-predicted-outcomes   Show who's alive, round ends and winners as predicted (they can be undone) instead
-//                              of once they're certain (a few frames later).
+//                              of once they're committed (a few frames later).
 //   --net-input-delay <frames> This window's presses apply this many frames later (others see them sooner).
 //   --net-hops <mode>          How hops are drawn (hop_drawing.rs): constant (default: every hop on screen for its
 //                              length, a late one's first half skipped and second half slowed), smooth (other

@@ -606,7 +606,8 @@ impl PlayerLocal {
         &mut self,
         player_state: &PlayerStatePublic,
         alive_state: AliveState,
-        timeline: &Timeline,
+        view: &GameState,
+        committed: &GameState,
         visual_effects: &mut VisualEffects,
         bigtext: &mut BigTextController,
         crowns: &mut EntityContainer<Crown>,
@@ -619,7 +620,7 @@ impl PlayerLocal {
 
         self.t += 1;
 
-        if let CrossyRulesetFST::EndWinner(state) = &timeline.top_state().rules_state.fst {
+        if let CrossyRulesetFST::EndWinner(state) = &committed.rules_state.fst {
             if (state.winner_id != self.player_id) {
                 self.visible = false;
                 return;
@@ -635,7 +636,7 @@ impl PlayerLocal {
         // The hop being drawn, if any: where the player is along it, and how far through (for the sprite's frame).
         let mut drawn_hop: Option<(V2, f32)> = None;
         if self.hop_drawing == HopDrawing::Constant {
-            if self.constant_hop.tick(player_state, timeline.top_state().frame_id, self.pos) {
+            if self.constant_hop.tick(player_state, view.frame_id, self.pos) {
                 drawn_hop = Some((self.constant_hop.pos(), self.constant_hop.progress));
             }
         }
@@ -723,7 +724,7 @@ impl PlayerLocal {
 
         if (!self.created_crowns) {
             self.created_crowns = true;
-            let winner_counts = timeline.top_state().rules_state.fst.winner_counts();
+            let winner_counts = committed.rules_state.fst.winner_counts();
             let count = winner_counts.get(self.player_id).map(|x| *x).unwrap_or(0) as usize;
             for i in 0..count {
                 let crown = crowns.create(Pos::Absolute(self.pos));

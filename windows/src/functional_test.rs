@@ -435,16 +435,17 @@ fn controller_for_player(client: &Client, controllers: usize, id: PlayerId) -> O
     None
 }
 
+// What's shown: players where they're drawn (the view), outcomes from the committed frame.
 fn take_snapshot(client: &Client, controllers: usize) -> Snapshot {
-    let top = client.timeline.top_state();
-    let fst = &top.rules_state.fst;
+    let view = client.view();
+    let fst = &client.committed().rules_state.fst;
     let win_counts = fst.winner_counts();
 
     let mut players = Vec::new();
     for c in 0..controllers {
         let mut player = None;
         if let Some(id) = client.player_input_controller.player_for_device(JOIN_ORDER[c]) {
-            if let Some(state) = top.player_states.get(id) {
+            if let Some(state) = view.player_states.get(id) {
                 let mut pos = None;
                 let mut on_log = false;
                 match &state.pos {
@@ -531,7 +532,7 @@ fn record_map_rows(run: &mut TestRun, client: &Client, snapshot: &Snapshot) {
         if rows.contains_key(&y) {
             continue;
         }
-        let row = client.timeline.map().get_row(snapshot.round, y);
+        let row = client.map().get_row(snapshot.round, y);
         rows.insert(y, row_type_name(&row.row_type));
     }
 }
@@ -551,7 +552,7 @@ fn death_cause(client: &Client, snapshot: &Snapshot, player: &PlayerSnapshot) ->
         return "screen";
     }
 
-    match client.timeline.map().get_row(snapshot.round, y).row_type {
+    match client.map().get_row(snapshot.round, y).row_type {
         RowType::River(_) | RowType::LobbyRiver => "river",
         RowType::Road(_) => "road",
         _ => "other",

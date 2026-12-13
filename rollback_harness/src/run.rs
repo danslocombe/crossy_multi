@@ -36,9 +36,9 @@ pub struct PeerReport {
     pub stopped : bool,
     // The last frame whose checksum matched the reference.
     pub checked_to : u32,
-    // Frames that had every input (the session's complete frame, which a client shows outcomes from) whose state
+    // Frames that had every input (the session's committed frame, which a client shows outcomes from) whose state
     // was different by the time they were confirmed. Only a peer being removed can do that.
-    pub complete_changed : u32,
+    pub committed_changed : u32,
     // What a player at this peer would have seen change when a rollback replaced the frame on screen: updates
     // where anything about the players changed, and how many players moved (were somewhere else, or headed
     // somewhere else), died that hadn't, or came back to life.
@@ -124,9 +124,9 @@ impl Report {
                 i, status, peer.updates, peer.missed, peer.frame, peer.confirmed, s.rollbacks, mean_rollback, s.max_rollback,
                 s.caught_up, s.stalled, s.waited, peer.longest_stall, peer.messages, mean_bytes));
             text.push_str(&format!(
-                "          seen corrections: {} (others moved {}, own moved {}, deaths {}, deaths undone {}, round ends undone {}, round ends appeared {}) | complete frames that changed {}\n",
+                "          seen corrections: {} (others moved {}, own moved {}, deaths {}, deaths undone {}, round ends undone {}, round ends appeared {}) | committed frames that changed {}\n",
                 peer.seen.updates, peer.seen.moved_others, peer.seen.moved_own, peer.seen.deaths, peer.seen.undone_deaths,
-                peer.seen.round_ends_undone, peer.seen.round_ends_appeared, peer.complete_changed));
+                peer.seen.round_ends_undone, peer.seen.round_ends_appeared, peer.committed_changed));
         }
         text.push_str(&format!("  net: sent {}, lost {}, duplicated {}, arrived before start {}\n",
             self.net.sent, self.net.lost, self.net.duplicated, self.net.unheard));
@@ -194,9 +194,9 @@ pub fn run(scenario : &Scenario) -> Report {
     let mut net = FakeNet::new(rng::hash(scenario.net_seed, 0x6e65_7477_6f72_6b, 0));
     let mut reports = vec![PeerReport::default(); peer_count];
     let mut stall_runs = vec![0u32; peer_count];
-    // Each peer's complete frames as they were first seen, (frame, checksum), until they're confirmed.
-    let mut complete_seen : Vec<Vec<(u32, u64)>> = vec![Vec::new(); peer_count];
-    // What each peer's certain reactions would see (docs/reactions.md): the cursor (from when it's in the session)
+    // Each peer's committed frames as they were first seen, (frame, checksum), until they're confirmed.
+    let mut committed_seen : Vec<Vec<(u32, u64)>> = vec![Vec::new(); peer_count];
+    // What each peer's committed reactions would see (docs/reactions.md): the cursor (from when it's in the session)
     // and the events on the frame pairs it gave, (frame, kind, player).
     let mut cursors : Vec<Option<ReactionCursor>> = vec![None; peer_count];
     let mut reacted : Vec<Vec<(u32, u8, u8)>> = vec![Vec::new(); peer_count];
@@ -291,13 +291,13 @@ pub fn run(scenario : &Scenario) -> Report {
             checker.add_inputs(p, &confirmed);
         }
         sessions[p].drain_confirmed(&mut confirmed_sums);
-        let complete = sessions[p].complete_frame();
+        let committed = sessions[p].committed_frame();
         if sessions[p].is_joined() && !sessions[p].is_removed() {
             if cursors[p].is_none() {
-                cursors[p] = Some(ReactionCursor::new(complete));
+                cursors[p] = Some(ReactionCursor::new(committed));
             }
             if let Some(cursor) = cursors[p].as_mut() {
-                for f in cursor.certain_frames(complete) {
+                for f in cursor.committed_frames(committed) {
                     if let (Some(prev), Some(next)) = (sessions[p].state_at(f - 1), sessions[p].state_at(f)) {
                         frame_events(prev, next, &mut reacted[p]);
                     }
@@ -305,20 +305,20 @@ pub fn run(scenario : &Scenario) -> Report {
             }
         }
 
-        let newest_seen = match complete_seen[p].last() {
+        let newest_seen = match committed_seen[p].last() {
             Some(&(frame, _)) => frame,
             None => sessions[p].confirmed_frame(),
         };
-        if complete > newest_seen {
-            if let Some(state) = sessions[p].state_at(complete) {
-                complete_seen[p].push((complete, checksum(state)));
+        if committed > newest_seen {
+            if let Some(state) = sessions[p].state_at(committed) {
+                committed_seen[p].push((committed, checksum(state)));
             }
         }
         for (frame, sum) in confirmed_sums.iter() {
-            while !complete_seen[p].is_empty() && complete_seen[p][0].0 <= *frame {
-                let (seen_frame, seen_sum) = complete_seen[p].remove(0);
+            while !committed_seen[p].is_empty() && committed_seen[p][0].0 <= *frame {
+                let (seen_frame, seen_sum) = committed_seen[p].remove(0);
                 if seen_frame == *frame && seen_sum != *sum {
-                    reports[p].complete_changed += 1;
+                    reports[p].committed_changed += 1;
                 }
             }
         }
@@ -404,8 +404,8 @@ fn check_peers(scenario : &Scenario, sessions : &[Session], reports : &[PeerRepo
             }
         }
         let gone = report.removed || coordinator.lives()[p].is_removed();
-        if report.complete_changed > 0 && checker.leaves == 0 {
-            checker.fail(format!("peer {} had {} complete frames change before they were confirmed (nobody left)", p, report.complete_changed));
+        if report.committed_changed > 0 && checker.leaves == 0 {
+            checker.fail(format!("peer {} had {} committed frames change before they were confirmed (nobody left)", p, report.committed_changed));
         }
         if gone && !should_go {
             checker.fail(format!("peer {} was removed from the session", p));
@@ -510,8 +510,8 @@ fn frame_events(prev : &GameState, next : &GameState, events : &mut Vec<(u32, u8
     }
 }
 
-// Every peer's certain reactions saw exactly the reference run's events over the frames they covered, once each, in
-// order (unless someone left: removing a peer can change a complete frame).
+// Every peer's committed reactions saw exactly the reference run's events over the frames they covered, once each, in
+// order (unless someone left: removing a peer can change a committed frame).
 fn check_reactions(cursors : &[Option<ReactionCursor>], reacted : &[Vec<(u32, u8, u8)>], checker : &mut Checker) {
     if checker.failure.is_some() || checker.leaves > 0 {
         return;
@@ -544,7 +544,7 @@ fn check_reactions(cursors : &[Option<ReactionCursor>], reacted : &[Vec<(u32, u8
             while first < got.len() && first < expected.len() && got[first] == expected[first] {
                 first += 1;
             }
-            checker.fail(format!("peer {}'s certain reactions differ from the reference: event {} is {:?}, expected {:?}",
+            checker.fail(format!("peer {}'s committed reactions differ from the reference: event {} is {:?}, expected {:?}",
                 p, first, got.get(first), expected.get(first)));
         }
     }
