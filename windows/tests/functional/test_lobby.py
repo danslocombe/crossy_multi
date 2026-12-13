@@ -8,10 +8,10 @@ import rt
 class TitleToLobby(unittest.TestCase):
     def test_action_leaves_the_title(self):
         run = rt.run("title_to_lobby.rtt")
-        # p1 presses action on tick 30; the title fades out over 60 ticks.
+        # p1 presses action on tick 30; the title fades out over 110 ticks.
         self.assertTrue(run.state_at(29)["title"])
         self.assertTrue(run.state_at(30)["title"])
-        self.assertEqual(run.first("title_left")["tick"], 90)
+        self.assertEqual(run.first("title_left")["tick"], 140)
         self.assertFalse(run.state_at(200)["title"])
         self.assertEqual(run.state_at(200)["state"], "Lobby")
         # Leaving the title doesn't join anyone.
