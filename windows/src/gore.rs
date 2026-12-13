@@ -3,7 +3,9 @@
 // metaballs, as in Crunda's metaball.fs, but drawn as a field so separate splats merge too. Each droplet adds a soft
 // round bump (1 - d^2/r^2)^2 into the field target (draw_field, a prepass); gore.fs then colours the field where it's
 // over a threshold: a dark rim at the edge, the body, and a highlight on the edges of the thickest part facing the
-// light. The field is the screen's size at the game's resolution, so the edges are hard pixel edges.
+// light. The field is the screen's size at the game's resolution, so the edges are hard pixel edges. Specks (single
+// pixels and short dashes, thrown faster and wider) aren't in the field: they land around the splat and on it, in the
+// body's colour or darker, so it isn't all smooth blobs.
 //
 // Splats follow the corpses: each corpse gets one (seeded from where it lies, so it's the same at any speed and on
 // every peer), and when a corpse goes (a new round, or a rollback undoing the death) so does its splat. Stepped in
@@ -49,10 +51,24 @@ pub struct GoreConfig {
     pub wobble_ticks: f32,
     pub max_droplets: i32,
 
+    // Specks: thrown like the spray, but further (their own friction) and wider, then drawn as a pixel, or a two
+    // pixel dash along the way they went (dash_chance). Dark ones (dark_chance) in speck_dark_color.
+    pub speck_count: FroggyGenArgs,
+    pub speck_speed: FroggyGenArgs,
+    pub speck_spread: f32,
+    pub speck_anywhere_chance: f32,
+    pub speck_friction: f32,
+    pub speck_dash_chance: f32,
+    pub speck_dark_chance: f32,
+    pub speck_color: ConfigColor,
+    pub speck_dark_color: ConfigColor,
+
     // The field (0 to 1): one droplet's bump peaks at peak. Blood where it's over threshold, the rim on its edge
     // pixels; the highlight where it's over highlight and the pixel highlight_offset away isn't.
     pub peak: f32,
     pub threshold: f32,
+    // The threshold moves by up to edge_noise per world pixel (fixed noise), so edges are ragged.
+    pub edge_noise: f32,
     pub highlight: f32,
     pub highlight_offset: V2,
     pub body_color: ConfigColor,
@@ -85,8 +101,18 @@ struct Droplet {
     trail_t: i32,
 }
 
+struct Speck {
+    corpse: i32,
+    pos: V2,
+    vel: V2,
+    // The second pixel of a dash, from the first: back along the way it was thrown. None for a single pixel.
+    dash: Option<(i32, i32)>,
+    dark: bool,
+}
+
 pub struct Gore {
     droplets: Vec<Droplet>,
+    specks: Vec<Speck>,
     // The corpses splattered so far.
     splats: Vec<i32>,
     field: raylib_sys::RenderTexture2D,
@@ -98,6 +124,7 @@ impl Gore {
     pub fn new() -> Self {
         Self {
             droplets: Vec::new(),
+            specks: Vec::new(),
             splats: Vec::new(),
             field: unsafe { raylib_sys::LoadRenderTexture(SCREEN, SCREEN) },
             kernel: load_kernel(),
@@ -109,6 +136,7 @@ impl Gore {
         let cfg = gore_config();
         if !cfg.enabled {
             self.droplets.clear();
+            self.specks.clear();
             self.splats.clear();
             return;
         }
@@ -132,6 +160,15 @@ impl Gore {
                 while j < self.droplets.len() {
                     if self.droplets[j].corpse == id {
                         self.droplets.swap_remove(j);
+                    }
+                    else {
+                        j += 1;
+                    }
+                }
+                let mut j = 0;
+                while j < self.specks.len() {
+                    if self.specks[j].corpse == id {
+                        self.specks.swap_remove(j);
                     }
                     else {
                         j += 1;
@@ -178,6 +215,18 @@ impl Gore {
                 self.droplets.push(Droplet { corpse, pos, vel: V2::new(0.0, 0.0), size, radius: 0.0, age: 0, phase, trail_t: 0 });
             }
         }
+
+        for speck in self.specks.iter_mut() {
+            if speck.vel.x == 0.0 && speck.vel.y == 0.0 {
+                continue;
+            }
+            speck.pos = speck.pos + speck.vel;
+            let friction = if on_ice(map, round, speck.pos) { cfg.ice_friction } else { cfg.speck_friction };
+            speck.vel = speck.vel * friction;
+            if speck.vel.mag() < cfg.min_speed {
+                speck.vel = V2::new(0.0, 0.0);
+            }
+        }
     }
 
     // A corpse's splat: a pool under it and a spray, along the lane on a road (the way the car was going).
@@ -216,6 +265,41 @@ impl Gore {
             let vel = V2::norm_from_angle(angle) * speed;
             self.add(corpse.id, center, vel, rand.gen_args("radius", cfg.spray_radius), rand.gen_unit("phase") * std::f32::consts::TAU);
         }
+
+        self.spawn_specks(rand.subrand("specks"), corpse.id, center, direction);
+    }
+
+    // Specks, thrown from center like the spray (direction as there).
+    fn spawn_specks(&mut self, rand: FroggyRand, corpse: i32, center: V2, direction: f32) {
+        let cfg = gore_config();
+        let count = rand.gen_args("speck_count", cfg.speck_count).round() as i32;
+        for i in 0..count {
+            let rand = rand.subrand(("speck", i));
+            let anywhere = direction == 0.0 || rand.gen_unit("anywhere") < cfg.speck_anywhere_chance;
+            let angle = if anywhere {
+                rand.gen_unit("angle") * std::f32::consts::TAU
+            }
+            else {
+                let base = if direction > 0.0 { 0.0 } else { std::f32::consts::PI };
+                base + (rand.gen_unit("angle") * 2.0 - 1.0) * cfg.speck_spread
+            };
+            let along = V2::norm_from_angle(angle);
+            let vel = along * rand.gen_args("speed", cfg.speck_speed);
+
+            let mut dash = None;
+            if rand.gen_unit("dash") < cfg.speck_dash_chance {
+                if along.x.abs() >= along.y.abs() {
+                    dash = Some((if along.x > 0.0 { -1 } else { 1 }, 0));
+                }
+                else {
+                    dash = Some((0, if along.y > 0.0 { -1 } else { 1 }));
+                }
+            }
+            let dark = rand.gen_unit("dark") < cfg.speck_dark_chance;
+            if self.specks.len() < cfg.max_droplets as usize {
+                self.specks.push(Speck { corpse, pos: center, vel, dash, dark });
+            }
+        }
     }
 
     fn add(&mut self, corpse: i32, pos: V2, vel: V2, size: f32, phase: f32) {
@@ -225,7 +309,7 @@ impl Gore {
     }
 
     pub fn active(&self) -> bool {
-        gore_config().enabled && !self.droplets.is_empty()
+        gore_config().enabled && (!self.droplets.is_empty() || !self.specks.is_empty())
     }
 
     // The field, into its target: every droplet's bump, added. A prepass, before the main pass (and the heat
@@ -267,7 +351,7 @@ impl Gore {
         let x = camera_target.x;
         let y = camera_target.y;
         let size = SCREEN as f32;
-        self.shader.begin(cfg);
+        self.shader.begin(cfg, camera_target);
         unsafe {
             // Render textures are stored bottom up: the screen's top is v = 1.
             raylib_sys::rlSetTexture(self.field.texture.id);
@@ -285,6 +369,19 @@ impl Gore {
             raylib_sys::rlSetTexture(0);
             raylib_sys::rlDrawRenderBatchActive();
             raylib_sys::EndShaderMode();
+        }
+
+        // The specks, over the blood.
+        for speck in self.specks.iter() {
+            let color = if speck.dark { *cfg.speck_dark_color } else { *cfg.speck_color };
+            let x = speck.pos.x.floor() as i32;
+            let y = speck.pos.y.floor() as i32;
+            unsafe {
+                raylib_sys::DrawRectangle(x, y, 1, 1, color);
+                if let Some((dx, dy)) = speck.dash {
+                    raylib_sys::DrawRectangle(x + dx, y + dy, 1, 1, color);
+                }
+            }
         }
     }
 }
@@ -334,6 +431,8 @@ struct GoreShader {
     shader: raylib_sys::Shader,
     loc_texel: i32,
     loc_threshold: i32,
+    loc_edge_noise: i32,
+    loc_world_origin: i32,
     loc_highlight: i32,
     loc_highlight_offset: i32,
     loc_body_color: i32,
@@ -352,6 +451,8 @@ impl GoreShader {
             shader,
             loc_texel: location(shader, "texel"),
             loc_threshold: location(shader, "threshold"),
+            loc_edge_noise: location(shader, "edgeNoise"),
+            loc_world_origin: location(shader, "worldOrigin"),
             loc_highlight: location(shader, "highlight"),
             loc_highlight_offset: location(shader, "highlightOffset"),
             loc_body_color: location(shader, "bodyColor"),
@@ -360,13 +461,15 @@ impl GoreShader {
         }
     }
 
-    fn begin(&self, cfg: &GoreConfig) {
+    fn begin(&self, cfg: &GoreConfig, camera_target: V2) {
         let texel = 1.0 / SCREEN as f32;
         unsafe {
             raylib_sys::BeginShaderMode(self.shader);
         }
         set_vec2(self.shader, self.loc_texel, [texel, texel]);
         set_float(self.shader, self.loc_threshold, cfg.threshold);
+        set_float(self.shader, self.loc_edge_noise, cfg.edge_noise);
+        set_vec2(self.shader, self.loc_world_origin, [camera_target.x.round(), camera_target.y.round()]);
         set_float(self.shader, self.loc_highlight, cfg.highlight);
         // In pixels, y down; the texture's v goes up.
         set_vec2(self.shader, self.loc_highlight_offset, [cfg.highlight_offset.x * texel, -cfg.highlight_offset.y * texel]);
