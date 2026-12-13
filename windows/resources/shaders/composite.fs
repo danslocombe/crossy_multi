@@ -9,6 +9,8 @@
 //   Scanlines stay per source row (one per game row).
 // - The border cut off by the screen curve is a uniform (borderSize).
 // - The vignette darkens the edges (Road Toads' original), rather than Crunda's centre brightening.
+// - The game is multiplied by a colour grade (colorGrade, ColorGradeConfig in src/screen_shader.rs) as it's sampled,
+//   before the bloom and the CRT look.
 
 #version 330
 
@@ -22,6 +24,8 @@ uniform vec4 colDiffuse;
 uniform int iTime;
 uniform float amp;
 uniform float bloomBlend;
+// Road Toads: the colour grade, multiplied into the game's colour.
+uniform vec3 colorGrade;
 uniform float jitterEffectMult;
 uniform float shaderAmpEffectStart;
 uniform float shaderAmpEffectFull;
@@ -209,7 +213,8 @@ void main()
     {
         texColor += vec4(1);
     } else {
-        texColor += sampleCrtSource(texture0, sampleCoord);
+        // Road Toads: the colour grade.
+        texColor += sampleCrtSource(texture0, sampleCoord) * vec4(colorGrade, 1.0);
     }
 
     vec4 fromLightingTexture = texture(lightTexture, sampleCoord);

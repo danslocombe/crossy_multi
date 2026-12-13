@@ -65,12 +65,38 @@ pub fn screen_shader_config() -> &'static ScreenShaderConfig {
     unsafe { g_screen_shader_config.assume_init_ref() }
 }
 
+// The look of the whole picture: the screen shader multiplies the game's colour by tint, amount of the way from white.
+#[derive(Debug, Default, FieldsInspect)]
+pub struct ColorGradeConfig {
+    pub tint: ConfigColor,
+    pub amount: f32,
+}
+
+pub static mut g_color_grade_config: MaybeUninit<ColorGradeConfig> = MaybeUninit::uninit();
+
+pub fn color_grade_config() -> &'static ColorGradeConfig {
+    unsafe { g_color_grade_config.assume_init_ref() }
+}
+
+// The multiplier for each channel, 0 to 1.
+fn color_grade() -> [f32; 3] {
+    let cfg = color_grade_config();
+    let amount = cfg.amount.clamp(0.0, 1.0);
+    let tint = *cfg.tint;
+    [
+        1.0 + (tint.r as f32 / 255.0 - 1.0) * amount,
+        1.0 + (tint.g as f32 / 255.0 - 1.0) * amount,
+        1.0 + (tint.b as f32 / 255.0 - 1.0) * amount,
+    ]
+}
+
 pub struct ScreenShader {
     shader: raylib_sys::Shader,
     loc_i_time: i32,
     loc_amp: i32,
     loc_light_texture: i32,
     loc_bloom_blend: i32,
+    loc_color_grade: i32,
     loc_jitter_effect_mult: i32,
     loc_shader_amp_effect_start: i32,
     loc_shader_amp_effect_full: i32,
@@ -102,6 +128,7 @@ impl ScreenShader {
             loc_amp: location(shader, "amp"),
             loc_light_texture: location(shader, "lightTexture"),
             loc_bloom_blend: location(shader, "bloomBlend"),
+            loc_color_grade: location(shader, "colorGrade"),
             loc_jitter_effect_mult: location(shader, "jitterEffectMult"),
             loc_shader_amp_effect_start: location(shader, "shaderAmpEffectStart"),
             loc_shader_amp_effect_full: location(shader, "shaderAmpEffectFull"),
@@ -138,6 +165,10 @@ impl ScreenShader {
         set_int(self.shader, self.loc_i_time, i_time);
         set_float(self.shader, self.loc_amp, amp);
         set_float(self.shader, self.loc_bloom_blend, bloom_blend);
+        let grade = color_grade();
+        unsafe {
+            raylib_sys::SetShaderValue(self.shader, self.loc_color_grade, grade.as_ptr().cast(), raylib_sys::ShaderUniformDataType::SHADER_UNIFORM_VEC3 as i32);
+        }
         set_float(self.shader, self.loc_jitter_effect_mult, cfg.jitter_effect_mult);
         set_float(self.shader, self.loc_shader_amp_effect_start, cfg.shader_amp_effect_start.max(0.0));
         set_float(self.shader, self.loc_shader_amp_effect_full, cfg.shader_amp_effect_full.max(0.0));

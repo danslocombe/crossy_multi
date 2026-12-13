@@ -151,7 +151,7 @@ pub fn my_system_config() -> &'static MySystemConfig {
 
 To wire one up, put the struct next to the code that reads it, add a `[MySystemConfig]` section with one `key = value` per field to the themed ini file it belongs in, and register it with `register_config!` in `config::init_config_watcher`. New files go in `CONFIGS` in `config.rs` (which is also the load and apply order). Files are grouped by theme, not by struct:
 
-- `rendering.ini` — `ScreenShaderConfig`, `ReflectionConfig`, `BloomConfig`.
+- `rendering.ini` — `ScreenShaderConfig`, `ColorGradeConfig` (the screen shader multiplies the game by a tint: the whole picture's grade), `ReflectionConfig`, `BloomConfig`.
 - `style.ini` — colours: `RowColorsConfig` (the background checkerboard), `RoadMarkingsConfig` (edge lines and the dashed centre line), `OutlineConfig` (sprite outlines: the sail cutout).
 - `effects.ini` — `VisualEffectsConfig` (whiteout, shake, noise, rumble), `CameraConfig`, `ParticlesConfig` (dust, bubbles, snow, crowns), `RopeConfig` (cloth and wind), `WaterConfig` (river ripples, wakes, the underwater wobble, depth, patches), `RiverLifeConfig` (weeds, fish, striders), `GrassConfig` (grass patches on path rows), `WearConfig` (trodden ground), `RoadAirConfig` (the fluid sim over roads: fumes and the heat shimmer), `SnowConfig` (snow on the ice, swept by players).
 - `entities.ini` — `PropsConfig` (foliage, spectators, outfit switcher spawning).
