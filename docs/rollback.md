@@ -214,6 +214,11 @@ roadtoads --net 1 --net-device pad0    # window B
       tick's movement (before: a whole tile, 85 of the jittered cases). In two bot windows at 80ms with jitter and
       loss, drawn jumps of over 3/4 of a tile during rounds: dozens before, none after. @Incomplete: on and off
       logs the drawn start drifts with the target.
+    - Facing: a toad turns (`x_flip`) when a press is read on this machine (`PlayerLocal::update_inputs`), so other
+      windows' toads never turned. Now a player's own sideways hop also turns them as its drawing starts
+      (`ConstantHop::facing`; in a local game as the hop starts): pushes, hops straight up or down, and going back
+      after an undone hop don't. Only as a hop starts, so a press the other way mid-hop isn't turned back. Local
+      games' captures unchanged.
     - `smooth`: other windows' late hops from where the player was to the target over the ticks left (at 100ms
       a one-tick hop).
     - `raw`: as simulated, jumping in partway.

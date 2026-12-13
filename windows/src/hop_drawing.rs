@@ -63,6 +63,25 @@ fn same_place(a: V2, b: V2) -> bool {
     (a.x - b.x).abs() <= SAME_PLACE_TILES && (a.y - b.y).abs() <= SAME_PLACE_TILES
 }
 
+// Whether a player's hop is their own (not a push).
+pub fn own_hop(state: &PlayerStatePublic) -> bool {
+    state.pushed_by < 0
+}
+
+// Which way a hop `dx` tiles across turns a player to face (x_flip: true facing left), if it does: hops straight
+// up or down don't (onto or off a log they can be a little sideways).
+pub fn facing(dx: f32) -> Option<bool> {
+    if dx < -0.5 {
+        Some(true)
+    }
+    else if dx > 0.5 {
+        Some(false)
+    }
+    else {
+        None
+    }
+}
+
 // A hop's length in ticks: being pushed is quicker.
 pub fn hop_ticks(state: &PlayerStatePublic) -> f32 {
     if state.pushed_by >= 0 {
@@ -124,6 +143,11 @@ pub struct ConstantHop {
     // the simulation is doing from the last.
     path: [V2; MAX_PATH],
     path_len: usize,
+    // Whether the hop being drawn turns the player to face its way: their own hops do (and moves that weren't seen,
+    // most of which are), pushes and going back after an undone hop don't.
+    turns: bool,
+    // A hop started being drawn this tick.
+    started: bool,
 }
 
 impl ConstantHop {
@@ -162,6 +186,7 @@ impl ConstantHop {
         if self.drawing && !just_started {
             self.advance(frames);
         }
+        self.started = self.drawing && just_started;
         self.drawing
     }
 
@@ -214,11 +239,11 @@ impl ConstantHop {
             if state.moving {
                 // Another hop from the same place (a rollback changed it, or a push sent them elsewhere): from where
                 // they're drawn.
-                self.start(drawn, target, sim_progress(state), hop_ticks(state));
+                self.start(drawn, target, sim_progress(state), hop_ticks(state), own_hop(state));
             }
             else {
-                // A rollback undid the hop: back to where they stand.
-                self.start(drawn, from, 0.0, MOVE_TICKS as f32);
+                // A rollback undid the hop: back to where they stand (not turning to face that way).
+                self.start(drawn, from, 0.0, MOVE_TICKS as f32, false);
             }
             return true;
         }
@@ -245,13 +270,13 @@ impl ConstantHop {
                 self.path[i - 1] = self.path[i];
             }
             self.path_len -= 1;
-            self.start(drawn, next, 1.0, MOVE_TICKS as f32);
+            self.start(drawn, next, 1.0, MOVE_TICKS as f32, true);
             return true;
         }
 
         if same_place(from, drawn) {
             if state.moving {
-                self.start(drawn, target, sim_progress(state), hop_ticks(state));
+                self.start(drawn, target, sim_progress(state), hop_ticks(state), own_hop(state));
                 return true;
             }
             return false;
@@ -260,7 +285,7 @@ impl ConstantHop {
         if within_a_hop(from, drawn) {
             // The simulation moved without this seeing it go (its input arrived after the whole move): drawn as a
             // hop seen once it was over. If it's hopping on from there, that's drawn after.
-            self.start(drawn, from, 1.0, MOVE_TICKS as f32);
+            self.start(drawn, from, 1.0, MOVE_TICKS as f32, true);
             return true;
         }
 
@@ -269,10 +294,11 @@ impl ConstantHop {
     }
 
     // Starts drawing a hop seen `seen` of the way through (0 to 1): from min(seen, 1/2) to the end, at a steady
-    // speed, over the hop's length.
-    fn start(&mut self, from: V2, to: V2, seen: f32, ticks: f32) {
+    // speed, over the hop's length. turns: whether the player turns to face the way it goes.
+    fn start(&mut self, from: V2, to: V2, seen: f32, ticks: f32, turns: bool) {
         let drawn_from = seen.min(0.5);
         self.drawing = true;
+        self.turns = turns;
         self.to = to;
         self.from_offset = from - to;
         self.progress = drawn_from;
@@ -289,6 +315,15 @@ impl ConstantHop {
 
     pub fn pos(&self) -> V2 {
         self.to + self.from_offset * (1.0 - self.progress)
+    }
+
+    // Which way a hop that started being drawn this tick turns the player (x_flip: true facing left), if it does:
+    // see facing. Only as it starts, so a press the other way mid-hop (update_inputs) isn't turned back.
+    pub fn facing(&self) -> Option<bool> {
+        if !self.started || !self.turns {
+            return None;
+        }
+        facing(-self.from_offset.x)
     }
 
     pub fn reset(&mut self) {

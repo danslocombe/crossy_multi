@@ -297,3 +297,50 @@ fn no_move_is_drawn_without_a_hop_with_jitter() {
 {}", failures.join("
 "));
 }
+
+#[test]
+// A player's own sideways hop turns them to face its way; hops up or down, pushes, and going back don't.
+fn own_sideways_hops_turn_the_player() {
+    let mut hop = ConstantHop::default();
+    assert!(hop.tick(&hopping(3.0, MOVE_TICKS), 1, V2::new(3.0, 5.0)));
+    assert_eq!(hop.facing(), Some(false));
+
+    let mut left = hopping(3.0, MOVE_TICKS);
+    left.t_x = 2.0;
+    let mut hop = ConstantHop::default();
+    assert!(hop.tick(&left, 1, V2::new(3.0, 5.0)));
+    assert_eq!(hop.facing(), Some(true));
+    // Only as it starts: a press the other way mid-hop isn't turned back.
+    let mut later = hopping(3.0, MOVE_TICKS - 1);
+    later.t_x = 2.0;
+    assert!(hop.tick(&later, 2, hop.pos()));
+    assert_eq!(hop.facing(), None);
+
+    let mut up = hopping(3.0, MOVE_TICKS);
+    up.t_x = 3.0;
+    up.t_y = 4;
+    let mut hop = ConstantHop::default();
+    assert!(hop.tick(&up, 1, V2::new(3.0, 5.0)));
+    assert_eq!(hop.facing(), None);
+
+    let mut pushed = left;
+    pushed.pushed_by = 1;
+    let mut hop = ConstantHop::default();
+    assert!(hop.tick(&pushed, 1, V2::new(3.0, 5.0)));
+    assert_eq!(hop.facing(), None);
+
+    // Undone: drawn going back (left) without turning.
+    let mut hop = ConstantHop::default();
+    assert!(hop.tick(&hopping(3.0, 3), 1, V2::new(3.0, 5.0)));
+    assert!(hop.tick(&standing(3.0), 2, hop.pos()));
+    assert_eq!(hop.facing(), None);
+}
+
+#[test]
+// A move that wasn't seen (over before it was) still turns the player: most are their own hops.
+fn a_move_not_seen_turns_the_player() {
+    let mut hop = ConstantHop::default();
+    assert!(!hop.tick(&standing(3.0), 1, V2::new(3.0, 5.0)));
+    assert!(hop.tick(&standing(2.0), 2, V2::new(3.0, 5.0)));
+    assert_eq!(hop.facing(), Some(true));
+}

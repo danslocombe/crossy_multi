@@ -673,6 +673,22 @@ impl PlayerLocal {
             drawn_hop = Some((V2::new(x0 + lerp_t * (x1 - x0), y0 + lerp_t * (y1 - y0)), lerp_t));
         }
 
+        // Facing: a player's own sideways hop turns them that way as it starts (pushes don't). Players whose input is
+        // read here also turn on the press (update_inputs), before any hop and mid-hop; other windows' players only
+        // turn this way.
+        let turn = if self.hop_drawing == HopDrawing::Constant {
+            self.constant_hop.facing()
+        }
+        else if player_state.moving && player_state.remaining_move_ticks == MOVE_TICKS && crate::hop_drawing::own_hop(player_state) {
+            crate::hop_drawing::facing((player_state.t_x - player_state.x) as f32)
+        }
+        else {
+            None
+        };
+        if let Some(x_flip) = turn {
+            self.x_flip = x_flip;
+        }
+
         if let Some((pos, lerp_t)) = drawn_hop {
             // @Perf
             let sprite_count = sprites::get_sprite(self.skin.sprite).len();
