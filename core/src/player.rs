@@ -86,6 +86,15 @@ pub struct Push {
     pub dir : Input,
 }
 
+// What a player's step started: nothing new (standing, or carrying on a hop), a hop by input, or a slide on along
+// the ice after landing. For the tick's events (GameState::simulate_events).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum MoveStart {
+    Nothing,
+    Hop,
+    Slide,
+}
+
 enum TryMovePlayerState {
     Blocked,
     MoveUnimpeded,
@@ -172,11 +181,12 @@ impl PlayerState {
     }
 
     // One tick for this player: finish or carry on a hop (sliding on along ice), then start a new one if it can and
-    // there's an input. Returns the player after the tick and the push their move makes, if any (at most one: a push
-    // is blocked if anything is behind the player pushed).
-    pub fn step(&self, ctx : &StepContext, input : Input, map : &Map) -> (Self, Option<Push>) {
+    // there's an input. Returns the player after the tick, the push their move makes, if any (at most one: a push
+    // is blocked if anything is behind the player pushed), and what move it started.
+    pub fn step(&self, ctx : &StepContext, input : Input, map : &Map) -> (Self, Option<Push>, MoveStart) {
         let mut new = *self;
         let mut push = None;
+        let mut start = MoveStart::Nothing;
         match new.move_state {
             MoveState::Stationary => {
                 new.move_cooldown = new.move_cooldown.saturating_sub(1);
@@ -203,6 +213,7 @@ impl PlayerState {
                             if let Some((moving_state, slide_push)) = new.try_move(sliding_input, ctx, map) {
                                 new.move_state = MoveState::Moving(moving_state);
                                 push = slide_push;
+                                start = MoveStart::Slide;
                             }
                         }
                     },
@@ -214,10 +225,11 @@ impl PlayerState {
             if let Some((moving_state, move_push)) = new.try_move(input, ctx, map) {
                 new.move_state = MoveState::Moving(moving_state);
                 push = move_push;
+                start = MoveStart::Hop;
             }
         }
 
-        (new, push)
+        (new, push, start)
     }
 
     pub fn push(&self, push : &Push, ctx : &StepContext, map : &Map) -> Self {

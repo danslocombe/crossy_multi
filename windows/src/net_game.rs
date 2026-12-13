@@ -3,8 +3,9 @@
 // session from the start (no lobby joining yet), straight into a round.
 //
 // The session owns the real game state. Each tick, Client::tick gives it this window's player's input (the
-// usual devices and buffering, or a bot), and shows the session's present in the client's own timeline, which
-// everything else draws from. A rollback just changes what's shown next.
+// usual devices and buffering, or a bot) and mirrors the session's present into the client's own timeline (for
+// input and bots). Everything else reads the game through Client::view and Client::committed (view and committed
+// below). A rollback just changes what's shown next.
 //
 // With --net-loopback (and in functional tests) the other peers aren't windows: they're sessions in this process
 // with bots playing, linked by queues instead of the socket (net_loopback.rs). Only receive and send_now know.
@@ -32,10 +33,11 @@ pub struct NetArgs {
     pub loss: f32,
     // This window's player is a bot instead of a device.
     pub bot: bool,
-    // Show outcomes (who's alive, round ends, winners) as predicted instead of once they're certain (NetGame::show).
+    // Show outcomes (who's alive, round ends, winners) as predicted instead of once they're committed (NetGame::committed).
     pub predicted_outcomes: bool,
-    // Draw other windows' late hops as they are (jumping in partway) instead of smoothed (PlayerLocal).
-    pub raw_hops: bool,
+    // How players' hops are drawn (hop_drawing.rs): other windows' late ones smoothed, as they are, or constant
+    // length hops for everyone.
+    pub hops: crate::hop_drawing::HopDrawing,
     // This window's presses apply this many frames later (SessionConfig::input_delay): its own hops lag a little,
     // everyone else's arrive that much less late.
     pub input_delay: u32,
@@ -415,21 +417,42 @@ impl NetGame {
         }
     }
 
-    // Puts what to draw in the client's timeline. Positions and movement are the predicted present (so this
-    // window's own input shows at once); outcomes, the rules state (who's alive, the round ending, winners, the
-    // next countdown), come from the complete frame, the last one with every input, which can't change (but for a
-    // peer being removed). Shown as predicted, a toad in a car's path before we hear it hopped away dies and comes
-    // back, and the round it was ending flashes up its winner and goes on (bots at 50ms: about 5 a minute, the
-    // harness's "round ends undone"). From the complete frame they're a few frames late (about one one-way trip),
-    // and never wrong. predicted_outcomes shows them as predicted.
-    pub fn show(&self, timeline: &mut Timeline) {
-        timeline.show_state(self.session.state());
+    // The predicted present: the session's newest frame, with this window's own input at once and everyone
+    // else's guessed until it arrives. A rollback can rewrite it.
+    pub fn predicted(&self) -> &GameState {
+        self.session.state()
+    }
+
+    // The committed frame: the last one with every input, about one one-way trip behind the predicted present.
+    // It only moves forward, and its state can't change (but for a peer being removed). Outcomes come from here:
+    // shown as predicted, a toad in a car's path before we hear it hopped away dies and comes back, and the round
+    // it was ending flashes up its winner and goes on (bots at 50ms: about 5 a minute, the harness's "round ends
+    // undone"). predicted_outcomes (net_outcomes predicted) gives the predicted present instead, to compare.
+    pub fn committed(&self) -> &GameState {
         if self.args.predicted_outcomes {
-            return;
+            return self.session.state();
         }
-        if let Some(complete) = self.session.state_at(self.session.complete_frame()) {
-            timeline.top_state_mut_unsafe().rules_state.clone_from(&complete.rules_state);
+        match self.session.state_at(self.session.committed_frame()) {
+            Some(state) => state,
+            None => self.session.state(),
         }
+    }
+
+    // What's drawn moving: the predicted present, except while it's in another round than the committed frame
+    // (the next round, or back at the lobby, before that's committed), when it's the committed frame, so the scene
+    // only changes once it's sure to. Nobody's input matters across the boundary.
+    pub fn view(&self) -> &GameState {
+        let committed = self.committed();
+        if committed.get_round_id() != self.session.state().get_round_id() {
+            return committed;
+        }
+        self.session.state()
+    }
+
+    // Keeps the client's timeline at the predicted present, for what reads it as it would a local game's (input
+    // and bots, which act on the present, and the map, which it generates ahead).
+    pub fn mirror(&self, timeline: &mut Timeline) {
+        timeline.show_state(self.session.state());
     }
 
     // A short line for the top of the window (main.rs, F2).

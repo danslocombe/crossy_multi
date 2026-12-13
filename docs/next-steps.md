@@ -1,7 +1,7 @@
 # Next steps: towards a free full release
 
-December 2026. Goal: tidy up, test Remote Play Together, add some polish (a more engaging lobby, one more
-biome), and release the full game for free, ideally in time for the Steam couch co-op festival in February.
+December 2026. Goal: tidy up, online play (rollback over Steam peer to peer), add some polish (a more engaging
+lobby, one more biome), and release the full game for free, ideally in time for the Steam couch co-op festival in February.
 `docs/progress.md` covers what's already done.
 
 ## Decisions so far
@@ -12,33 +12,36 @@ biome), and release the full game for free, ideally in time for the Steam couch 
   rounds, can be made imperfect, aggressive or defensive, and are tuned in `bots.ini`. Next is the lobby (boarding
   the raft, a way to add them). `docs/bots-status.md`.
 - **Unlocks on winning**: outfits (or hats) unlocked by winning games; worth trying. Biomes still to discuss.
-- **Remote Play Together**: an option for the festival if it feels good enough. Unlike the old rollback work it
-  needs no netcode (the game only runs on the host; Steam streams video out and input back), so the risk is
-  feel under streaming latency (roughly 50-100ms), not desyncs.
+- **Online play is full rollback** (decided December 2026), over Steam's peer to peer networking (NAT punching,
+  relays when punching fails, invites through Steam lobbies). Remote Play Together still works as it always does
+  (the game only runs on the host), but it isn't the plan for online. Where the work stands and what's next:
+  `docs/online-status.md`.
 
 ## Online play (rollback): decisions needed
 
+Where the work stands and where to pick up: `docs/online-status.md`.
+
 Where it stands (December 2026): rollback sessions over the core (`rollback/`, `docs/rollback.md`) are soak tested
 in `rollback_harness/`, machines can join and leave a session, and two game windows play a networked round over
-localhost UDP (`--net`, `scripts\net_local.bat`). Remote Play Together is still the fallback for the festival. To
-decide, mostly by playing `net_local.bat` with `net_lag` (each with what it costs):
+localhost UDP (`--net`, `scripts\net_local.bat`). To decide, mostly by playing `net_local.bat` with `net_lag`
+(each with what it costs):
 
-1. **Rollback, or Remote Play only?** The question the local test answers: does a round with rollback at
-   30/60/100ms one way (`net_lag 30`, `60`, `100`) feel like Road Toads? Rollback: no input lag for anyone,
-   corrections when someone does something you didn't know about. Remote Play: no corrections, guests lag by the
-   whole round trip plus video. The numbers to judge against are in `docs/rollback.md` ("What a player would
-   see"): at 60ms another toad's hop is seen two thirds done; at 100ms a whole hop late and the game starts to
-   stall; being pushed by someone you hadn't seen move happens as often as people push you.
+1. ~~**Rollback, or Remote Play only?**~~ Decided: full rollback, over Steam peer to peer. No input lag for
+   anyone, corrections when someone does something you didn't know about. Still worth playing at 30/60/100ms one
+   way (`net_lag 30`, `60`, `100`) for decisions 2-5. The numbers to judge against are in `docs/rollback.md`
+   ("What a player would see"): at 60ms another toad's hop is seen two thirds done; at 100ms a whole hop late and
+   the game starts to stall; being pushed by someone you hadn't seen move happens as often as people push you.
 2. **When to commit to UI.** Proposed rule, now in: movement is shown predicted (your own presses at once),
-   outcomes only once certain: who's alive, round ends and the winner announcement, the game won, the next
+   outcomes only once committed: who's alive, round ends and the winner announcement, the game won, the next
    countdown come from the last frame with every input, about one one-way trip late (3 frames at 50ms). Shown as
    predicted (`net_outcomes predicted`), a toad in a car's path before we hear it hopped away dies and comes back,
    and with two players its round's winner announcement flashes up and goes: 2-3 times a minute at 45-80ms. Agree
    with the rule? Anything that should be shown at once anyway (your own death, say, which a push you didn't know
    about can undo)?
-3. **How other players' late hops are drawn.** Now: smoothed (a quicker hop from where they were). The
-   alternative, `net_hops raw`: as they are, jumping in partway. Keep smoothing? At 100ms+ even smoothed it's a
-   one-tick hop.
+3. **How other players' late hops are drawn.** Now: constant length hops (`net_hops constant`, see
+   `docs/rollback.md`): a late hop's first half skipped, its second half slowed so every hop is on screen for its
+   length. The alternatives: `net_hops smooth` (a quicker hop from where they were; at 100ms+ a one-tick hop) and
+   `net_hops raw` (as they are, jumping in partway). Does constant read well at 60-100ms?
 4. **Input delay.** None by default: your own moves are instant, everyone else's arrive a one-way trip late. With
    `--net-input-delay 2` (in both windows) your own hops start 2 frames after the press and every correction is
    2 frames smaller (at 60ms: mean rollback 2.8 frames instead of about 4.8). Try 1-2, or rule it out.
@@ -55,8 +58,9 @@ decide, mostly by playing `net_local.bat` with `net_lag` (each with what it cost
    - more than one player per machine (couch plus online; the session supports up to 4 a peer).
 8. **Pausing online.** Now a window's pause menu leaves its toad standing in the game while the others play on.
    Or: anyone pausing pauses everyone?
-9. **Transport.** Steam networking (relays, invites through lobbies) for real games; peer to peer through Steam
-   needs no server. Localhost UDP is only for testing.
+9. ~~**Transport.**~~ Decided: Steam peer to peer (NAT punching, Steam's relays as the fallback, invites and peer
+   ids through Steam lobbies); no server of our own. Localhost UDP stays for testing on one PC. The plan is in
+   `docs/online-status.md`, "Next steps".
 10. **The lobby river after a game** (`@FIXME` in `core/src/map/river.rs`, found by the harness, also in local
     play): the winner can hop onto the lobby river during the winner screen, where there's no raft. Block the hop,
     or drown them?

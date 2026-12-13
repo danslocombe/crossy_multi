@@ -76,6 +76,8 @@ mod bloom;
 mod water;
 mod net_game;
 mod net_loopback;
+mod reactions;
+mod hop_drawing;
 mod river_life;
 
 #[cfg(feature = "steam")]
@@ -721,7 +723,7 @@ impl CStringAllocator {
                 //println!("Allocated from existing");
                 return Self::copy_into_buffer(free_start, buffer, s_bytes);
             }
-        } 
+        }
 
         // No space, allocate new
         let size = (s_bytes.len() + 1).max(1024);

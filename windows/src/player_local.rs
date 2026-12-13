@@ -3,7 +3,7 @@ use crossy_rollback::Timeline;
 use froggy_rand::FroggyRand;
 use strum_macros::EnumString;
 
-use crate::{audio, bigtext::BigTextController, client::VisualEffects, console, diff, entities::{create_dust, Bubble, Corpse, Crown, Dust, Entity, EntityContainer, EntityType, IsEntity, OutfitSwitcher}, gamepad_pressed, input::InputDevice, key_pressed, lerp_snap, sprites};
+use crate::{audio, bigtext::BigTextController, client::VisualEffects, console, diff, entities::{Bubble, Corpse, Crown, Entity, EntityContainer, EntityType, IsEntity, OutfitSwitcher}, gamepad_pressed, hop_drawing::{ConstantHop, HopDrawing}, input::InputDevice, key_pressed, lerp_snap, sprites};
 
 #[derive(Debug)]
 pub struct PlayerLocal {
@@ -14,19 +14,18 @@ pub struct PlayerLocal {
     pub x_flip: bool,
     pub image_index: i32,
     pub buffered_input: Input,
+    // Dead (reactions.rs): no longer drawn, a corpse or bubbles instead.
     pub created_corpse: bool,
-    // The round created_corpse was set in, and the corpse made (hit by a car), so a death a rollback undoes can be
-    // taken back (networked games: see tick).
-    pub corpse_round: u8,
-    pub corpse_entity: Option<i32>,
-    // Networked games, other windows' players: a hop first seen late (its input arrived after it started) is drawn
-    // from where the player was to the target over the ticks it has left, instead of jumping in partway. The hop
-    // being drawn: its start, ticks, and (to tell a new one) the target and ticks left last seen.
-    pub smooth_late_hops: bool,
+    // Networked games: how hops are drawn (hop_drawing.rs). Smooth: a hop first seen late (its input arrived after
+    // it started) is drawn from where the player was to the target over the ticks it has left, instead of jumping
+    // in partway. The hop being drawn: its start, ticks, and (to tell a new one) the target and ticks left last
+    // seen. Constant: constant_hop.
+    pub hop_drawing: HopDrawing,
     pub hop_from: V2,
     pub hop_ticks: f32,
     pub hop_seen_target: V2,
     pub hop_seen_remaining: u32,
+    pub constant_hop: ConstantHop,
     pub created_crowns: bool,
     pub t : i32,
     pub skin: Skin,
@@ -552,13 +551,12 @@ impl PlayerLocal {
             image_index: 0,
             buffered_input: Input::None,
             created_corpse: false,
-            corpse_round: 0,
-            corpse_entity: None,
-            smooth_late_hops: false,
+            hop_drawing: HopDrawing::Raw,
             hop_from: V2::default(),
             hop_ticks: 0.0,
             hop_seen_target: V2::default(),
             hop_seen_remaining: 0,
+            constant_hop: ConstantHop::default(),
             created_crowns: false,
             t: 0,
             skin: Skin::default(),
@@ -571,10 +569,11 @@ impl PlayerLocal {
         }
     }
 
+    // A new round or the lobby. created_corpse is cleared by a reaction (react_to_round_start, reactions.rs).
     pub fn reset(&mut self) {
-        self.created_corpse = false;
         self.created_crowns = false;
         self.visible = true;
+        self.constant_hop.reset();
     }
 
     pub fn set_from(&mut self, state: &PlayerStatePublic) {
@@ -607,12 +606,10 @@ impl PlayerLocal {
         &mut self,
         player_state: &PlayerStatePublic,
         alive_state: AliveState,
-        timeline: &Timeline,
+        view: &GameState,
+        committed: &GameState,
         visual_effects: &mut VisualEffects,
         bigtext: &mut BigTextController,
-        dust: &mut EntityContainer<Dust>,
-        bubbles: &mut EntityContainer<Bubble>,
-        corpses: &mut EntityContainer<Corpse>,
         crowns: &mut EntityContainer<Crown>,
         outfit_switchers: &mut EntityContainer<OutfitSwitcher>
     ) {
@@ -623,7 +620,7 @@ impl PlayerLocal {
 
         self.t += 1;
 
-        if let CrossyRulesetFST::EndWinner(state) = &timeline.top_state().rules_state.fst {
+        if let CrossyRulesetFST::EndWinner(state) = &committed.rules_state.fst {
             if (state.winner_id != self.player_id) {
                 self.visible = false;
                 return;
@@ -635,7 +632,15 @@ impl PlayerLocal {
 
         let mut x: f32 = 0.0;
         let mut y: f32 = 0.0;
-        if (player_state.moving) {
+
+        // The hop being drawn, if any: where the player is along it, and how far through (for the sprite's frame).
+        let mut drawn_hop: Option<(V2, f32)> = None;
+        if self.hop_drawing == HopDrawing::Constant {
+            if self.constant_hop.tick(player_state, view.frame_id, self.pos) {
+                drawn_hop = Some((self.constant_hop.pos(), self.constant_hop.progress));
+            }
+        }
+        else if (player_state.moving) {
             let tt = (player_state.remaining_move_ticks as f32 / MOVE_TICKS as f32);
             let mut lerp_t = 1.0 - tt;
 
@@ -644,7 +649,7 @@ impl PlayerLocal {
 
             let mut x0 = x0;
             let mut y0 = y0;
-            if self.smooth_late_hops {
+            if self.hop_drawing == HopDrawing::Smooth {
                 // A new hop: not moving before, more ticks left than last time, or another target (a target on a
                 // log moves, but less than half a tile a tick).
                 let remaining = player_state.remaining_move_ticks;
@@ -665,19 +670,42 @@ impl PlayerLocal {
                 lerp_t = 1.0 - remaining as f32 / self.hop_ticks;
             }
 
-            //self.image_index = (self.image_index + 1);
-            //if (self.image_index >= PLAYER_FRAME_COUNT) {
-            //    self.image_index = PLAYER_FRAME_COUNT - 1;
-            //}
+            drawn_hop = Some((V2::new(x0 + lerp_t * (x1 - x0), y0 + lerp_t * (y1 - y0)), lerp_t));
+        }
 
+        // Facing: a player's own sideways hop turns them that way as it starts (pushes don't). Players whose input is
+        // read here also turn on the press (update_inputs), before any hop and mid-hop; other windows' players only
+        // turn this way.
+        let turn = if self.hop_drawing == HopDrawing::Constant {
+            self.constant_hop.facing()
+        }
+        else if player_state.moving && player_state.remaining_move_ticks == MOVE_TICKS && crate::hop_drawing::own_hop(player_state) {
+            crate::hop_drawing::facing((player_state.t_x - player_state.x) as f32)
+        }
+        else {
+            None
+        };
+        if let Some(x_flip) = turn {
+            self.x_flip = x_flip;
+        }
+
+        if let Some((pos, lerp_t)) = drawn_hop {
             // @Perf
             let sprite_count = sprites::get_sprite(self.skin.sprite).len();
             self.image_index = 1 + (lerp_t * ((sprite_count - 2) as f32)).floor() as i32;
 
-            x = x0 + lerp_t * (x1 - x0);
-            y = y0 + lerp_t * (y1 - y0);
+            x = pos.x;
+            y = pos.y;
         }
         else {
+            // Standing (constant length hops: or still hopping in the simulation, between drawn hops).
+            let (x0, y0) = if self.hop_drawing == HopDrawing::Constant {
+                let p = crate::hop_drawing::sim_pos(player_state);
+                (p.x, p.y)
+            }
+            else {
+                (x0, y0)
+            };
             let new_p = lerp_snap(self.pos.x, self.pos.y, x0, y0);
             x = new_p.x;
             y = new_p.y;
@@ -692,7 +720,7 @@ impl PlayerLocal {
 
             let mut remove_id = None;
             for switcher in outfit_switchers.inner.iter() {
-                if player_state.x.round() as i32 == switcher.pos.x && player_state.y == switcher.pos.y {
+                if !player_state.moving && player_state.x.round() as i32 == switcher.pos.x && player_state.y == switcher.pos.y {
                     // Change outfit!
                     self.skin = Skin::from_enum(switcher.skin);
                     bigtext.trigger_dialogue(&self.skin, self.pos * 8.0);
@@ -708,55 +736,11 @@ impl PlayerLocal {
             }
         }
 
-        if (player_state.moving && !self.moving) {
-            // @Hack
-            let sound = match self.player_id.0 {
-                1 => "move1",
-                2 => "move2",
-                3 => "move3",
-                4 => "move4",
-                _ => "move_alt",
-            };
-            audio::play(sound);
-
-            if (player_state.pushing >= 0) {
-                audio::play("push");
-                visual_effects.set_gamepad_vibration(self.controller_id, self.steam_controller_id);
-            }
-
-            if (player_state.pushed_by >= 0) {
-                visual_effects.set_gamepad_vibration(self.controller_id, self.steam_controller_id);
-            }
-
-            // Started moving, do effects.
-            let rand = FroggyRand::from_hash((self.player_id.0, self.t));
-            let particles = crate::entities::particles_config();
-            for i in 0..particles.hop_dust_count {
-                let rand = rand.subrand(i);
-                create_dust(rand, dust, particles.hop_dust_offset, self.pos * 8.0 + V2::new(4.0, 4.0));
-            }
-        }
-
-        // Alive again in the round it died in: only a rollback does that (a networked game predicted a death that
-        // didn't happen). The player's back and the corpse goes; the sound and shake have been and gone.
-        let round_id = timeline.top_state().get_round_id();
-        if (alive_state == AliveState::Alive && self.created_corpse && round_id == self.corpse_round) {
-            self.created_corpse = false;
-            if let Some(corpse) = self.corpse_entity.take() {
-                corpses.delete_entity_id(corpse);
-            }
-            console::info(&format!("net: a rollback undid {:?}'s death", self.player_id));
-        }
-
-        if (alive_state == AliveState::Dead && !self.created_corpse) {
-            self.created_corpse = true;
-            self.corpse_round = round_id;
-            self.corpse_entity = self.kill_animation(visual_effects, Some(player_state), timeline, corpses, bubbles);
-        }
+        // Hops (sound, dust) and deaths (corpse, sound, shake) are reactions: reactions.rs.
 
         if (!self.created_crowns) {
             self.created_crowns = true;
-            let winner_counts = timeline.top_state().rules_state.fst.winner_counts();
+            let winner_counts = committed.rules_state.fst.winner_counts();
             let count = winner_counts.get(self.player_id).map(|x| *x).unwrap_or(0) as usize;
             for i in 0..count {
                 let crown = crowns.create(Pos::Absolute(self.pos));
@@ -786,11 +770,12 @@ impl PlayerLocal {
 
         self.pos.x = x;
         self.pos.y = y;
-        self.moving = player_state.moving;
+        self.moving = drawn_hop.is_some();
     }
 
     // The corpse's entity id, if it leaves one (hit by a car).
-    pub fn kill_animation(&self, visual_effects: &mut VisualEffects, player_state: Option<&PlayerStatePublic>, timeline: &Timeline, corpses: &mut EntityContainer<Corpse>, bubbles: &mut EntityContainer<Bubble>) -> Option<i32> {
+    // At the frame they died (state, frame): randomness is keyed by the frame, so every peer shows the same.
+    pub fn kill_animation(&self, visual_effects: &mut VisualEffects, player_state: Option<&PlayerStatePublic>, state: &GameState, map: &crossy_multi_core::map::Map, frame: u32, corpses: &mut EntityContainer<Corpse>, bubbles: &mut EntityContainer<Bubble>) -> Option<i32> {
         //let target_pos = V2::new((player_state.t_x * 8.0) as f32, player_state.t_y as f32 * 8.0);
         let (corpse_pos, y) = if let Some(player_state) = player_state {
             let pos = if player_state.moving {
@@ -805,13 +790,12 @@ impl PlayerLocal {
             (self.pos * 8.0, self.pos.y.round() as i32)
         };
 
-        let top_state = timeline.top_state();
-        let row = timeline.map().get_row(top_state.rules_state.fst.get_round_id(), y);
+        let row = map.get_row(state.rules_state.fst.get_round_id(), y);
         let mut corpse_entity = None;
         match row.row_type {
             RowType::River(_) | RowType::LobbyRiver => {
                 // Drowning.
-                let rand = FroggyRand::from_hash((self.player_id.0, self.t));
+                let rand = FroggyRand::from_hash((self.player_id.0, frame));
                 let particles = crate::entities::particles_config();
                 for i in 0..particles.drown_bubble_count {
                     let rand = rand.subrand(i);

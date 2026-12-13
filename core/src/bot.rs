@@ -1371,7 +1371,7 @@ fn step_tick(world : &World, node : &Node, input : Input, stepped_ticks : &mut u
         rules_state,
         player_states : &world.state.player_states,
     };
-    let (stepped, push) = next.player.step(&ctx, input, world.map);
+    let (stepped, push, _) = next.player.step(&ctx, input, world.map);
     next.player = stepped;
     if let Some(push) = push {
         if !next.killed && world.params.kill_reward > 0 && push_kills(world, &push, &ctx, next.t, next.screen_y, stepped_ticks) {

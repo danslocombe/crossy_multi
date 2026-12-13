@@ -17,9 +17,11 @@ pub mod timeline;
 pub mod checksum;
 pub mod message;
 pub mod session;
+pub mod reactions;
 
 pub use input::{frame_player_inputs, player_inputs, PeerId, PeerInput, PeerLife, Roster, RosterEvent, COORDINATOR, MAX_LOCAL_PLAYERS, MAX_PEERS, NEVER};
 pub use timeline::Timeline;
 pub use checksum::{checksum, encode_state, decode_state};
 pub use message::{Inputs, Message, Welcome};
+pub use reactions::{FiredKeys, ReactionCursor, ReactionKey};
 pub use session::{Session, SessionConfig, SessionStats, UpdateResult, Desync, ConfirmedInputs};

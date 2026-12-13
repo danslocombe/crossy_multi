@@ -30,10 +30,11 @@
 //   --net-device <device>      What drives this window's player: arrows (default), wasd, pad0..pad3.
 //   --net-bot                  A bot drives this window's player.
 //   --net-predicted-outcomes   Show who's alive, round ends and winners as predicted (they can be undone) instead
-//                              of once they're certain (a few frames later).
+//                              of once they're committed (a few frames later).
 //   --net-input-delay <frames> This window's presses apply this many frames later (others see them sooner).
-//   --net-raw-hops             Draw other windows' players' hops that arrive late as they are (jumping in partway)
-//                              instead of smoothed over the time they have left.
+//   --net-hops <mode>          How hops are drawn (hop_drawing.rs): constant (default: every hop on screen for its
+//                              length, a late one's first half skipped and second half slowed), smooth (other
+//                              windows' late hops over the time they have left), raw (as they are). Live: net_hops.
 //   --net-delay-ms <ms>        Fake one-way latency on this window's link, both ways (so set it in one window:
 //   --net-jitter-ms <ms>       the round trip is twice it), plus up to this much more per message,
 //   --net-loss <0..1>          and this chance of losing each message. Live: net_lag, F3.
@@ -106,7 +107,7 @@ pub struct LaunchArgs {
     pub net_device: Option<String>,
     pub net_bot: bool,
     pub net_predicted_outcomes: bool,
-    pub net_raw_hops: bool,
+    pub net_hops: Option<String>,
     pub net_input_delay: u32,
     pub net_delay_ms: u32,
     pub net_jitter_ms: u32,
@@ -221,8 +222,9 @@ impl LaunchArgs {
             else if arg.eq_ignore_ascii_case("--net-predicted-outcomes") {
                 parsed.net_predicted_outcomes = true;
             }
-            else if arg.eq_ignore_ascii_case("--net-raw-hops") {
-                parsed.net_raw_hops = true;
+            else if arg.eq_ignore_ascii_case("--net-hops") && next.is_some() {
+                parsed.net_hops = Some(next.unwrap().clone());
+                i += 1;
             }
             else if arg.eq_ignore_ascii_case("--net-input-delay") && next.is_some() {
                 match next.unwrap().parse::<u32>() {
@@ -308,6 +310,17 @@ impl LaunchArgs {
             }
         };
 
+        let hops = match self.net_hops.as_deref() {
+            None => crate::hop_drawing::HopDrawing::Constant,
+            Some(mode) => match crate::hop_drawing::HopDrawing::parse(mode) {
+                Some(hops) => hops,
+                None => {
+                    println!("Expected --net-hops constant, smooth or raw, got '{}'", mode);
+                    return None;
+                }
+            },
+        };
+
         Some(crate::net_game::NetArgs {
             local_peer,
             peers,
@@ -316,7 +329,7 @@ impl LaunchArgs {
             loss : self.net_loss,
             bot : self.net_bot,
             predicted_outcomes : self.net_predicted_outcomes,
-            raw_hops : self.net_raw_hops,
+            hops,
             input_delay : self.net_input_delay,
             device,
             loopback,

@@ -2,6 +2,7 @@ use crossy_multi_core::{GameState, PlayerId, PlayerInputs, Pos};
 use crossy_multi_core::crossy_ruleset::GameConfig;
 use crossy_multi_core::map::Map;
 use crossy_multi_core::sim::Sim;
+use crossy_multi_core::events::Event;
 
 // The game over time: the current (top) state and its map, and the states and inputs of the last `history` frames,
 // so the inputs of any of those frames can be corrected and the frames after replayed.
@@ -18,6 +19,8 @@ pub struct Timeline {
     states : Vec<GameState>,
     // inputs[f % history]: the inputs that advanced the state to frame f, for f from top - history + 1 to top.
     inputs : Vec<PlayerInputs>,
+    // events[f % history]: what happened in frame f (core's events.rs), kept like inputs. A replay makes them again.
+    events : Vec<Vec<Event>>,
     // The earliest frame whose inputs were corrected since the last replay.
     first_corrected : Option<u32>,
 }
@@ -29,6 +32,7 @@ impl Timeline {
         Self {
             states : vec![state.clone(); len],
             inputs : vec![PlayerInputs::default(); len],
+            events : vec![Vec::new(); len],
             start : state.frame_id,
             sim : Sim::new(state, map),
             history,
@@ -87,6 +91,16 @@ impl Timeline {
         }
     }
 
+    // What happened in a frame (its state is the one after it), if still kept: the same frames as inputs_at.
+    pub fn events_at(&self, frame : u32) -> Option<&[Event]> {
+        if self.can_correct(frame) {
+            Some(&self.events[frame as usize % self.events.len()])
+        }
+        else {
+            None
+        }
+    }
+
     pub fn can_correct(&self, frame : u32) -> bool {
         frame > self.oldest_frame() && frame <= self.top_frame()
     }
@@ -114,6 +128,7 @@ impl Timeline {
         self.states[top as usize % len].clone_from(&self.sim.state);
         self.inputs[(top + 1) as usize % len].clone_from(&inputs);
         self.sim.tick(inputs);
+        self.events[(top + 1) as usize % len].clone_from(&self.sim.events);
     }
 
     // Replaces the inputs a simulated frame used. Returns whether they changed; if so, replay() re-simulates from
@@ -159,10 +174,11 @@ impl Timeline {
         top - restore
     }
 
-    // Shows another state as the top (a networked client draws its session's present, which owns the real
-    // timeline). The history is left stale: nothing can be corrected after this.
+    // Shows another state as the top (a networked client mirrors its session's present, which owns the real
+    // timeline). Nothing before it is kept: no earlier states, inputs or events, and nothing can be corrected.
     pub fn show_state(&mut self, state : &GameState) {
         self.sim.set_state(state);
+        self.start = state.frame_id;
         self.first_corrected = None;
     }
 

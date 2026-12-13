@@ -1,5 +1,6 @@
 use crossy_multi_core::crossy_ruleset::GameConfig;
 use crossy_multi_core::map::Map;
+use crossy_multi_core::events::Event;
 use crossy_multi_core::{GameState, Input, PlayerInputs};
 use crate::checksum::{checksum, decode_state, encode_state};
 use crate::input::{frame_player_inputs, PeerId, PeerInput, PeerLife, Roster, RosterEvent, COORDINATOR, MAX_LOCAL_PLAYERS, MAX_PEERS, NEVER};
@@ -187,9 +188,11 @@ pub struct Session {
     lives : [PeerLife; MAX_PEERS],
     remotes : Vec<RemotePeer>,
 
-    // Every input is known up to `complete`. Nothing can change up to `confirmed`: it's complete, and no peer can
-    // lose an input up to it (not past `stable`, which the coordinator works out and announces).
-    complete : u32,
+    // Every input is known up to `committed`: what a client shows outcomes from. Only a peer being removed can change
+    // a committed frame (its inputs past where the coordinator cut it off are dropped). Nothing can change up to
+    // `confirmed`: it's committed, and no peer can lose an input up to it (not past `stable`, which the coordinator
+    // works out and announces). confirmed <= committed <= frame.
+    committed : u32,
     confirmed : u32,
     stable : u32,
     wait_frames : u32,
@@ -264,7 +267,7 @@ impl Session {
             pending : PeerInput::default(),
             lives : [PeerLife::ABSENT; MAX_PEERS],
             remotes,
-            complete : start,
+            committed : start,
             confirmed : start,
             stable : start,
             wait_frames : 0,
@@ -296,13 +299,20 @@ impl Session {
         self.confirmed
     }
 
-    pub fn complete_frame(&self) -> u32 {
-        self.complete
+    // The last frame with every input (see `committed` above).
+    pub fn committed_frame(&self) -> u32 {
+        self.committed
     }
 
     // The state after a frame, while it's kept (from about the confirmed frame on).
     pub fn state_at(&self, frame : u32) -> Option<&GameState> {
         self.timeline.state_at(frame)
+    }
+
+    // What happened in a frame (core's events.rs), while it's kept (the frames after the oldest state kept). A
+    // frame's events can change until it's committed, as its state can.
+    pub fn events_at(&self, frame : u32) -> Option<&[Event]> {
+        self.timeline.events_at(frame)
     }
 
     pub fn lives(&self) -> &[PeerLife] {
@@ -452,7 +462,7 @@ impl Session {
         }
 
         self.local_last = start.max(my_from - 1);
-        self.complete = start;
+        self.committed = start;
         self.confirmed = start;
         self.stable = start;
         self.joined = true;
@@ -711,7 +721,7 @@ impl Session {
     // confirmed frame (so anything that can still change is in the timeline).
     fn can_advance(&self) -> bool {
         let next = self.frame() + 1;
-        next <= self.complete + self.config.max_prediction && next <= self.confirmed + self.config.history
+        next <= self.committed + self.config.max_prediction && next <= self.confirmed + self.config.history
     }
 
     fn should_catch_up(&self) -> bool {
@@ -869,29 +879,29 @@ impl Session {
         frame_player_inputs(&self.config.roster, &self.lives[..peer_count], f, &peer_inputs[..peer_count])
     }
 
-    // Moves the complete and confirmed frames on, checksumming (and recording) the newly confirmed frames and
+    // Moves the committed and confirmed frames on, checksumming (and recording) the newly confirmed frames and
     // comparing them with any checksums peers sent for them.
     fn update_confirmed(&mut self) {
         let peer_count = self.peer_count();
         let top = self.frame();
 
-        let mut complete = top;
+        let mut committed = top;
         for p in 0..peer_count {
             if p == self.local() || !self.lives[p].is_present() {
                 continue;
             }
             let known = self.remotes[p].last_received;
             if known < self.lives[p].until {
-                complete = complete.min(known);
+                committed = committed.min(known);
             }
         }
-        self.complete = complete;
+        self.committed = committed;
 
         if self.is_coordinator() {
             self.update_stable();
         }
 
-        let confirmed = complete.min(self.stable);
+        let confirmed = committed.min(self.stable);
         if confirmed <= self.confirmed {
             return;
         }
@@ -938,7 +948,7 @@ impl Session {
     // to here can see them change.
     fn update_stable(&mut self) {
         let peer_count = self.peer_count();
-        let mut stable = self.complete;
+        let mut stable = self.committed;
         for p in 0..peer_count {
             let until = self.lives[p].until;
             if !self.lives[p].is_present() {

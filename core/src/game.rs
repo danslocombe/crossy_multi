@@ -8,6 +8,7 @@ use crate::crossy_ruleset::{RulesState, GameConfig, AliveState};
 use crate::map::Map;
 
 use crate::player::*;
+use crate::events::Event;
 
 #[derive(Serialize, Deserialize, Debug, Copy, Clone, PartialEq, Eq)]
 pub enum Pos {
@@ -351,12 +352,19 @@ impl GameState {
 
     #[must_use]
     pub fn simulate(&self, input: Option<PlayerInputs>, map : &crate::map::Map) -> Self {
+        let mut events = Vec::new();
+        self.simulate_events(input, map, &mut events)
+    }
+
+    // simulate, adding what happened to events (events.rs).
+    #[must_use]
+    pub fn simulate_events(&self, input: Option<PlayerInputs>, map : &crate::map::Map, events : &mut Vec<Event>) -> Self {
         let mut new = self.clone();
-        new.simulate_mut(input, map);
+        new.simulate_mut(input, map, events);
         new
     }
 
-    fn simulate_mut(&mut self, player_inputs: Option<PlayerInputs>, map : &crate::map::Map) {
+    fn simulate_mut(&mut self, player_inputs: Option<PlayerInputs>, map : &crate::map::Map, events : &mut Vec<Event>) {
         self.frame_id += 1;
 
         self.player_inputs = player_inputs.unwrap_or_default();
@@ -370,16 +378,29 @@ impl GameState {
             let player_input = self.player_inputs.get(id);
 
             // We can safely unwrap as we are iterating over valid_ids()
-            let (stepped, push) = self.player_states.get(id).unwrap().step(&self.step_context(), player_input, map);
+            let (stepped, push, start) = self.player_states.get(id).unwrap().step(&self.step_context(), player_input, map);
             self.set_player_state(id, stepped);
+            if let MoveState::Moving(moving) = &stepped.move_state {
+                match start {
+                    MoveStart::Hop => events.push(Event::Hop { player : id, from : stepped.pos, to : moving.target, pushing : moving.push_info.pushing }),
+                    MoveStart::Slide => events.push(Event::Slide { player : id, from : stepped.pos, to : moving.target }),
+                    MoveStart::Nothing => {},
+                }
+            }
 
             if let Some(push) = push {
-                let pushed = self.get_player(push.id).unwrap().push(&push, &self.step_context(), map);
+                let before = *self.get_player(push.id).unwrap();
+                let pushed = before.push(&push, &self.step_context(), map);
                 self.set_player_state(push.id, pushed);
+                if let MoveState::Moving(moving) = &pushed.move_state {
+                    if pushed.move_state != before.move_state {
+                        events.push(Event::Pushed { player : push.id, by : push.pushed_by, from : pushed.pos, to : moving.target });
+                    }
+                }
             }
         }
 
-        self.rules_state = self.rules_state.tick(self.frame_id, &mut self.player_states, map);
+        self.rules_state = self.rules_state.tick(self.frame_id, &mut self.player_states, map, events);
     }
 
     fn join_and_leave(&mut self) {

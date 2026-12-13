@@ -1,0 +1,45 @@
+use crate::game::{PlayerId, Pos};
+
+// What happened in a tick: an output of the simulation next to the new state (Sim::events, GameState::simulate_events),
+// for the client's effects (windows/src/reactions.rs), the rollback harness and the functional tests' JSON.
+//
+// The simulation emits an event where the thing happens and never reads events back: they aren't part of
+// GameState, so they're never checksummed or rolled back (a replayed tick makes its events again), and core knows
+// nothing about networking. Which events to show when (at once, or once their frame is committed) is the client's
+// choice. See docs/reactions.md.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum Event {
+    // A player hops by input, from where they stand (straight after landing counts) towards `to`. pushing: the
+    // player the hop pushes, if any.
+    Hop { player : PlayerId, from : Pos, to : Pos, pushing : Option<PlayerId> },
+    // A player's hop landed on ice and they slide on towards `to`.
+    Slide { player : PlayerId, from : Pos, to : Pos },
+    // A player is pushed towards `to` by another's hop.
+    Pushed { player : PlayerId, by : PlayerId, from : Pos, to : Pos },
+    Death { player : PlayerId, cause : DeathCause },
+    // A round's countdown starts (rounds from 1), from the lobby or after the last round.
+    RoundCountdown { round_id : u8 },
+    // The countdown's over: go.
+    RoundStarted { round_id : u8 },
+    // Too few players are left alive: the round's last moments. winner: whoever's alive, if anyone.
+    RoundEnded { round_id : u8, winner : Option<PlayerId> },
+    // The round's over and its survivor wins it. wins: their wins so far, this one included.
+    RoundWon { player : PlayerId, wins : u8 },
+    // A player has won enough rounds to win the game.
+    GameWon { player : PlayerId },
+    // Back to the lobby after a game.
+    BackToLobby,
+}
+
+// Why the rules killed a player (crossy_ruleset::kill_cause).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum DeathCause {
+    // Hit by a car (where they stand, or where they're hopping to).
+    Car,
+    // In a river, or the lobby's.
+    River,
+    // Carried off the side of the screen on a log.
+    CarriedOff,
+    // Fallen too far below the bottom of the screen.
+    BelowScreen,
+}

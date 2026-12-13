@@ -21,7 +21,7 @@ class Recorded3To0(unittest.TestCase):
                          [(2, "road", 1404), (2, "river", 2338), (2, "road", 2937)])
 
         self.assertEqual([(e["controller"], e["wins"], e["tick"]) for e in run.events("round_won")],
-                         [(1, 1, 1645), (1, 2, 2579)])
+                         [(1, 1, 1645), (1, 2, 2579), (1, 3, 3178)])
 
         won = run.first("game_won")
         self.assertEqual((won["controller"], won["tick"]), (1, 3178))
