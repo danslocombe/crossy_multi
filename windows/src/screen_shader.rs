@@ -286,10 +286,12 @@ impl GlitchShader {
             let source = raylib_sys::Rectangle { x: 0.0, y: 0.0, width: w, height: -h };
             let dest = raylib_sys::Rectangle { x: 0.0, y: 0.0, width: w, height: h };
             let origin = raylib_sys::Vector2 { x: 0.0, y: 0.0 };
+            // Not crate::WHITE (PICO-8's cream): the default shader multiplies by the tint.
+            let untinted = raylib_sys::Color { r: 255, g: 255, b: 255, a: 255 };
 
             raylib_sys::BeginTextureMode(self.copy);
             raylib_sys::ClearBackground(BLACK);
-            raylib_sys::DrawTexturePro(framebuffer.texture, source, dest, origin, 0.0, WHITE);
+            raylib_sys::DrawTexturePro(framebuffer.texture, source, dest, origin, 0.0, untinted);
             raylib_sys::EndTextureMode();
 
             raylib_sys::BeginTextureMode(framebuffer);
@@ -322,7 +324,7 @@ impl GlitchShader {
             );
 
             raylib_sys::BeginShaderMode(self.shader);
-            raylib_sys::DrawTexturePro(self.copy.texture, source, dest, origin, 0.0, WHITE);
+            raylib_sys::DrawTexturePro(self.copy.texture, source, dest, origin, 0.0, untinted);
             raylib_sys::EndShaderMode();
 
             raylib_sys::EndTextureMode();
