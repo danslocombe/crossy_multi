@@ -144,11 +144,12 @@ pub fn camera_config() -> &'static CameraConfig {
 pub struct VisualEffectsConfig {
     pub whiteout_frames: i32,
     // whiteout() scrambles the palette (the glitch pass, see [ScreenShaderConfig]) rather than flashing white.
+    // Off by default.
     pub whiteout_palette_swap: bool,
     // Palette remaps rolled per frame after whiteout() (with whiteout_palette_swap), and the fraction kept each tick.
     pub palette_scramble: f32,
     pub palette_scramble_decay: f32,
-    // 0..1 strength of the torn bands after screenshake(), and the fraction kept each tick.
+    // 0..1 strength of the torn bands after screenshake() (0 by default), and the fraction kept each tick.
     pub tear: f32,
     pub tear_decay: f32,
     // Strengths set by screenshake() / noise(), and how fast they decay each tick.
