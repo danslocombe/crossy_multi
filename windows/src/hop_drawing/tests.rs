@@ -97,8 +97,8 @@ fn hop_seen_past_halfway_draws_second_half_over_hop_length() {
 }
 
 #[test]
-// Seen before halfway: in step with the simulation to halfway, then slowed, on screen for the hop's length.
-fn hop_seen_before_halfway_catches_up_to_halfway_then_slows() {
+// Seen before halfway: drawn from there to the end at a steady speed, on screen for the hop's length.
+fn hop_seen_before_halfway_is_drawn_from_there_over_the_hops_length() {
     // Seen with 5 of 7 ticks left (2/7 through).
     let mut states = Vec::new();
     for remaining in (0..=5).rev() {
@@ -111,12 +111,9 @@ fn hop_seen_before_halfway_catches_up_to_halfway_then_slows() {
     let xs = run(&mut hop, &states, V2::new(3.0, 5.0));
 
     let ticks = MOVE_TICKS as f32;
-    assert_close(xs[0].unwrap(), 3.0 + 2.0 / ticks);
-    assert_close(xs[1].unwrap(), 3.0 + 3.0 / ticks);
-    // Halfway after 1.5 ticks, then the second half over (1/2 + 2/7) * 7 = 5.5.
-    let tail_rate = 0.5 / 5.5;
-    assert_close(xs[2].unwrap(), 3.5 + 0.5 * tail_rate);
-    assert_close(xs[MOVE_TICKS as usize].unwrap(), 4.0);
+    for i in 0..=(MOVE_TICKS as usize) {
+        assert_close(xs[i].unwrap(), 3.0 + 2.0 / ticks + (5.0 / ticks) * i as f32 / ticks);
+    }
     assert_eq!(xs[MOVE_TICKS as usize + 1], None);
 }
 
@@ -138,13 +135,20 @@ fn next_hop_waits_for_the_drawn_one() {
 }
 
 #[test]
-// A rollback undoing the hop being drawn: back to standing where the simulation has them.
-fn undone_hop_stops_drawing() {
-    let states = vec![hopping(3.0, 3), hopping(3.0, 2), standing(3.0)];
+// A rollback undoing the hop being drawn: drawn going back to where the simulation has them standing.
+fn undone_hop_goes_back() {
+    let mut states = vec![hopping(3.0, 3), hopping(3.0, 2)];
+    for _ in 0..(MOVE_TICKS + 2) {
+        states.push(standing(3.0));
+    }
     let mut hop = ConstantHop::default();
     let xs = run(&mut hop, &states, V2::new(3.0, 5.0));
-    assert!(xs[1].is_some());
-    assert_eq!(xs[2], None);
+    let furthest = xs[1].unwrap();
+    assert!(furthest > 3.5);
+    // Back from where it's drawn, a hop's length, then standing.
+    assert_close(xs[2].unwrap(), furthest);
+    assert_close(xs[2 + MOVE_TICKS as usize].unwrap(), 3.0);
+    assert_eq!(xs[3 + MOVE_TICKS as usize], None);
 }
 
 #[test]
@@ -170,4 +174,126 @@ fn drawn_hop_waits_while_the_simulation_stalls() {
     let x = hop.pos().x;
     assert!(hop.tick(&hopping(3.0, MOVE_TICKS - 1), 2, hop.pos()));
     assert_close(hop.pos().x, x);
+}
+
+// A move in a scenario: the frame it starts, its length in ticks, and whether it's a push (MOVE_TICKS or
+// PUSHED_MOVE_TICKS). Each goes one tile right from where the last landed; the next can start on the landing frame
+// (start + ticks + 1) or later.
+#[derive(Clone, Copy)]
+struct Move {
+    start: u32,
+    ticks: u32,
+    pushed: bool,
+}
+
+// Where the simulation has a player starting at x 3.0 at frame f, knowing only the moves that started by `known`.
+fn scenario_state(moves: &[Move], f: u32, known: i64) -> PlayerStatePublic {
+    let mut x = 3.0;
+    for m in moves.iter() {
+        if (m.start as i64) > known || m.start > f {
+            break;
+        }
+        if f <= m.start + m.ticks {
+            let mut state = hopping(x, m.ticks - (f - m.start));
+            if m.pushed {
+                state.pushed_by = 1;
+            }
+            return state;
+        }
+        x += 1.0;
+    }
+    standing(x)
+}
+
+// Draws a scenario as a window seeing it `delay` frames late would (each move known `delay` frames after it
+// starts), and returns the biggest step the drawn player makes in a frame, in tiles.
+fn biggest_drawn_step(moves: &[Move], delay: u32, frames: u32) -> (f32, u32) {
+    biggest_drawn_step_jittered(moves, delay, 0, frames)
+}
+
+// As biggest_drawn_step, with each frame's delay `delay` give or take up to `jitter` frames (fixed pseudo-random):
+// what's heard of moves on unevenly, never back.
+fn biggest_drawn_step_jittered(moves: &[Move], delay: u32, jitter: u32, frames: u32) -> (f32, u32) {
+    let mut hop = ConstantHop::default();
+    let mut drawn = V2::new(3.0, 5.0);
+    let mut biggest = (0.0, 0);
+    let mut known: i64 = 0;
+    for f in 1..=frames {
+        let mut frame_delay = delay as i64;
+        if jitter > 0 {
+            let h = (f.wrapping_mul(2654435761) >> 13) as i64;
+            frame_delay += h % (2 * jitter as i64 + 1) - jitter as i64;
+        }
+        known = known.max(f as i64 - frame_delay.max(0));
+        let state = scenario_state(moves, f, known);
+        let next = if hop.tick(&state, f, drawn) { hop.pos() } else { sim_pos(&state) };
+        let step = (next.x - drawn.x).abs().max((next.y - drawn.y).abs());
+        if step > biggest.0 {
+            biggest = (step, f);
+        }
+        drawn = next;
+    }
+    biggest
+}
+
+// Scenarios: hops and pushes alone, back to back (the next on the landing frame) and with gaps.
+fn scenarios() -> Vec<(&'static str, Vec<Move>)> {
+    let hop = MOVE_TICKS;
+    let push = PUSHED_MOVE_TICKS;
+    let mut scenarios = vec![
+        ("hop", vec![Move { start: 10, ticks: hop, pushed: false }]),
+        ("push", vec![Move { start: 10, ticks: push, pushed: true }]),
+    ];
+    for gap in 0..4 {
+        let names = ["back to back (gap 0)", "gap 1", "gap 2", "gap 3"];
+        scenarios.push((names[gap as usize], vec![
+            Move { start: 10, ticks: hop, pushed: false },
+            Move { start: 10 + hop + 1 + gap, ticks: hop, pushed: false },
+            Move { start: 10 + 2 * (hop + 1 + gap), ticks: hop, pushed: false },
+        ]));
+    }
+    scenarios.push(("push then hop", vec![
+        Move { start: 10, ticks: push, pushed: true },
+        Move { start: 10 + push + 1, ticks: hop, pushed: false },
+    ]));
+    scenarios.push(("hop then push", vec![
+        Move { start: 10, ticks: hop, pushed: false },
+        Move { start: 10 + hop + 1, ticks: push, pushed: true },
+    ]));
+    scenarios
+}
+
+#[test]
+// However late a move is seen (up to a session's prediction window, and past it), the player is never drawn
+// jumping more than the scheme's half a tile (plus a tick's movement): every move is drawn as a hop.
+fn no_move_is_drawn_without_a_hop() {
+    let mut failures = Vec::new();
+    for (name, moves) in scenarios() {
+        for delay in 0..=10 {
+            let (step, frame) = biggest_drawn_step(&moves, delay, 80);
+            if step > 0.5 + 1.0 / PUSHED_MOVE_TICKS as f32 + 1e-3 {
+                failures.push(format!("{} at {} frames late: a step of {:.2} tiles at frame {}", name, delay, step, frame));
+            }
+        }
+    }
+    assert!(failures.is_empty(), "\n{}", failures.join("\n"));
+}
+
+#[test]
+// The same with jitter: what's heard of arrives unevenly, sometimes several frames at once.
+fn no_move_is_drawn_without_a_hop_with_jitter() {
+    let mut failures = Vec::new();
+    for (name, moves) in scenarios() {
+        for delay in 0..=10 {
+            for jitter in 1..=3 {
+                let (step, frame) = biggest_drawn_step_jittered(&moves, delay, jitter, 80);
+                if step > 0.5 + 1.0 / PUSHED_MOVE_TICKS as f32 + 1e-3 {
+                    failures.push(format!("{} at {}+-{} frames late: a step of {:.2} tiles at frame {}", name, delay, jitter, step, frame));
+                }
+            }
+        }
+    }
+    assert!(failures.is_empty(), "
+{}", failures.join("
+"));
 }

@@ -8,13 +8,15 @@ Details live in `docs/rollback.md` (how it works), `docs/reactions.md` (effects 
 ## Git
 
 - `main`: everything below up to "outcomes once certain" (`f07b93b`), pushed.
-- `reactions` (branch off `main`), not merged: see "Reactions" below. Pushed up to this note (`c46e33d`); five
-  commits not pushed yet:
+- `reactions` (branch off `main`), not merged: see "Reactions" below. Pushed up to this note (`c46e33d`); the
+  commits since aren't pushed yet:
   - `56d8091` constant length hops for other windows' late hops (see "Remote hops" below),
   - `17e14f5` docs: online play is full rollback over Steam peer to peer,
   - `536e4bf` reactions cleanup (concern 1),
   - `873b124` `Client::view()` / `Client::committed()`, and "complete" renamed "committed" (concern 2),
   - `9cf91a6` core emits events; reactions, the harness and the functional tests read them (concerns 4 and 5).
+  - `7e4e958` this note brought up to date,
+  - constant length hops at a steady speed, and every move drawn as a hop (see "Remote hops" below).
 
 ## What exists
 
@@ -91,14 +93,21 @@ the rollback puts the player `t0` of the way through the hop (two thirds at 60ms
   (`MovingState::past_halfway`); past halfway they count as on the target (pushes push them from there, a player
   hopping in behind isn't blocked). So the first half must stay in step with the simulation, and the second half
   can be drawn late without misdrawing anything a push depends on.
-- A hop of length `L` first seen at `t0` is drawn for `L` ticks from when it's seen, starting from `min(t0, 1/2)`:
-  - `t0 < 1/2`: from `t0` to halfway in step with the simulation (`(1/2 - t0) L` ticks), then the second half
-    slowed to fill the rest (`(1/2 + t0) L` ticks).
-  - `t0 >= 1/2`: from halfway, the second half over all `L` ticks.
+- A hop of length `L` first seen at `t0` is drawn for `L` ticks from when it's seen, at a steady speed:
+  - `t0 < 1/2`: from `t0` to the end. Before halfway that trails the simulation by at most 1/16 of a tile (it was
+    first built with the first half in step and the second half slowed; the steady speed drops the visible
+    slowdown at halfway).
+  - `t0 >= 1/2`: from halfway to the end.
   - A hop seen at its start (every one of this window's own) is drawn exactly as simulated.
+- Every move is drawn as a hop. A move the simulation made entirely between two frames seen (a hop seen 8 or more
+  frames late, a push 6: both common at 60-100ms, and it happens to this window's own toad when someone pushes it)
+  used to be drawn as a jump of a whole tile; it's now drawn as a hop seen once it was over, and moves made while
+  a hop's still being drawn queue behind it. Only a move further than a hop and a half (a new round's start line)
+  jumps. Checked by `no_move_is_drawn_without_a_hop` (and `_with_jitter`) in `windows/src/hop_drawing/tests.rs`,
+  and in two bot windows at 80ms with jitter and loss: dozens of drawn jumps during rounds before, none after.
 - Costs: a jump of up to half a tile when a late hop is first seen; the drawn landing trails the simulation's by up
   to half a hop. A next hop from where the drawn one lands waits for it to land; a rollback that changes the hop
-  draws the new one from where the player is drawn; one that undoes it goes back to standing. Drawn hops move on
+  draws the new one from where the player is drawn; one that undoes it is drawn going back. Drawn hops move on
   with the simulation's frames, so they wait while a session stalls.
 - Measured (two bot windows, release): remote hops drawn over 8 frames at 30, 60 and 100ms (a local hop is 8 with
   its landing frame), against 1-4 frames for `smooth` at 60ms and 1-2 for `raw` at 100ms.

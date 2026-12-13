@@ -195,16 +195,25 @@ roadtoads --net 1 --net-device pad0    # window B
   - Other windows' players' hops arrive a one-way trip late (5/7 of the way through at 80ms). How they're drawn
     (`windows/src/hop_drawing.rs`, `--net-hops` or `net_hops`):
     - `constant` (the default): one rule for every player. A hop first seen `s` of the way through is drawn from
-      `min(s, 1/2)`: the first half in step with the simulation, the second half slowed so the hop is on screen for
-      exactly its length from when it's seen. The first half is what pushes depend on (a player hopping away can be
-      pushed until halfway, `MovingState::past_halfway`); past halfway a player counts as on the target (`push`
-      pushes them from it, a player hopping in behind isn't blocked), so the second half can be drawn late, even
-      after the simulation has landed them, without misdrawing anything a push depends on. A hop seen at its start
-      (this window's own) is drawn exactly as simulated. Costs: a jump of up to half a tile when a late hop is
-      first seen, and the drawn landing trails the simulation's by however late it was seen. A next hop from where
-      the drawn one lands waits for it; a rollback that changes the hop draws the new one from where the player is
-      drawn; one that undoes it goes back to standing. Drawn hops move on with the simulation's frames, so they
-      wait while a session stalls. @Incomplete: on and off logs the drawn start drifts with the target.
+      `min(s, 1/2)` to its end at a steady speed, on screen for exactly its length from when it's seen. Past
+      halfway a player counts as on the target (`MovingState::past_halfway`: `push` pushes them from it, a player
+      hopping in behind isn't blocked), so the second half can be drawn late, even after the simulation has landed
+      them, without misdrawing anything a push depends on; before halfway the drawn hop trails the simulation by
+      at most `(1/2 - s) s`, 1/16 of a tile. (It was first built with the first half in step and only the second
+      half slowed; the steady speed drops the visible slowdown at halfway for that 1/16 of a tile.) A hop seen at
+      its start (this window's own) is drawn exactly as simulated. Every move is drawn as a hop: one the
+      simulation made entirely between two frames seen (a hop seen 8 or more frames late, a push 6, both common at
+      60-100ms) is drawn as a hop seen once it was over, and moves made while a hop's still being drawn queue
+      behind it (`ConstantHop::path`). Only a move further than a hop and a half (a new round's start line)
+      jumps. Costs: a jump of up to half a tile when a late hop is first seen, and the drawn landing trails the
+      simulation's by however late it was seen. A next hop from where the drawn one lands waits for it; a rollback
+      that changes the hop draws the new one from where the player is drawn; one that undoes it is drawn going back.
+      Drawn hops move on with the simulation's frames, so they wait while a session stalls. Checked by
+      `no_move_is_drawn_without_a_hop` (and `_with_jitter`) in `windows/src/hop_drawing/tests.rs`: hops, pushes,
+      back to back and with gaps, 0 to 10 frames late, with jitter, never a drawn step over half a tile plus a
+      tick's movement (before: a whole tile, 85 of the jittered cases). In two bot windows at 80ms with jitter and
+      loss, drawn jumps of over 3/4 of a tile during rounds: dozens before, none after. @Incomplete: on and off
+      logs the drawn start drifts with the target.
     - `smooth`: other windows' late hops from where the player was to the target over the ticks left (at 100ms
       a one-tick hop).
     - `raw`: as simulated, jumping in partway.
