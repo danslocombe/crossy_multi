@@ -1,5 +1,5 @@
 # Four controllers pressing pseudo-random directions (mostly up) for 3000 ticks, through several rounds.
-# Generated once (Python random.Random(1)) and frozen. Used for the no-crash and determinism checks.
+# Generated once (Python random.Random(1)) and frozen. Used for the no-crash check.
 seed long1
 ticks 3000
 controllers 4

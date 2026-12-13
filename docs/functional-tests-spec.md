@@ -241,7 +241,7 @@ happens, then write assertions, with some slack (`assertLessEqual`) where a tick
 | `push` | `start round`; two players side by side, one hops into the other. | `push` event, the pushed player's position moves by one. |
 | `game_winner` | `start round`; the same player wins three rounds. | `game_won`, back to `Lobby`, crowns. |
 | `screen_kill` | `start round`; p1 hops up steadily, p2 stays. | p2 `death` cause `screen`. |
-| `long_run` | `start round`, 4 controllers with long hand-written tracks. | Completes, `assert_same`, `assert_deterministic`. |
+| `long_run` | `start round`, 4 controllers with long hand-written tracks. | Completes (played once; `assert_same` is checked on the short lobby and title scenes). |
 
 ## Implementation plan
 

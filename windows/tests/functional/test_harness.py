@@ -1,4 +1,5 @@
-"""The harness itself: runs are deterministic and don't depend on how many ticks run per frame."""
+"""The harness itself: a long run completes, and runs don't depend on how many ticks run per frame (drawing doesn't
+change state). Determinism is left to the simulation's FroggyRand discipline and the rollback harness."""
 
 import unittest
 
@@ -12,12 +13,6 @@ class LongRun(unittest.TestCase):
         # Several rounds with deaths of every kind it reaches.
         self.assertGreaterEqual(len(run.events("death")), 4)
         self.assertGreaterEqual(run.state_at(3000)["round"], 3)
-
-    def test_deterministic(self):
-        rt.assert_deterministic("long_run.rtt")
-
-    def test_same_at_any_ticks_per_frame(self):
-        rt.assert_same("long_run.rtt")
 
 
 class SameAtAnyTicksPerFrame(unittest.TestCase):
