@@ -174,17 +174,15 @@ pub fn react(client: &mut Client) {
         react_to_frame(&frame, Pass::Committed, local_player, &mut reactions.fired, &mut effects);
     }
 
-    if local_player.is_some() {
-        // Across a round changeover the view stays at committed (Client::view): nothing from the next round yet.
-        let committed_round = match frames.state_at(frames.committed) {
-            Some(state) => state.get_round_id(),
-            None => 0,
-        };
+    // Across a round changeover the view stays at committed (NetGame::view): nothing from the next round yet.
+    if let (Some(_), Some(committed)) = (local_player, frames.state_at(frames.committed)) {
+        let committed_round = committed.get_round_id();
+        let committed_in_lobby = committed.rules_state.fst.in_lobby();
         for f in (frames.committed + 1)..=frames.top {
             let Some(frame) = frame_at(&frames, f) else {
                 continue;
             };
-            if frame.next.get_round_id() != committed_round {
+            if frame.next.get_round_id() != committed_round || frame.next.rules_state.fst.in_lobby() != committed_in_lobby {
                 continue;
             }
             react_to_frame(&frame, Pass::Speculative, local_player, &mut reactions.fired, &mut effects);

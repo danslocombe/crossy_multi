@@ -57,8 +57,9 @@ draw(session.state(), session.map());     // the predicted present
   is kept for the next frame it does.
 - `SessionStats`: frames advanced (and caught up), stalls, waits, rollbacks and their depth, desyncs.
 - `lives()`, `is_joined()`, `is_removed()`: who's in the session, as this peer sees it.
-- `state_at(frame)`, `drain_confirmed` (frames and checksums as they're confirmed) and `drain_confirmed_inputs`
-  (with `record_inputs`: each confirmed frame's `PlayerInputs`, a recording of the game) are for tests and replays.
+- `state_at(frame)`, and with `record_confirmed` (off in the game, so nothing grows) `drain_confirmed` (frames and
+  checksums as they're confirmed) and `drain_confirmed_inputs` (each confirmed frame's `PlayerInputs`, a recording
+  of the game), are for tests and replays.
 - `checksum(state)`: FNV-1a of `encode_state` (bincode). `encode_state`/`decode_state` are also for sending a
   joining peer the state to start from.
 
@@ -83,7 +84,7 @@ them against a reference simulation. Everything is deterministic, so a scenario'
   stops, then carries on with no catching up); the session's `max_prediction`, `input_delay`, `time_sync`; and
   who presses the buttons: `inputs = bots|random|mixed` (bots think from their own peer's predicted state;
   random players press at `press_rate` a tick and push each other about). `rollback_harness defaults` prints them.
-- **Checks** (`run.rs`): every peer records its confirmed inputs (`SessionConfig::record_inputs`); they must be the
+- **Checks** (`run.rs`): every peer records its confirmed inputs (`SessionConfig::record_confirmed`); they must be the
   same on every peer, and every confirmed frame's checksum must match the reference (the start state simulated
   with them). Also: no desyncs between peers, no rollback past `history`, each founder confirms at least
   `min_progress` of the slowest founder's updates, joiners get welcomed and keep up, peers that stop (or freeze

@@ -180,7 +180,7 @@ pub fn run(scenario : &Scenario) -> Report {
         config.input_delay = scenario.input_delay;
         config.time_sync = scenario.time_sync;
         config.checksum_interval = 1;
-        config.record_inputs = true;
+        config.record_confirmed = true;
         config.disconnect_timeout = (scenario.disconnect_timeout_ms as u64 * 60 / 1000) as u32;
         if scenario.join_ms(p).is_some() {
             sessions.push(Session::join(config, scenario.map_seed));

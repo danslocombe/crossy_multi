@@ -96,6 +96,16 @@ class ScreenKill(unittest.TestCase):
 
 
 class GameWinner(unittest.TestCase):
+    def test_the_winner_can_walk_onto_the_lobby_river(self):
+        # During the winner screen there's no raft, but the winner can walk onto the lobby river where it would be.
+        # This used to crash the game (rt.run fails on a panic).
+        run = rt.run("winner_raft.rtt")
+        won = run.first("game_won")
+        boarded = run.events("hop", controller=1)[-2]
+        self.assertGreater(boarded["tick"], won["tick"])
+        self.assertIsNone(boarded["to"])
+        self.assertGreater(run.first("state", state="Lobby")["tick"], boarded["tick"])
+
     def test_three_round_wins_win_the_game(self):
         run = rt.run("game_winner.rtt")
 

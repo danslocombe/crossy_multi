@@ -43,8 +43,10 @@ pub struct SessionConfig {
     pub checksum_interval : u32,
     // Whether to wait now and then when ahead of the other peers. See SYNC_INTERVAL.
     pub time_sync : bool,
-    // Keep every confirmed frame's inputs for drain_confirmed_inputs: a recording of the game (they never change).
-    pub record_inputs : bool,
+    // Keep what's confirmed for drain_confirmed (each checksummed frame's checksum) and drain_confirmed_inputs
+    // (every frame's inputs: a recording of the game, which never changes). Off, nothing's kept: a session nobody
+    // drains (the game's) doesn't grow.
+    pub record_confirmed : bool,
     // Frames the timeline keeps: confirmation (which waits for the coordinator to hear that every peer has every
     // input) can trail the current frame by this much before the session stalls. More than max_prediction.
     pub history : u32,
@@ -61,7 +63,7 @@ impl SessionConfig {
             input_delay : 0,
             checksum_interval : 16,
             time_sync : true,
-            record_inputs : false,
+            record_confirmed : false,
             history : 72,
             disconnect_timeout : 180,
         }
@@ -346,12 +348,12 @@ impl Session {
         out.append(&mut self.outgoing);
     }
 
-    // The (frame, checksum) of each frame confirmed and checksummed since the last call.
+    // The (frame, checksum) of each frame confirmed and checksummed since the last call, if config.record_confirmed.
     pub fn drain_confirmed(&mut self, out : &mut Vec<(u32, u64)>) {
         out.append(&mut self.newly_confirmed);
     }
 
-    // Every frame confirmed since the last call, with its inputs, if config.record_inputs.
+    // Every frame confirmed since the last call, with its inputs, if config.record_confirmed.
     pub fn drain_confirmed_inputs(&mut self, out : &mut Vec<ConfirmedInputs>) {
         out.append(&mut self.confirmed_inputs);
     }
@@ -907,7 +909,7 @@ impl Session {
         }
 
         for f in (self.confirmed + 1)..=confirmed {
-            if self.config.record_inputs {
+            if self.config.record_confirmed {
                 let inputs = match self.timeline.inputs_at(f) {
                     Some(inputs) => inputs.clone(),
                     None => panic!("confirmed frame {}'s inputs aren't kept (top {})", f, top),
@@ -926,7 +928,9 @@ impl Session {
             let sum = checksum(state);
             self.checksums[f as usize % CHECKSUM_RING] = (f, sum);
             self.latest_checksum = (f, sum);
-            self.newly_confirmed.push((f, sum));
+            if self.config.record_confirmed {
+                self.newly_confirmed.push((f, sum));
+            }
 
             for p in 0..peer_count {
                 if let Some((their_frame, theirs)) = self.remotes[p].pending_checksum {

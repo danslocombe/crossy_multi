@@ -46,6 +46,8 @@ pub fn initialized() -> bool {
     unsafe { g_console_initialized }
 }
 
+const LOG_FILE_MAX_BYTES: u64 = 1024 * 1024;
+
 pub fn init_console() {
     let commands = vec![
         Command::new("help", Box::new(do_help)),
@@ -126,7 +128,14 @@ pub fn init_console() {
         _ = std::fs::create_dir_all(&storage_root);
 
         let mut console = Console::new_with_file(command_set, format!("{}/console.history", storage_root));
-        console.output_log_file = Some(format!("{}/log.txt", storage_root));
+        let log_file = format!("{}/log.txt", storage_root);
+        // Every run appends to the log: past a size it starts again, so it doesn't grow forever.
+        if let Ok(meta) = std::fs::metadata(&log_file) {
+            if meta.len() > LOG_FILE_MAX_BYTES {
+                _ = std::fs::remove_file(&log_file);
+            }
+        }
+        console.output_log_file = Some(log_file);
         console
     }
     else {

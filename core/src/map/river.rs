@@ -109,6 +109,21 @@ impl River {
     }
 }
 
+// Where the lobby's raft is: its leftmost tile's x.
+//
+// @FIXME Outside the Lobby state there's no raft, but after a game the players are back on the lobby's start line
+// during the winner screen (EndWinner, EndAllLeft: round 0, so the lobby's map) and the winner can walk onto the
+// lobby river (scene winner_raft). It's treated as at x 0 (it used to crash the game). Block the hop, or drown
+// them? docs/next-steps.md, decision 10.
+pub fn lobby_raft_x(ruleset_fst : &CrossyRulesetFST) -> f64 {
+    if let CrossyRulesetFST::Lobby { raft_pos, .. } = ruleset_fst {
+        *raft_pos as f64
+    }
+    else {
+        0.0
+    }
+}
+
 pub fn lobby_raft_at_pos(round_id : u8, pos : crate::PreciseCoords, ruleset_fst: &CrossyRulesetFST) -> Option<LillipadId>
 {
     // @Hack @Dedup
@@ -118,16 +133,7 @@ pub fn lobby_raft_at_pos(round_id : u8, pos : crate::PreciseCoords, ruleset_fst:
     let mut closest = None;
     let mut closest_dist = f64::MAX;
 
-    let raft_pos = if let CrossyRulesetFST::Lobby { raft_pos, .. } = ruleset_fst {
-        *raft_pos as f64
-    }
-    else {
-        // @FIXME Reachable: after a game the players are back on the lobby's start line during the winner screen
-        // (EndWinner, EndAllLeft: round 0, so the lobby's map) and the winner can hop onto the lobby river. There's
-        // no raft outside the Lobby state; this treats it as at x 0, as release builds always have. Found by the
-        // rollback harness (random players).
-        0.0
-    };
+    let raft_pos = lobby_raft_x(ruleset_fst);
 
     // @Perf
     // @Hacky

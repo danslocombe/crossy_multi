@@ -1,0 +1,10 @@
+# game_winner, then during the winner screen (from tick 1384) p1, the winner, walks left and down onto the lobby
+# river where the raft would be. There's no raft outside the lobby: this used to crash the game. See the @FIXME in
+# core/src/map/river.rs.
+seed rt20
+ticks 1700
+controllers 2
+start round
+mark boarded on hop p1 11
+p1 1390a8a8a8a8a8a8a8s8s8s8s8
+p2 9w8w8w8w8w8w8w8w8w8w8w8w8w8w8w8w8w8w8w8w8w8w8w8w8w8w8w8w8w8w8w8w8w8w8w8w8w8w8w8w8w8w8w8w8w8w8w8w8w8w8w8w8w8w8w8w8w8w8w8w8w8w8w8w8w8w8w8w8w8w8w8w8w8w8w8w8w8w8w8w8w8w8w8w8w8w8w8w8w8w8w8w8w8w8w8w8w8w8w8w8w8w8w8w8w8w8w8w8w8w8w8w8w8w8w8w8w8w8w8w8w8w8w8w8w8w8w8w8w8w8w8w8w8w8w8w8w8w8w8w8w8w8w8w8w8w8w8w8w8w8w8w8w8w8w8w8w8w8w8w8w8w8w8w8w8w8w8w8w8w8w8w8w8w8w8w8w8w8w8w8w8w8w8w8w8

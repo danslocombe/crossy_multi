@@ -333,9 +333,7 @@ impl Map {
     pub fn get_lillipad_screen_x(&self, frame_id : u32, lillipad : &crate::LillipadId, ruleset_fst : &CrossyRulesetFST) -> f64 {
         if let Some(map_row) = self.map_row(lillipad.round_id, lillipad.y) {
             if let RowType::LobbyRiver = &map_row.row.row_type {
-                if let CrossyRulesetFST::Lobby { raft_pos, .. } = &ruleset_fst {
-                    return *raft_pos as f64 + lillipad.id as f64;
-                }
+                return river::lobby_raft_x(ruleset_fst) + lillipad.id as f64;
             }
 
             if let RowObstacles::River(river) = &map_row.obstacles {

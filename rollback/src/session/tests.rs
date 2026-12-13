@@ -99,6 +99,7 @@ fn run(plan : &Plan) -> Run {
     for p in 0..plan.peers {
         let mut config = SessionConfig::new(PeerId(p as u8), roster.clone());
         config.checksum_interval = 1;
+        config.record_confirmed = true;
         config.time_sync = plan.time_sync;
         if p < plan.founders {
             sessions.push(Session::new(config, state.clone(), SEED, &founders));

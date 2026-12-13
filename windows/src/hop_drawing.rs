@@ -122,10 +122,6 @@ const MAX_PATH: usize = 3;
 // A constant length hop being drawn (HopDrawing::Constant), in tiles, and the path the simulation has taken since.
 #[derive(Debug, Default, Clone, Copy)]
 pub struct ConstantHop {
-    // The simulation's hop as last seen: whether moving, its target, and its ticks left (to tell a new hop).
-    seen_moving: bool,
-    seen_target: V2,
-    seen_remaining: u32,
     // The simulation frame last seen: drawn hops move on as the simulation does (not while a session stalls).
     seen_frame: u32,
 
@@ -161,12 +157,6 @@ impl ConstantHop {
 
         let from = V2::new(state.x as f32, state.y as f32);
         let target = V2::new(state.t_x as f32, state.t_y as f32);
-        let new_hop = state.moving && (!self.seen_moving
-            || state.remaining_move_ticks > self.seen_remaining
-            || !same_place(target, self.seen_target));
-        self.seen_moving = state.moving;
-        self.seen_target = target;
-        self.seen_remaining = state.remaining_move_ticks;
 
         // Landed last tick: what's next starts from the landing.
         let mut drawn = drawn_pos;

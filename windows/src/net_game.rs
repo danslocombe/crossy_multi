@@ -430,23 +430,26 @@ impl NetGame {
     // undone"). predicted_outcomes (net_outcomes predicted) gives the predicted present instead, to compare.
     pub fn committed(&self) -> &GameState {
         if self.args.predicted_outcomes {
-            return self.session.state();
+            return self.predicted();
         }
         match self.session.state_at(self.session.committed_frame()) {
             Some(state) => state,
-            None => self.session.state(),
+            None => self.predicted(),
         }
     }
 
     // What's drawn moving: the predicted present, except while it's in another round than the committed frame
     // (the next round, or back at the lobby, before that's committed), when it's the committed frame, so the scene
-    // only changes once it's sure to. Nobody's input matters across the boundary.
+    // only changes once it's sure to. Nobody's input matters across the boundary. (The lobby and the end screens
+    // are all round 0, so going back to the lobby is told apart by the state.)
     pub fn view(&self) -> &GameState {
         let committed = self.committed();
-        if committed.get_round_id() != self.session.state().get_round_id() {
+        let predicted = self.predicted();
+        if committed.get_round_id() != predicted.get_round_id()
+            || committed.rules_state.fst.in_lobby() != predicted.rules_state.fst.in_lobby() {
             return committed;
         }
-        self.session.state()
+        predicted
     }
 
     // Keeps the client's timeline at the predicted present, for what reads it as it would a local game's (input
