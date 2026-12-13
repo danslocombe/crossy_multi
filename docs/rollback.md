@@ -265,7 +265,8 @@ The decisions this leaves open are in `docs/next-steps.md`, "Online play (rollba
 - Coordinator migration: if peer 0 leaves, the session ends for everyone. Steam lobbies hand ownership on; a new
   coordinator would need the stable-frame reports and to carry on the roster.
 - Rejoining with the same peer id after being removed.
-- Steam networking (UDP between windows works, below). Peer ids are lobby slots.
+- Steam peer to peer networking (decided; UDP between windows works, below). Peer ids are lobby slots. The plan:
+  `docs/online-status.md`, "Next steps".
 - In the game: joining a networked game from the lobby (it starts straight into a round with a fixed roster),
   pausing (a paused window stalls everyone), skins (client-only: by player id for now), and what effects do when a
   rollback undoes what they showed (a death that didn't happen still played its animation).

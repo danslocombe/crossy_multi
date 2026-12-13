@@ -6,10 +6,9 @@ Details live in `docs/rollback.md` (how it works), `docs/reactions.md` (effects 
 
 ## Git
 
-- `main`: everything below up to "outcomes once certain". Two commits not pushed: `3a3aad5` (`cargo g`) and
-  `f07b93b` (outcomes once certain). Pushed up to `4780243`.
-- `reactions` (branch off `main`, not pushed): `9fb4875`, the reactions MVP, and this note. Not merged: see
-  "Reactions" below.
+- `main`: everything below up to "outcomes once certain" (`f07b93b`), pushed.
+- `reactions` (branch off `main`, pushed): `9fb4875`, the reactions MVP, this note, and constant length hops
+  (`56d8091`). Not merged: see "Reactions" below.
 
 ## What exists
 
@@ -45,9 +44,10 @@ the harness checks every peer's certain pass sees exactly the reference run's ev
 
 Concerns from the review, in the order I'd tackle them:
 
-1. Small fixes: the round-start `reset()` of `created_corpse` should be a reaction too; the driver's
-   `std::mem::replace` borrow workaround and closures (`find(|x| ...)`) should go; the speculative pass should
-   loop over a list of speculative reactions, not call hops by name.
+1. ~~Small fixes~~ (done): clearing `created_corpse` at a round's start is a reaction (`react_to_round_start`),
+   the driver borrows the client's fields directly (no `std::mem::replace`) and finds players with a loop (no
+   closures), and reactions are an enum run from two lists (`CERTAIN_REACTIONS`, `SPECULATIVE_REACTIONS`).
+   Captures of deaths and round changeovers identical before and after.
 2. The drawn state is a composite (predicted positions with complete rules) read through
    `timeline.top_state()` in about 12 places that can't tell which is which. Replace with explicit
    `client.view()` / `client.complete()`.
@@ -58,23 +58,44 @@ Concerns from the review, in the order I'd tackle them:
    client keeps diffing.
 5. Chained hops (land and hop again the same frame) get no sound or dust (as before; now visible).
 
+## Decided
+
+- **Online play is full rollback**, not Remote Play only.
+- **Transport: Steam peer to peer.** Steam's networking punches through NAT between the players' machines and
+  falls back to its relays when it can't; invites and the roster come from a Steam lobby. No server of our own.
+
 ## Decisions waiting on you
 
 From `docs/next-steps.md` ("Online play (rollback): decisions needed") and since:
 
-- Rollback, or Remote Play only, for the festival. (So far rollback at 50ms looks roughly good.)
 - The "when to commit to UI" rule: movement predicted, outcomes once certain. Agreed in discussion; your own death
   waits too (a push can save you).
 - Where events come from: core-emitted or diffed (point 4 above). To discuss.
 - Late speculative effects: a system for delaying or skipping them, to design carefully.
 - Round changeover: a transition, and no scene change until it's certain (the rule's in; the transition isn't).
 - Later: skins as game state, the online lobby (drowning removes a toad for good today), input delay, the
-  prediction window, disconnect timeout and host migration, pausing, Steam transport, the lobby river `@FIXME`.
+  prediction window, disconnect timeout and host migration (Steam lobbies hand ownership on), pausing, the lobby
+  river `@FIXME`.
 
-## Next steps (suggested)
+## Next steps
 
-1. On `reactions`: the small fixes (1), then `view()`/`complete()` (2), then the remaining transitions (3), with
-   the events decision (4). Merge into `main` once the local game's captures are explained and the soaks pass.
-2. Then the online lobby: machines joining through `Hello` instead of a fixed roster (the session supports it),
-   skins in the game state, what drowning does online.
-3. Then Steam networking for real games between machines.
+1. **Clean up `reactions` and merge it.** The small fixes (1), then `view()`/`complete()` (2), then the remaining
+   transitions (3), with the events decision (4). Merge into `main` once the local game's captures are explained
+   and the soaks pass.
+2. **Steam peer to peer transport.** Real games between machines, wired through Steam's networking:
+   - Messages over `ISteamNetworkingMessages` (in the `steamworks` crate we already use, behind the `steam`
+     feature): unreliable sends suit the session (it resends what matters itself), and Steam does the NAT
+     punching and relay fallback. Check what the `steamworks` 0.11 crate exposes; the raw bindings are there if
+     not.
+   - A Steam lobby is the session: the lobby owner is peer 0 (the coordinator), lobby members map to peer ids
+     (slots), invites and joining through the Steam overlay.
+   - `NetGame` (`windows/src/net_game.rs`) sends and receives through a `UdpSocket` today: pick the transport
+     with an enum (localhost UDP or Steam), keeping UDP and the fake lag for testing on one PC and in the no-Steam
+     dev build.
+   - Testing needs two machines on two Steam accounts (one account can't message itself). Write down how to run
+     it, and keep the harness and `net_local.bat` as the everyday checks.
+   - Disconnects: Steam reports a dropped connection or a member leaving the lobby; feed that to the session
+     rather than waiting for the timeout.
+3. **The online lobby, on the Steam lobby.** Machines join through `Hello` instead of a fixed roster (the session
+   supports it), skins in the game state, what drowning does online, more than one player per machine.
+4. Then the remaining decisions above: input delay, the prediction window, pausing, host migration.
