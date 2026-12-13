@@ -71,7 +71,8 @@ class Push(unittest.TestCase):
         # p1 presses right on tick 30 into p2, who is pushed the same way on the same tick.
         push = run.first("push")
         self.assertEqual((push["tick"], push["controller"], push["by"]), (30, 2, 1))
-        self.assertEqual(run.first("hop", controller=2)["tick"], 30)
+        # Being pushed isn't a hop of your own.
+        self.assertIsNone(run.first("hop", controller=2))
 
         self.assertEqual(run.player_at(120, 1)["pos"], [10, 16])
         self.assertEqual(run.player_at(120, 2)["pos"], [11, 16])
@@ -103,11 +104,12 @@ class GameWinner(unittest.TestCase):
         self.assertEqual(run.events("death", controller=1), [])
 
         wins = run.events("round_won", controller=1)
-        self.assertEqual([w["wins"] for w in wins], [1, 2])
+        self.assertEqual([w["wins"] for w in wins], [1, 2, 3])
 
         # The third win goes straight to the winner screen, then back to the lobby.
         won = run.first("game_won")
         self.assertEqual(won["controller"], 1)
+        self.assertEqual(wins[2]["tick"], won["tick"])
         self.assertEqual(run.first("state", state="EndWinner")["tick"], won["tick"])
         lobby = run.first("state", state="Lobby")
         self.assertIsNotNone(lobby)

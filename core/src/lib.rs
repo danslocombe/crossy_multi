@@ -61,5 +61,6 @@ pub mod ring_buffer;
 pub mod math;
 pub mod bitmap;
 pub mod bot;
+pub mod events;
 
 pub use game::*;

@@ -1,5 +1,6 @@
 use crossy_multi_core::crossy_ruleset::GameConfig;
 use crossy_multi_core::map::Map;
+use crossy_multi_core::events::Event;
 use crossy_multi_core::{GameState, Input, PlayerInputs};
 use crate::checksum::{checksum, decode_state, encode_state};
 use crate::input::{frame_player_inputs, PeerId, PeerInput, PeerLife, Roster, RosterEvent, COORDINATOR, MAX_LOCAL_PLAYERS, MAX_PEERS, NEVER};
@@ -306,6 +307,12 @@ impl Session {
     // The state after a frame, while it's kept (from about the confirmed frame on).
     pub fn state_at(&self, frame : u32) -> Option<&GameState> {
         self.timeline.state_at(frame)
+    }
+
+    // What happened in a frame (core's events.rs), while it's kept (the frames after the oldest state kept). A
+    // frame's events can change until it's committed, as its state can.
+    pub fn events_at(&self, frame : u32) -> Option<&[Event]> {
+        self.timeline.events_at(frame)
     }
 
     pub fn lives(&self) -> &[PeerLife] {

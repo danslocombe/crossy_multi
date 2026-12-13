@@ -1,6 +1,7 @@
 use crossy_multi_core::{crossy_ruleset::{CrossyRulesetFST, GameConfig, RulesState}, map::RowType, math::V2, ring_buffer::RingBuffer, CoordPos, Input, PlayerId, PlayerInputs, Pos, TICKS_PER_SECOND};
 use crossy_multi_core::GameState;
 use crossy_multi_core::map::Map;
+use crossy_multi_core::events::Event;
 use crossy_rollback::Timeline;
 use crate::net_game::NetGame;
 use crate::{audio::{self, g_music_volume}, dan_lerp, entities::{self, create_dust, Entity, EntityContainer, EntityManager, IsEntity, OutfitSwitcher, PropController}, gamepad_pressed, hex_color, key_pressed, lerp_color_rgba, pause::{Pause, PauseResult}, player_local::{PlayerInputController, PlayerLocal, Skin}, rope::NodeType, sprites, title_screen::{self, ActorController, TitleScreen}, to_vector2, BLACK, WHITE};
@@ -199,6 +200,15 @@ impl Client {
     // Generated ahead of the present (the predicted present in a networked game), so it has every row either reads.
     pub fn map(&self) -> &Map {
         self.timeline.map()
+    }
+
+    // What happened in a frame (core's events.rs), while it's kept: in a local game the present, in a networked one
+    // the frames from about the confirmed frame on (a frame's events can change until it's committed).
+    pub fn events_at(&self, frame: u32) -> Option<&[Event]> {
+        match &self.net {
+            Some(net) => net.session.events_at(frame),
+            None => self.timeline.events_at(frame),
+        }
     }
 
     pub fn new(debug: bool, seed: &str) -> Self {

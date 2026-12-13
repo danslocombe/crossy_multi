@@ -194,8 +194,10 @@ def format_event(e):
         detail = "%s (player %d)" % (t, e["player_id"])
     elif t == "hop":
         detail = "hop %s->%s" % (format_pos(e["from"]), format_pos(e["to"]))
+    elif t == "slide":
+        detail = "slide %s->%s" % (format_pos(e["from"]), format_pos(e["to"]))
     elif t == "push":
-        detail = "pushed by p%d" % e["by"]
+        detail = "pushed by %s" % ("p%d" % e["by"] if e["by"] is not None else "?")
     elif t == "death":
         detail = "death %s %s" % (e["cause"], format_pos(e["pos"]))
         if e.get("moving_to") is not None:

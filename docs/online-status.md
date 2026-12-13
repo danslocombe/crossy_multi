@@ -61,17 +61,23 @@ Concerns from the review, in the order I'd tackle them:
    Terminology: "complete" (the last frame with every input) is now "committed" everywhere, and the reactions'
    "certain pass" the "committed pass" (`Session::committed_frame`, `net_outcomes committed|predicted`).
 3. Half the effects still diff ticks: lobby and round transitions (`StateTransition`), countdown numbers and "go",
-   crowns, outfit switching (also client-only state). Move them to reactions.
-4. "What counts as an event" exists twice (the client's reactions and the harness's `frame_events`). Decide
-   whether core emits per-frame events (one definition for client, harness and functional test JSON), or the
-   client keeps diffing.
-5. Chained hops (land and hop again the same frame) get no sound or dust (as before; now visible).
+   crowns, outfit switching (also client-only state). Move them to reactions on core's events (`RoundCountdown`,
+   `RoundStarted`, `RoundWon`, `BackToLobby` are already emitted for it).
+4. ~~Where events come from~~ (done): core emits them (`core/src/events.rs`), knowing nothing about networking:
+   write-only, not in `GameState`, kept per frame by `Timeline`. The client's reactions (with a `policy` per kind:
+   committed or speculative), the harness and the functional tests' JSON all read them: one definition. See
+   `docs/reactions.md`. Every scene's states and captures identical; the JSON changed only where comparing states
+   had been wrong (a pushed player's extra `hop`, the game's last `round_won`, lobby drownings now a `death`, new
+   `slide`s).
+5. ~~Chained hops get no sound or dust~~ (done): a hop on the landing tick is a `Hop` event like any other.
 
 ## Decided
 
 - **Online play is full rollback**, not Remote Play only.
 - **Transport: Steam peer to peer.** Steam's networking punches through NAT between the players' machines and
   falls back to its relays when it can't; invites and the roster come from a Steam lobby. No server of our own.
+- **Events come from core**, as an output of the simulation that core never reads back; core knows nothing about
+  rollback. The client decides per kind of event when its effects show (`policy` in `windows/src/reactions.rs`).
 
 ## Decisions waiting on you
 
@@ -79,7 +85,6 @@ From `docs/next-steps.md` ("Online play (rollback): decisions needed") and since
 
 - The "when to commit to UI" rule: movement predicted, outcomes once committed. Agreed in discussion; your own death
   waits too (a push can save you).
-- Where events come from: core-emitted or diffed (point 4 above). To discuss.
 - Late speculative effects: a system for delaying or skipping them, to design carefully.
 - Round changeover: a transition, and no scene change until it's committed (the rule's in; the transition isn't).
 - Later: skins as game state, the online lobby (drowning removes a toad for good today), input delay, the
@@ -88,8 +93,8 @@ From `docs/next-steps.md` ("Online play (rollback): decisions needed") and since
 
 ## Next steps
 
-1. **Clean up `reactions` and merge it.** The small fixes (1) and `view()`/`committed()` (2) are done; then the
-   remaining transitions (3), with the events decision (4). Merge into `main` once the local game's captures are explained
+1. **Clean up `reactions` and merge it.** The small fixes (1), `view()`/`committed()` (2), core events (4) and
+   chained hops (5) are done; then the remaining transitions (3), with the events decision (4). Merge into `main` once the local game's captures are explained
    and the soaks pass.
 2. **Steam peer to peer transport.** Real games between machines, wired through Steam's networking:
    - Messages over `ISteamNetworkingMessages` (in the `steamworks` crate we already use, behind the `steam`

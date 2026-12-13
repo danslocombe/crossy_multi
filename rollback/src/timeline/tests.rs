@@ -2,6 +2,7 @@ use super::*;
 use crossy_multi_core::crossy_ruleset::GameConfig;
 use crossy_multi_core::{CoordPos, Input};
 use crate::checksum::checksum;
+use crossy_multi_core::events::Event;
 
 const SEED : u32 = 99;
 
@@ -125,4 +126,54 @@ fn changes_to_the_top_state_are_kept_in_the_history() {
     timeline.correct_inputs(6, &PlayerInputs::default());
     timeline.replay();
     assert!(timeline.top_state().rules_state.config.invincible);
+}
+
+#[test]
+fn a_frames_events_are_the_reference_runs_once_its_inputs_are_corrected() {
+    let lag = 6;
+    let mut timeline = Timeline::new(start_state(), Map::exact_seed(SEED), 8);
+    let mut reference = Sim::new(start_state(), Map::exact_seed(SEED));
+    // The reference's events in each frame (index = frame).
+    let mut reference_events : Vec<Vec<Event>> = vec![Vec::new()];
+    let mut hops = 0;
+
+    for frame in 1..=1500u32 {
+        let known_up_to = frame.saturating_sub(lag);
+        if known_up_to >= 1 {
+            timeline.correct_inputs(known_up_to, &predicted_inputs(known_up_to, known_up_to));
+        }
+        timeline.replay();
+        if known_up_to >= 1 {
+            assert_eq!(timeline.events_at(known_up_to).unwrap(), &reference_events[known_up_to as usize][..], "frame {}", known_up_to);
+        }
+
+        timeline.tick(predicted_inputs(frame, known_up_to));
+        reference.tick(true_inputs(frame));
+        for event in reference.events.iter() {
+            if let Event::Hop { .. } = event {
+                hops += 1;
+            }
+        }
+        reference_events.push(reference.events.clone());
+    }
+
+    // Players hopped, so there were events to get right.
+    assert!(hops > 0);
+}
+
+#[test]
+fn a_shown_state_keeps_nothing_before_it() {
+    let mut timeline = Timeline::new(start_state(), Map::exact_seed(SEED), 8);
+    for frame in 1..=20u32 {
+        timeline.tick(true_inputs(frame));
+    }
+    let mut other = Sim::new(start_state(), Map::exact_seed(SEED));
+    for frame in 1..=30u32 {
+        other.tick(true_inputs(frame));
+    }
+
+    timeline.show_state(&other.state);
+    assert_eq!(timeline.top_frame(), 30);
+    assert!(timeline.state_at(29).is_none());
+    assert!(timeline.events_at(30).is_none());
 }

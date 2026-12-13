@@ -159,17 +159,20 @@ startup.
 ```
 
 - Players are keyed by `controller` (the track number), which is how tests think; `player_id` is also given.
-- `events` are found by comparing the client's view before and after each tick (no `core` changes):
+- `events`: what happened in the game comes from core's events (`crossy_multi_core::events`, see
+  `docs/reactions.md`) of each newly committed frame; what only the client knows (the state shown, the title,
+  joins and leaves by controller, skins) from comparing snapshots of the client before and after each tick:
 
 | Type | Fields | When |
 |---|---|---|
 | `state` | `state`, `round` | The rules state (`Lobby`, `RoundWarmup`, `Round`, `RoundCooldown`, `EndWinner`, `EndAllLeft`) or round changes. |
 | `join` / `leave` | `controller`, `player_id` | A controller's player appears / is removed (lobby drowning, leaving). |
-| `hop` | `controller`, `from`, `to` | A player starts a move. |
-| `push` | `controller`, `by` | A player starts being pushed. |
-| `death` | `controller`, `cause` (`road`, `river`, `screen`, `log`, `other`), `pos`, `moving_to` | A player's alive state becomes dead. Mid-hop, core checks cars at the hop's target while the position only changes on landing, so a car death mid-hop has `pos` the row left and `moving_to` the row the car was on. `log`: carried off the edge on a log. |
-| `round_won` | `controller`, `wins` | A player's win count goes up. |
-| `game_won` | `controller` | `EndWinner`. |
+| `hop` | `controller`, `from`, `to` | A player hops by input (also straight after landing). `null` for a position that isn't a tile (a log). Being pushed isn't a hop. |
+| `slide` | `controller`, `from`, `to` | A hop landed on ice and the player slides on. |
+| `push` | `controller`, `by` | A player is pushed by another's hop. |
+| `death` | `controller`, `cause` (`road`, `river`, `screen`, `log`), `pos`, `moving_to` | A player dies (core's `kill_cause`), including drowning in the lobby (with a `leave`, and null `pos`). Mid-hop, core checks cars at the hop's target while the position only changes on landing, so a car death mid-hop has `pos` the row left and `moving_to` the row the car was on. `log`: carried off the edge on a log. |
+| `round_won` | `controller`, `wins` | A round's survivor wins it (the game's last round too). |
+| `game_won` | `controller` | A player has won enough rounds. |
 | `skin` | `controller`, `skin` | A player's skin changes (outfit switcher). |
 | `title_left` | | The title screen goes away. |
 

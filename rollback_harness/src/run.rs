@@ -3,6 +3,7 @@ use crossy_rollback::crossy_multi_core::crossy_ruleset::{AliveState, CrossyRules
 use crossy_rollback::crossy_multi_core::map::Map;
 use crossy_rollback::crossy_multi_core::player::MoveState;
 use crossy_rollback::crossy_multi_core::sim::Sim;
+use crossy_rollback::crossy_multi_core::events::Event;
 use crossy_rollback::crossy_multi_core::{CoordPos, GameState, Input, PlayerId, PlayerInputs, Pos};
 use crossy_rollback::{checksum, ConfirmedInputs, Message, PeerId, PeerInput, ReactionCursor, Roster, Session, SessionConfig, SessionStats, COORDINATOR, MAX_LOCAL_PLAYERS};
 
@@ -197,9 +198,9 @@ pub fn run(scenario : &Scenario) -> Report {
     // Each peer's committed frames as they were first seen, (frame, checksum), until they're confirmed.
     let mut committed_seen : Vec<Vec<(u32, u64)>> = vec![Vec::new(); peer_count];
     // What each peer's committed reactions would see (docs/reactions.md): the cursor (from when it's in the session)
-    // and the events on the frame pairs it gave, (frame, kind, player).
+    // and the events of the frames it gave, (frame, event).
     let mut cursors : Vec<Option<ReactionCursor>> = vec![None; peer_count];
-    let mut reacted : Vec<Vec<(u32, u8, u8)>> = vec![Vec::new(); peer_count];
+    let mut reacted : Vec<Vec<(u32, Event)>> = vec![Vec::new(); peer_count];
 
     let mut started_at = Vec::with_capacity(peer_count);
     let mut stops_at = Vec::with_capacity(peer_count);
@@ -298,8 +299,10 @@ pub fn run(scenario : &Scenario) -> Report {
             }
             if let Some(cursor) = cursors[p].as_mut() {
                 for f in cursor.committed_frames(committed) {
-                    if let (Some(prev), Some(next)) = (sessions[p].state_at(f - 1), sessions[p].state_at(f)) {
-                        frame_events(prev, next, &mut reacted[p]);
+                    if let Some(events) = sessions[p].events_at(f) {
+                        for event in events.iter() {
+                            reacted[p].push((f, *event));
+                        }
                     }
                 }
             }
@@ -487,32 +490,9 @@ fn move_target(player : &crossy_rollback::crossy_multi_core::player::PlayerState
     }
 }
 
-// Event kinds for reactions.
-const EVENT_HOP : u8 = 1;
-const EVENT_DEATH : u8 = 2;
-const EVENT_ROUND_END : u8 = 3;
-
-// What a client's reactions react to between two consecutive frames (windows/src/reactions.rs diffs the same):
-// hops starting, deaths, the round's last moments starting. (next's frame, kind, player).
-fn frame_events(prev : &GameState, next : &GameState, events : &mut Vec<(u32, u8, u8)>) {
-    for (id, player) in next.player_states.iter() {
-        if let (MoveState::Moving(_), Some(before)) = (player.move_state, prev.player_states.get(id)) {
-            if matches!(before.move_state, MoveState::Stationary) {
-                events.push((next.frame_id, EVENT_HOP, id.0));
-            }
-        }
-        if prev.rules_state.fst.get_player_alive(id) == AliveState::Alive && next.rules_state.fst.get_player_alive(id) == AliveState::Dead {
-            events.push((next.frame_id, EVENT_DEATH, id.0));
-        }
-    }
-    if let (CrossyRulesetFST::Round(_), CrossyRulesetFST::RoundCooldown(_)) = (&prev.rules_state.fst, &next.rules_state.fst) {
-        events.push((next.frame_id, EVENT_ROUND_END, 0));
-    }
-}
-
-// Every peer's committed reactions saw exactly the reference run's events over the frames they covered, once each, in
-// order (unless someone left: removing a peer can change a committed frame).
-fn check_reactions(cursors : &[Option<ReactionCursor>], reacted : &[Vec<(u32, u8, u8)>], checker : &mut Checker) {
+// Every peer's committed reactions saw exactly the reference run's events (core's events.rs) over the frames they
+// covered, once each, in order (unless someone left: removing a peer can change a committed frame).
+fn check_reactions(cursors : &[Option<ReactionCursor>], reacted : &[Vec<(u32, Event)>], checker : &mut Checker) {
     if checker.failure.is_some() || checker.leaves > 0 {
         return;
     }
@@ -645,8 +625,8 @@ struct Checker {
     inputs : Vec<PlayerInputs>,
     sums : Vec<u64>,
     failure : Option<String>,
-    // The reference run's reaction events, (frame, kind, player) (frame_events).
-    events : Vec<(u32, u8, u8)>,
+    // The reference run's events, (frame, event).
+    events : Vec<(u32, Event)>,
     rounds : u32,
     deaths : u32,
     pushes : u32,
@@ -703,7 +683,9 @@ impl Checker {
         self.inputs.push(confirmed.inputs.clone());
         self.reference.tick(confirmed.inputs.clone());
         self.sums.push(checksum(&self.reference.state));
-        frame_events(&before, &self.reference.state, &mut self.events);
+        for event in self.reference.events.iter() {
+            self.events.push((self.reference.state.frame_id, *event));
+        }
         self.count_events(&before, &confirmed.inputs);
     }
 

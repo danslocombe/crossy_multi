@@ -10,6 +10,7 @@
 use std::collections::BTreeMap;
 
 use crossy_multi_core::{crossy_ruleset::{AliveState, CrossyRulesetFST}, map::RowType, player::MoveState, PlayerId, Pos};
+use crossy_multi_core::events::{DeathCause, Event};
 use serde_json::{json, Value};
 
 use crate::{client::Client, input::JOIN_ORDER, scene::{self, CaptureSpec, Mark, MarkTracker, Scene}, scripted_input};
@@ -182,7 +183,6 @@ struct Snapshot {
     title: bool,
     // One per controller, None if it has no player.
     players: Vec<Option<PlayerSnapshot>>,
-    winner: Option<usize>,
     corpses: usize,
     crowns: usize,
 }
@@ -212,15 +212,20 @@ struct CaptureRequest {
     done: bool,
 }
 
-// The events between one tick and the next, from snapshots of the client. Call step after every Client::tick.
+// The events between one tick and the next: what happened in the game (hops, pushes, deaths, rounds won...) from
+// the simulation's events (core's events.rs) of each newly committed frame, and what only the client knows (the
+// state shown, the title, joins and leaves by controller, skins) from snapshots of the client. Call step after every
+// Client::tick.
 pub struct EventWatcher {
     controllers: usize,
     prev: Option<Snapshot>,
+    // The last frame whose simulation events have been recorded.
+    last_frame: Option<u32>,
 }
 
 impl EventWatcher {
     pub fn new(controllers: usize) -> Self {
-        Self { controllers, prev: None }
+        Self { controllers, prev: None, last_frame: None }
     }
 
     // This tick's events (JSON, as in the test output).
@@ -231,7 +236,27 @@ impl EventWatcher {
 
     fn step_snapshot(&mut self, tick: i64, client: &Client) -> (Vec<Value>, Snapshot) {
         let now = take_snapshot(client, self.controllers);
-        let events = record_events(self.prev.as_ref(), tick, client, &now);
+        let mut events = record_events(self.prev.as_ref(), tick, &now);
+
+        // A new game (a new timeline) starts its frames again.
+        let committed = client.committed().frame_id;
+        let mut from = committed;
+        if let Some(last) = self.last_frame {
+            if last <= committed {
+                from = last + 1;
+            }
+        }
+        for f in from..=committed {
+            if let Some(frame_events) = client.events_at(f) {
+                for event in frame_events.iter() {
+                    if let Some(json) = event_json(event, tick, client, self.controllers, self.prev.as_ref(), &now) {
+                        events.push(json);
+                    }
+                }
+            }
+        }
+        self.last_frame = Some(committed);
+
         self.prev = Some(now.clone());
         (events, now)
     }
@@ -496,18 +521,12 @@ fn take_snapshot(client: &Client, controllers: usize) -> Snapshot {
         players.push(player);
     }
 
-    let mut winner = None;
-    if let CrossyRulesetFST::EndWinner(state) = fst {
-        winner = controller_for_player(client, controllers, state.winner_id);
-    }
-
     Snapshot {
         state: state_name(fst),
         round: fst.get_round_id(),
         screen_y: fst.get_screen_y(),
         title: client.title_screen.is_some(),
         players,
-        winner,
         corpses: client.entities.corpses.inner.len(),
         crowns: client.entities.crowns.inner.len(),
     }
@@ -537,25 +556,76 @@ fn record_map_rows(run: &mut TestRun, client: &Client, snapshot: &Snapshot) {
     }
 }
 
-// Why a player died, mirroring core's should_kill.
-fn death_cause(client: &Client, snapshot: &Snapshot, player: &PlayerSnapshot) -> &'static str {
-    if player.on_log {
-        return "log";
+fn death_cause_name(cause: DeathCause) -> &'static str {
+    match cause {
+        DeathCause::Car => "road",
+        DeathCause::River => "river",
+        DeathCause::CarriedOff => "log",
+        DeathCause::BelowScreen => "screen",
     }
+}
 
-    let Some((_, y)) = player.pos else {
-        return "other";
-    };
-
-    // core: SCREEN_SIZE (20 rows) + SCREEN_KILL_BUFFER (4).
-    if y > snapshot.screen_y + 20 + 4 {
-        return "screen";
+// A tile position as JSON: null for anything else (on a log).
+fn tile_json(pos: Pos) -> Value {
+    match pos {
+        Pos::Coord(p) => json!([p.x, p.y]),
+        _ => Value::Null,
     }
+}
 
-    match client.map().get_row(snapshot.round, y).row_type {
-        RowType::River(_) | RowType::LobbyRiver => "river",
-        RowType::Road(_) => "road",
-        _ => "other",
+// The controller of a player in an event: bound now, or in the last snapshot (a toad drowned in the lobby is
+// removed, and unbound, the tick it drowns).
+fn event_controller(client: &Client, controllers: usize, prev: Option<&Snapshot>, id: PlayerId) -> Option<usize> {
+    if let Some(controller) = controller_for_player(client, controllers, id) {
+        return Some(controller);
+    }
+    let prev = prev?;
+    for player in prev.players.iter() {
+        if let Some(player) = player {
+            if player.player_id == id.0 {
+                return Some(player.controller);
+            }
+        }
+    }
+    None
+}
+
+// A simulation event as JSON, for a player on one of the run's controllers (or the game); None for anyone else's.
+// Deaths carry where the player is in the snapshot after them (mid-hop, core checks cars at the hop's target; the
+// position only changes on landing), or nulls for a toad removed as it drowned in the lobby.
+fn event_json(event: &Event, tick: i64, client: &Client, controllers: usize, prev: Option<&Snapshot>, now: &Snapshot) -> Option<Value> {
+    match event {
+        Event::Hop { player, from, to, .. } => {
+            let controller = event_controller(client, controllers, prev, *player)?;
+            Some(json!({ "tick": tick, "type": "hop", "controller": controller, "from": tile_json(*from), "to": tile_json(*to) }))
+        }
+        Event::Slide { player, from, to } => {
+            let controller = event_controller(client, controllers, prev, *player)?;
+            Some(json!({ "tick": tick, "type": "slide", "controller": controller, "from": tile_json(*from), "to": tile_json(*to) }))
+        }
+        Event::Pushed { player, by, .. } => {
+            let controller = event_controller(client, controllers, prev, *player)?;
+            Some(json!({ "tick": tick, "type": "push", "controller": controller, "by": event_controller(client, controllers, prev, *by) }))
+        }
+        Event::Death { player, cause } => {
+            let controller = event_controller(client, controllers, prev, *player)?;
+            let mut pos = Value::Null;
+            let mut moving_to = Value::Null;
+            if let Some(Some(snapshot)) = now.players.get(controller - 1) {
+                pos = pos_json(snapshot.pos);
+                moving_to = pos_json(snapshot.moving_to);
+            }
+            Some(json!({ "tick": tick, "type": "death", "controller": controller, "cause": death_cause_name(*cause), "pos": pos, "moving_to": moving_to }))
+        }
+        Event::RoundWon { player, wins } => {
+            let controller = event_controller(client, controllers, prev, *player)?;
+            Some(json!({ "tick": tick, "type": "round_won", "controller": controller, "wins": wins }))
+        }
+        Event::GameWon { player } => {
+            let controller = event_controller(client, controllers, prev, *player)?;
+            Some(json!({ "tick": tick, "type": "game_won", "controller": controller }))
+        }
+        Event::RoundCountdown { .. } | Event::RoundStarted { .. } | Event::RoundEnded { .. } | Event::BackToLobby => None,
     }
 }
 
@@ -566,8 +636,8 @@ fn pos_json(pos: Option<(i32, i32)>) -> Value {
     }
 }
 
-// The events between prev and now.
-fn record_events(prev: Option<&Snapshot>, tick: i64, client: &Client, now: &Snapshot) -> Vec<Value> {
+// The client's events between prev and now (the simulation's are event_json).
+fn record_events(prev: Option<&Snapshot>, tick: i64, now: &Snapshot) -> Vec<Value> {
     let mut events = Vec::new();
 
     let state_changed = match prev {
@@ -606,60 +676,10 @@ fn record_events(prev: Option<&Snapshot>, tick: i64, client: &Client, now: &Snap
             continue;
         };
 
-        let was_moving = match before {
-            Some(b) => b.moving,
-            None => false,
-        };
-        if a.moving && !was_moving {
-            let from = match before {
-                Some(b) => b.pos,
-                None => a.pos,
-            };
-            events.push(json!({ "tick": tick, "type": "hop", "controller": controller, "from": pos_json(from), "to": pos_json(a.moving_to) }));
-        }
-
-        let was_pushed = match before {
-            Some(b) => b.pushed_by.is_some(),
-            None => false,
-        };
-        if let Some(by) = a.pushed_by {
-            if !was_pushed {
-                events.push(json!({ "tick": tick, "type": "push", "controller": controller, "by": by }));
-            }
-        }
-
-        let was_dead = match before {
-            Some(b) => b.alive == "Dead",
-            None => false,
-        };
-        if a.alive == "Dead" && !was_dead {
-            let cause = death_cause(client, now, a);
-            // Mid-hop, core checks cars at the hop's target; the position only changes on landing.
-            events.push(json!({ "tick": tick, "type": "death", "controller": controller, "cause": cause, "pos": pos_json(a.pos), "moving_to": pos_json(a.moving_to) }));
-        }
-
-        let wins_before = match before {
-            Some(b) => b.wins,
-            None => 0,
-        };
-        if a.wins > wins_before {
-            events.push(json!({ "tick": tick, "type": "round_won", "controller": controller, "wins": a.wins }));
-        }
-
         if let Some(b) = before {
             if b.skin != a.skin && !b.skin.is_empty() {
                 events.push(json!({ "tick": tick, "type": "skin", "controller": controller, "skin": a.skin }));
             }
-        }
-    }
-
-    if let Some(w) = now.winner {
-        let had_winner = match prev {
-            Some(p) => p.winner.is_some(),
-            None => false,
-        };
-        if !had_winner {
-            events.push(json!({ "tick": tick, "type": "game_won", "controller": w }));
         }
     }
 

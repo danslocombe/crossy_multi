@@ -4,6 +4,7 @@ use crate::game::{PlayerId, Pos, CoordPos, TICKS_PER_SECOND};
 use crate::player::PlayerState;
 use crate::player_id_map::PlayerIdMap;
 use crate::map::{Map, RowType};
+use crate::events::{DeathCause, Event};
 
 #[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq)]
 pub struct GameConfig {
@@ -132,8 +133,9 @@ use CrossyRulesetFST::*;
 
 impl RulesState
 {
-    pub fn tick(&self, frame_id : u32, player_states : &mut PlayerIdMap<PlayerState>, map : &Map) -> Self {
-        let new_fst = self.fst.tick(frame_id, player_states, map, &self.config);
+    // events: what happened, added to (see events.rs).
+    pub fn tick(&self, frame_id : u32, player_states : &mut PlayerIdMap<PlayerState>, map : &Map, events : &mut Vec<Event>) -> Self {
+        let new_fst = self.fst.tick(frame_id, player_states, map, &self.config, events);
 
         if (self.fst.in_lobby() && !new_fst.in_lobby())
         {
@@ -166,7 +168,7 @@ impl CrossyRulesetFST
         }
     }
 
-    pub fn tick(&self, frame_id : u32, player_states : &mut PlayerIdMap<PlayerState>, map : &Map, game_config : &GameConfig) -> Self {
+    pub fn tick(&self, frame_id : u32, player_states : &mut PlayerIdMap<PlayerState>, map : &Map, game_config : &GameConfig, events : &mut Vec<Event>) -> Self {
         match self {
             Lobby{time_with_all_players_in_ready_zone, raft_pos} => {
 
@@ -184,6 +186,7 @@ impl CrossyRulesetFST
 
                 for kill in to_kill {
                     player_states.remove(kill);
+                    events.push(Event::Death { player : kill, cause : DeathCause::River });
                 }
 
                 let bypass = game_config.bypass_lobby && player_states.count_populated() > 0;
@@ -204,6 +207,7 @@ impl CrossyRulesetFST
                             let alive_states = PlayerIdMap::seed_from(player_states, AliveState::Alive);
                             reset_positions(player_states, ResetPositionTarget::RacePositions);
 
+                            events.push(Event::RoundCountdown { round_id : 1 });
                             RoundWarmup(WarmupState {
                                 win_counts,
                                 alive_states,
@@ -246,6 +250,7 @@ impl CrossyRulesetFST
                     }
                     _ => {
                         let alive_states = PlayerIdMap::seed_from(player_states, AliveState::Alive);
+                        events.push(Event::RoundStarted { round_id : state.round_id });
                         Round(RoundState {
                             screen_y : 0,
                             alive_states,
@@ -268,12 +273,13 @@ impl CrossyRulesetFST
                 new_state.screen_y = update_screen_y(new_state.screen_y, player_states, &new_state.alive_states);
 
                 if !game_config.invincible {
-                    kill_players(frame_id, new_state.round_id, &mut new_state.alive_states, map, player_states, new_state.screen_y, self);
+                    kill_players(frame_id, new_state.round_id, &mut new_state.alive_states, map, player_states, new_state.screen_y, self, events);
                 }
 
                 let alive_player_count = new_state.alive_states.iter().filter(|(_, x)| **x == AliveState::Alive).count();
 
                 if (alive_player_count < game_config.minimum_players as usize) {
+                    events.push(Event::RoundEnded { round_id : new_state.round_id, winner : first_alive(&new_state.alive_states) });
                     RoundCooldown(CooldownState {
                         remaining_ticks : COOLDOWN_TICKS,
                         round_state : new_state,
@@ -288,7 +294,7 @@ impl CrossyRulesetFST
                 new_state.round_state.alive_states.seed_missing(player_states, AliveState::NotInGame);
                 new_state.round_state.screen_y = update_screen_y(new_state.round_state.screen_y, player_states, &new_state.round_state.alive_states);
                 if !game_config.invincible {
-                    kill_players(frame_id, state.round_state.round_id, &mut new_state.round_state.alive_states, map, player_states, new_state.round_state.screen_y, &self);
+                    kill_players(frame_id, state.round_state.round_id, &mut new_state.round_state.alive_states, map, player_states, new_state.round_state.screen_y, &self, events);
                 }
 
                 match state.remaining_ticks.checked_sub(1) {
@@ -307,9 +313,11 @@ impl CrossyRulesetFST
                         if let Some(winner_id) = winner {
                             let new_count = win_counts.get(winner_id).copied().unwrap_or(0) + 1;
                             debug_log!("Going to next round, winner player={:?} count={}", winner_id, new_count);
+                            events.push(Event::RoundWon { player : winner_id, wins : new_count });
                             if (new_count >= game_config.required_win_count) {
                                 debug_log!("Going to end state");
                                 reset_positions(player_states, ResetPositionTarget::LobbyPositions);
+                                events.push(Event::GameWon { player : winner_id });
                                 return EndWinner(EndWinnerState::new(winner_id));
                             }
                             win_counts.set(winner_id, new_count);
@@ -320,6 +328,7 @@ impl CrossyRulesetFST
                         win_counts.seed_missing(player_states, 0);
                         reset_positions(player_states, ResetPositionTarget::RacePositions);
 
+                        events.push(Event::RoundCountdown { round_id : new_state.round_state.round_id + 1 });
                         RoundWarmup(WarmupState {
                             remaining_ticks : COUNTDOWN_TICKS,
                             full_ticks: COUNTDOWN_TICKS,
@@ -341,6 +350,7 @@ impl CrossyRulesetFST
                     _ => {
                         // Reset to lobby
                         reset_positions(player_states, ResetPositionTarget::LobbyPositions);
+                        events.push(Event::BackToLobby);
                         Self::start()
                     }
                 }
@@ -355,6 +365,7 @@ impl CrossyRulesetFST
                     _ => {
                         // Reset to lobby
                         reset_positions(player_states, ResetPositionTarget::LobbyPositions);
+                        events.push(Event::BackToLobby);
                         Self::start()
                     }
                 }
@@ -504,22 +515,26 @@ fn update_screen_y(mut screen_y : i32, player_states : &PlayerIdMap<PlayerState>
     screen_y
 }
 
-// Whether the rules kill this player this tick: in a river, hit by a car (at where they're hopping to, to be
-// generous), carried off the screen on a log, or fallen off the bottom of the screen. Only reads, so bots can ask
-// about future ticks.
-pub fn should_kill(frame_id : u32, round_id : u8, map : &Map, player_state : &PlayerState, screen_y : i32, ruleset_fst: &CrossyRulesetFST) -> bool{
+// Whether the rules kill this player this tick (kill_cause). Only reads, so bots can ask about future ticks.
+pub fn should_kill(frame_id : u32, round_id : u8, map : &Map, player_state : &PlayerState, screen_y : i32, ruleset_fst: &CrossyRulesetFST) -> bool {
+    kill_cause(frame_id, round_id, map, player_state, screen_y, ruleset_fst).is_some()
+}
+
+// Why the rules kill this player this tick, if they do: in a river, hit by a car (at where they're hopping to, to be
+// generous), carried off the screen on a log, or fallen off the bottom of the screen.
+pub fn kill_cause(frame_id : u32, round_id : u8, map : &Map, player_state : &PlayerState, screen_y : i32, ruleset_fst: &CrossyRulesetFST) -> Option<DeathCause> {
     // TODO also check position you are moving to
     //if let Stationary = player_state.move_state {
         match &player_state.pos {
             Pos::Coord(coord_pos) => {
                 let CoordPos{x : _x, y} = *coord_pos;
                 if y > screen_y + crate::SCREEN_SIZE + SCREEN_KILL_BUFFER {
-                    return true;
+                    return Some(DeathCause::BelowScreen);
                 }
 
                 let row = map.get_row(round_id, y);
                 if let RowType::River(_) = row.row_type {
-                    return true;
+                    return Some(DeathCause::River);
                 }
 
                 let mut coord_pos_to_check_car_collision = *coord_pos;
@@ -533,15 +548,18 @@ pub fn should_kill(frame_id : u32, round_id : u8, map : &Map, player_state : &Pl
                 }
 
                 if map.collides_car(frame_id, round_id, coord_pos_to_check_car_collision) {
-                    return true;
+                    return Some(DeathCause::Car);
                 }
 
-                false
+                None
             },
             Pos::Lillipad(lillypad_id) => {
                 let precise_pos = map.get_lillipad_screen_x(frame_id, lillypad_id, ruleset_fst);
                 const KILL_OFF_MAP_THRESH : f64 = 2.5;
-                precise_pos < -KILL_OFF_MAP_THRESH || precise_pos > (160.0 / 8.0 + KILL_OFF_MAP_THRESH)
+                if precise_pos < -KILL_OFF_MAP_THRESH || precise_pos > (160.0 / 8.0 + KILL_OFF_MAP_THRESH) {
+                    return Some(DeathCause::CarriedOff);
+                }
+                None
             },
             _ => {
                 unreachable!()
@@ -550,7 +568,7 @@ pub fn should_kill(frame_id : u32, round_id : u8, map : &Map, player_state : &Pl
     //}
 }
 
-fn kill_players(frame_id : u32, round_id : u8, alive_states : &mut PlayerIdMap<AliveState>, map : &Map, player_states : &mut PlayerIdMap<PlayerState>, screen_y : i32, ruleset_fst: &CrossyRulesetFST) {
+fn kill_players(frame_id : u32, round_id : u8, alive_states : &mut PlayerIdMap<AliveState>, map : &Map, player_states : &mut PlayerIdMap<PlayerState>, screen_y : i32, ruleset_fst: &CrossyRulesetFST, events : &mut Vec<Event>) {
     for id in player_states.valid_ids() {
         let alive = alive_states.get_copy(id).unwrap_or(AliveState::NotInGame);
         if (alive != AliveState::Alive) {
@@ -558,9 +576,10 @@ fn kill_players(frame_id : u32, round_id : u8, alive_states : &mut PlayerIdMap<A
         }
 
         let player_state = player_states.get(id).unwrap();
-        if should_kill(frame_id, round_id, map, player_state, screen_y, ruleset_fst) {
+        if let Some(cause) = kill_cause(frame_id, round_id, map, player_state, screen_y, ruleset_fst) {
             debug_log!("Killing {:?} at {:?}", id, player_state.pos);
             alive_states.set(id, AliveState::Dead);
+            events.push(Event::Death { player : id, cause });
         }
     }
 }
@@ -590,6 +609,16 @@ pub fn player_in_lobby_ready_zone(player : &PlayerState) -> bool {
     else {
         false
     }
+}
+
+// The first player alive, if any: a round's winner once it's down to one.
+fn first_alive(alive_states : &PlayerIdMap<AliveState>) -> Option<PlayerId> {
+    for (id, alive) in alive_states.iter() {
+        if *alive == AliveState::Alive {
+            return Some(id);
+        }
+    }
+    None
 }
 
 // @Dedup

@@ -50,8 +50,9 @@ class LobbyDrown(unittest.TestCase):
         self.assertGreater(leave["tick"], last_hop["tick"])
         self.assertLessEqual(leave["tick"], last_hop["tick"] + 10)
         self.assertEqual(run.state_at(120)["players"], [])
-        # Lobby drownings are removals, not deaths.
-        self.assertEqual(run.events("death"), [])
+        # Drowned in the lobby: a death in the river, and removed from the game the same tick.
+        deaths = run.events("death")
+        self.assertEqual([(d["controller"], d["cause"], d["tick"]) for d in deaths], [(1, "river", leave["tick"])])
 
 
 class LobbyRaftStart(unittest.TestCase):
