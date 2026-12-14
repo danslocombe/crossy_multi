@@ -1,5 +1,5 @@
 use crossy_multi_core::{bot::{Bot, BotSearch}, crossy_ruleset::{AliveState, CrossyRulesetFST}, map::RowType, math::V2, player::{PlayerStatePublic, MOVE_TICKS}, player_id_map::MAX_PLAYERS, skin::{PlayerSkin, ALL_SKINS}, GameState, Input, Join, PlayerId, PlayerInputs, Pos};
-use crossy_rollback::Timeline;
+use crossy_rollback::{PeerId, Timeline};
 use froggy_rand::FroggyRand;
 
 use crate::{audio, bigtext::BigTextController, client::VisualEffects, console, diff, entities::{Bubble, Corpse, Crown, Entity, EntityContainer, EntityType, IsEntity, OutfitSwitcher}, hop_drawing::{ConstantHop, HopDrawing}, input::InputDevice, lerp_snap, sprites};
@@ -63,9 +63,10 @@ pub struct PlayerInputController {
     // Joins asked for between ticks (console commands, bots): they go in the next tick's inputs.
     pending_joins: Vec<Join>,
 
-    // A networked game (net_game.rs) has its players from the start: pressing a button on another device doesn't
-    // join a new one.
-    pub joins_disabled: bool,
+    // The machine's peer: its slots are its players' ids (PeerId(0) in a local game).
+    pub peer: PeerId,
+    // A networked game's --net-device: only this device joins (pads reach every window on the PC).
+    pub only_device: Option<InputDevice>,
 }
 
 impl PlayerInputController {
@@ -76,7 +77,7 @@ impl PlayerInputController {
             return None;
         }
         for slot in 0..crossy_rollback::MAX_LOCAL_PLAYERS {
-            let id = crossy_rollback::player_id(crossy_rollback::COORDINATOR, slot);
+            let id = crossy_rollback::player_id(self.peer, slot);
             if !state.player_states.contains(id) && !self.is_bound(id) {
                 return Some(id);
             }
@@ -306,8 +307,13 @@ impl PlayerInputController {
             press_player(player_id, input, player_inputs, timeline, players_local);
             return;
         }
-        if input == Input::None || self.joins_disabled {
+        if input == Input::None {
             return;
+        }
+        if let Some(only) = self.only_device {
+            if only != device {
+                return;
+            }
         }
         if let Some(player_id) = self.free_player(timeline.top_state()) {
             self.bind(device, player_id);
@@ -340,7 +346,7 @@ impl PlayerInputController {
                         let pid = self.steam_input_players.inner[i].1.unwrap();
                         press_player(pid, input, &mut player_inputs, timeline, players_local);
                     }
-                    else if input != Input::None && !self.joins_disabled {
+                    else if input != Input::None && self.only_device.is_none() {
                         match (self.steam_input_players.find_next_free(), self.free_player(timeline.top_state())) {
                             (Some(i), Some(player_id)) => {
                                 self.steam_input_players.inner[i] = (controller_id, Some(player_id));

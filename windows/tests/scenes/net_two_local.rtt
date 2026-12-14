@@ -1,0 +1,9 @@
+# A networked game with two players in this window (p1 on the arrow keys, p2 on wasd, each joining with its first
+# press) against a bot in this process (start net: --net-loopback, straight into a round once all three have
+# joined). p2 presses p1's directions mirrored, starting a little later.
+seed net
+ticks 1300
+controllers 2
+start net
+p1 20w10a18w9w13w16w8w14a9w9a8w11w17a8w8w12a10w17w16w9w13w16w17w17w15a20w15d13w11w19w9w16d13d12w9a10w10d14w18w20w13w17d17d9w12d19w8w18d12a18w8d13w17w15w11w10w14a15w10d14w10a16w19a13a11w9w10w18w8d17w12w8w14w17w10w15a14a14w15a8w9w15w9w17w9w17w16w13w9w17a10w13
+p2 31w10d18w9w13w16w8w14d9w9d8w11w17d8w8w12d10w17w16w9w13w16w17w17w15d20w15a13w11w19w9w16a13a12w9d10w10a14w18w20w13w17a17a9w12a19w8w18a12d18w8a13w17w15w11w10w14d15w10a14w10d16w19d13d11w9w10w18w8a17w12w8w14w17w10w15d14d14w15d8w9w15w9w17w9w17w16w13w9w17d10w13

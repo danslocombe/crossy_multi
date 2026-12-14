@@ -17,7 +17,7 @@
 use crossy_multi_core::events::Event;
 use crossy_multi_core::map::Map;
 use crossy_multi_core::{GameState, PlayerId, Pos};
-use crossy_rollback::{FiredKeys, ReactionCursor, ReactionKey};
+use crossy_rollback::{peer_of, FiredKeys, PeerId, ReactionCursor, ReactionKey};
 use froggy_rand::FroggyRand;
 
 use crate::audio;
@@ -85,13 +85,13 @@ enum Policy {
     Speculative,
 }
 
-// How patient each kind of event is. local_player: this window's player in a networked game.
-fn policy(event: &Event, local_player: Option<PlayerId>) -> Policy {
+// How patient each kind of event is. local_peer: this window's peer in a networked game (its players are its).
+fn policy(event: &Event, local_peer: Option<PeerId>) -> Policy {
     match event {
-        // This window's own hops (and being pushed) only change if someone we haven't heard from pushes first, and
-        // should feel instant. Everyone else's are seen late in the view anyway.
+        // This window's own players' hops (and being pushed) only change if someone we haven't heard from pushes
+        // first, and should feel instant. Everyone else's are seen late in the view anyway.
         Event::Hop { player, .. } | Event::Pushed { player, .. } => {
-            if Some(*player) == local_player {
+            if Some(peer_of(*player)) == local_peer {
                 Policy::Speculative
             }
             else {
@@ -139,13 +139,13 @@ struct Frame<'a> {
 pub fn react(client: &mut Client) {
     let reactions = &mut client.reactions;
 
-    let (frames, local_player) = match client.net.as_ref() {
+    let (frames, local_peer) = match client.net.as_ref() {
         Some(net) => (Frames {
             committed: net.session.committed_frame(),
             top: net.session.frame(),
             session: Some(&net.session),
             timeline: &client.timeline,
-        }, Some(net.local_player)),
+        }, Some(PeerId(net.local_peer as u8))),
         None => (Frames {
             committed: client.timeline.top_frame(),
             top: client.timeline.top_frame(),
@@ -174,11 +174,11 @@ pub fn react(client: &mut Client) {
         let Some(frame) = frame_at(&frames, f) else {
             continue;
         };
-        react_to_frame(&frame, Pass::Committed, local_player, &mut reactions.fired, &mut effects);
+        react_to_frame(&frame, Pass::Committed, local_peer, &mut reactions.fired, &mut effects);
     }
 
     // Across a round changeover the view stays at committed (NetGame::view): nothing from the next round yet.
-    if let (Some(_), Some(committed)) = (local_player, frames.state_at(frames.committed)) {
+    if let (Some(_), Some(committed)) = (local_peer, frames.state_at(frames.committed)) {
         let committed_round = committed.get_round_id();
         let committed_in_lobby = committed.rules_state.fst.in_lobby();
         for f in (frames.committed + 1)..=frames.top {
@@ -188,7 +188,7 @@ pub fn react(client: &mut Client) {
             if frame.next.get_round_id() != committed_round || frame.next.rules_state.fst.in_lobby() != committed_in_lobby {
                 continue;
             }
-            react_to_frame(&frame, Pass::Speculative, local_player, &mut reactions.fired, &mut effects);
+            react_to_frame(&frame, Pass::Speculative, local_peer, &mut reactions.fired, &mut effects);
         }
     }
     reactions.fired.forget_through(frames.committed);
@@ -201,9 +201,9 @@ fn frame_at<'a>(frames: &Frames<'a>, f: u32) -> Option<Frame<'a>> {
     Some(Frame { prev, next, events, map: frames.map() })
 }
 
-fn react_to_frame(frame: &Frame, pass: Pass, local_player: Option<PlayerId>, fired: &mut FiredKeys, effects: &mut Effects) {
+fn react_to_frame(frame: &Frame, pass: Pass, local_peer: Option<PeerId>, fired: &mut FiredKeys, effects: &mut Effects) {
     for event in frame.events.iter() {
-        let fire = match (policy(event, local_player), pass) {
+        let fire = match (policy(event, local_peer), pass) {
             (Policy::Committed, Pass::Committed) => true,
             (Policy::Committed, Pass::Speculative) => false,
             // Fires on whichever pass sees it first: predicted, or committed if it was never predicted (it arrived

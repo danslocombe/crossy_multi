@@ -190,8 +190,10 @@ impl CrossyRulesetFST
                     events.push(Event::Left { player : kill });
                 }
 
-                let bypass = game_config.bypass_lobby && player_states.count_populated() > 0;
+                // Bypassing the lobby, the round starts as soon as there are enough players (one alone would be the
+                // last one standing at once).
                 let enough_players = player_states.count_populated() >= game_config.minimum_players as usize;
+                let bypass = game_config.bypass_lobby && enough_players;
                 let all_in_ready_zone = player_states.iter().all(|(_, x)| player_in_lobby_ready_zone(x));
                 //println!("states {:#?}", player_states);
                 //println!("All in ready zone {}, enough players {}", all_in_ready_zone, enough_players);

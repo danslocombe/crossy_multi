@@ -13,8 +13,8 @@
 use std::net::{SocketAddr, UdpSocket};
 
 use crossy_multi_core::crossy_ruleset::GameConfig;
-use crossy_multi_core::{CoordPos, GameState, Input, PlayerId, Pos};
-use crossy_rollback::{Message, PeerId, PeerInput, Roster, Session, SessionConfig, Timeline, COORDINATOR, MAX_PEERS};
+use crossy_multi_core::{GameState, PlayerId, PlayerInputs};
+use crossy_rollback::{peer_of, player_id, Message, PeerId, PeerInput, Session, SessionConfig, Timeline, COORDINATOR, MAX_LOCAL_PLAYERS, MAX_PEERS, NEVER};
 
 use crate::input::InputDevice;
 use crate::net_loopback::Loopback;
@@ -31,8 +31,11 @@ pub struct NetArgs {
     pub delay_ms: u32,
     pub jitter_ms: u32,
     pub loss: f32,
-    // This window's player is a bot instead of a device.
+    // A bot joins at the start.
     pub bot: bool,
+    // Straight into a round once enough players have joined (the lobby bypassed), instead of the lobby. The same in
+    // every window: it's in the start state.
+    pub round: bool,
     // Show outcomes (who's alive, round ends, winners) as predicted instead of once they're committed (NetGame::committed).
     pub predicted_outcomes: bool,
     // How players' hops are drawn (hop_drawing.rs): other windows' late ones smoothed, as they are, or constant
@@ -41,7 +44,8 @@ pub struct NetArgs {
     // This window's presses apply this many frames later (SessionConfig::input_delay): its own hops lag a little,
     // everyone else's arrive that much less late.
     pub input_delay: u32,
-    pub device: InputDevice,
+    // Only this device joins in this window (None: any).
+    pub device: Option<InputDevice>,
     // The other peers are bots in this process (net_loopback.rs), not other windows: peers only gives how many.
     pub loopback: bool,
 }
@@ -57,8 +61,10 @@ const LAG_PRESETS_MS: [u32; 5] = [0, 30, 60, 100, 150];
 pub struct NetGame {
     pub session: Session,
     pub local_peer: usize,
-    pub local_player: PlayerId,
     pub args: NetArgs,
+    // This window's slots with a join asked for that isn't committed yet: their presses aren't sent (they'd move a
+    // player nobody's drawing yet), and when the join's frame is committed it's in, or the game was full.
+    joining: [bool; MAX_LOCAL_PLAYERS],
 
     link: Link,
     // Messages held back to fake a slower network: going out (send on tick, to peer, bytes) and coming in
@@ -101,20 +107,27 @@ fn log_err(line: &str) {
 }
 
 impl NetGame {
-    // Every window builds the same start state: one player per peer by the start line, the lobby bypassed (the
-    // round's countdown starts at once).
-    pub fn start_state(roster: &Roster) -> GameState {
+    // Every window builds the same start state: the lobby with nobody in it (players join by pressing), or with
+    // `round`, the lobby bypassed: the round's countdown starts once enough have joined.
+    pub fn start_state(round: bool) -> GameState {
         let mut config = GameConfig::default();
-        config.bypass_lobby = true;
-        let mut state = GameState::new(config);
-        let mut x = 7;
-        for peer in 0..roster.peer_count() {
-            if let Some(player_id) = roster.player(peer, 0) {
-                state = state.add_player(player_id, Pos::Coord(CoordPos::new(x, 12)));
-                x += 2;
-            }
+        config.bypass_lobby = round;
+        GameState::new(config)
+    }
+
+    // A player driven from this window.
+    pub fn is_local(&self, player: PlayerId) -> bool {
+        peer_of(player).0 as usize == self.local_peer
+    }
+
+    // Which of this window's slots have a player in the committed state.
+    fn local_players_committed(&self) -> [bool; MAX_LOCAL_PLAYERS] {
+        let committed = self.committed();
+        let mut in_game = [false; MAX_LOCAL_PLAYERS];
+        for slot in 0..MAX_LOCAL_PLAYERS {
+            in_game[slot] = committed.player_states.contains(player_id(PeerId(self.local_peer as u8), slot));
         }
-        state
+        in_game
     }
 
     pub fn start(args: &NetArgs, map_seed: u32) -> Result<Self, String> {
@@ -126,14 +139,13 @@ impl NetGame {
             return Err(format!("--net {} isn't one of the {} peers", args.local_peer, peer_count));
         }
 
-        let roster = Roster::simple(peer_count, 1);
         let mut founders = Vec::new();
         for p in 0..peer_count {
             founders.push(PeerId(p as u8));
         }
-        let start_state = Self::start_state(&roster);
+        let start_state = Self::start_state(args.round);
 
-        let mut config = SessionConfig::new(PeerId(args.local_peer as u8), roster.clone());
+        let mut config = SessionConfig::new(PeerId(args.local_peer as u8), peer_count);
         // Windows started by hand can be a while apart: don't drop a peer that hasn't started yet.
         config.disconnect_timeout = 60 * 30;
         config.input_delay = args.input_delay;
@@ -141,7 +153,7 @@ impl NetGame {
         let session = Session::new(config, start_state.clone(), map_seed, &founders);
 
         let link = if args.loopback {
-            Link::Loopback(Box::new(Loopback::new(args.local_peer, &roster, &start_state, map_seed, &founders, disconnect_timeout)))
+            Link::Loopback(Box::new(Loopback::new(args.local_peer, peer_count, &start_state, map_seed, &founders, disconnect_timeout)))
         }
         else {
             let socket = match UdpSocket::bind(args.peers[args.local_peer]) {
@@ -156,8 +168,8 @@ impl NetGame {
 
         Ok(Self {
             session,
-            local_player: roster.player(args.local_peer, 0).unwrap(),
             local_peer: args.local_peer,
+            joining: [false; MAX_LOCAL_PLAYERS],
             args: args.clone(),
             link,
             held: Vec::new(),
@@ -176,16 +188,55 @@ impl NetGame {
         })
     }
 
-    // One tick: take in what's arrived, update the session with this window's player's input, send.
-    pub fn tick(&mut self, input: Input) {
+    // One tick: take in what's arrived, update the session with this window's players' inputs and joins (inputs:
+    // the input controller's, by player id), send. Returns this window's players whose join was turned away (the
+    // game was full) or who are gone (left, or drowned in the lobby): whatever drives them can stop.
+    pub fn tick(&mut self, inputs: &PlayerInputs) -> Vec<PlayerId> {
         self.tick += 1;
 
         self.receive();
         self.deliver_held_in();
 
+        let local_peer = PeerId(self.local_peer as u8);
+        let in_game = self.local_players_committed();
         let mut peer_input = PeerInput::default();
-        peer_input.inputs[0] = input;
+        for slot in 0..MAX_LOCAL_PLAYERS {
+            let player = player_id(local_peer, slot);
+            let mut joins = false;
+            for join in inputs.joins.iter() {
+                if join.player == player {
+                    joins = true;
+                    peer_input.join(slot, join.bot);
+                }
+            }
+            if joins {
+                self.joining[slot] = true;
+            }
+            else if !self.joining[slot] && in_game[slot] {
+                peer_input.inputs[slot] = inputs.get(player);
+            }
+        }
         self.session.update(peer_input);
+
+        // Joins whose frame is now committed: in, or turned away. And players gone from the committed state.
+        let mut gone = Vec::new();
+        let committed_frame = self.session.committed_frame();
+        let in_game = self.local_players_committed();
+        for slot in 0..MAX_LOCAL_PLAYERS {
+            let player = player_id(local_peer, slot);
+            if self.joining[slot] {
+                let join_frame = self.session.join_frame(slot);
+                if join_frame != NEVER && committed_frame >= join_frame {
+                    self.joining[slot] = false;
+                    if !in_game[slot] {
+                        gone.push(player);
+                    }
+                }
+            }
+            else if !in_game[slot] {
+                gone.push(player);
+            }
+        }
 
         self.session.drain_outgoing(&mut self.outgoing);
         let mut outgoing = std::mem::take(&mut self.outgoing);
@@ -203,6 +254,7 @@ impl NetGame {
         }
 
         self.log_changes();
+        gone
     }
 
     fn receive(&mut self) {

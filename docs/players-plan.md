@@ -50,9 +50,18 @@ mix of machines, with nothing a client can mispredict on screen.
    `Joined`. Checked: scenes that start in a round identical but for skins, and the start line's order when
    several join on the same tick. The new spawn spots broke the recording `recorded_3_0` (re-record: `docs/todo.md`;
    `bot_game` stands in) and moved `lobby_raft_start`'s players (re-scripted).
-3. **Networked joining from the lobby.** Machines join the session without players; their players join by
-   pressing. Presses swallowed until the join is committed. "One of mine" is `id / 8 == my peer` (several local
-   players per machine, replacing `NetGame::local_player`). `--net` starts in the lobby.
+3. ~~**Networked joining from the lobby.**~~ Done. The rollback `Roster` is gone (`SessionConfig::peer_count`):
+   machines join the session without players, and their players join by asking (`PeerInput::join`, in the slot's
+   3 bits of the encoding; a joining slot presses nothing that frame). `Session::join_frame(slot)`; `NetGame::tick`
+   sends nothing for a slot until its join is committed, and reports joins turned away and players gone, so the
+   input controller (on this window's peer's slots, `PlayerInputController::peer`) frees their devices. "One of
+   mine" is `peer_of(id)` (`NetGame::is_local`; replaces `NetGame::local_player`). `--net` starts in the lobby;
+   `--net-round` goes straight into a round once enough have joined (the lobby bypass now waits for
+   `minimum_players`; bots can't board the raft yet, so the bot scripts and tests use it); `--net-device` is the
+   one device that joins in a window. Two desyncs found and fixed on the way (a join and a press in one slot, kept
+   locally but not sent). Checked: the session and harness tests (every harness player now joins by asking; 180
+   soak runs), the loopback tests, two real windows, and `net_two_local` (two players in one window against a
+   bot).
 4. **Outfit switchers in core**: lobby objects, skin changes in the state; the client's own switchers and skin
    changes removed.
 5. **The remaining effects onto events**: countdown, "go", round and lobby transitions, crowns, outfit switches.

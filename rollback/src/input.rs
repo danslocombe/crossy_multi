@@ -11,26 +11,29 @@ pub const COORDINATOR : PeerId = PeerId(0);
 // A frame that never comes (a peer not yet in the session, or not removed).
 pub const NEVER : u32 = u32::MAX;
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
 pub struct PeerId(pub u8);
 
-// A change to who's in the session. Only the coordinator makes them, in its own inputs, so every peer gets them in
-// the same order and none can change once sent. Each takes effect more than max_prediction frames after the frame
+// A change to which machines are in the session. Only the coordinator makes them, in its own inputs, so every peer
+// gets them in the same order and none can change once sent. Each takes effect more than max_prediction frames after the frame
 // it's in: no peer can simulate that far without the coordinator's input for that frame (the prediction limit), so
 // every peer knows of the change before simulating any frame it affects.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum RosterEvent {
-    // A machine joins: its inputs count from from_frame, when its players join the game.
+    // A machine joins: its inputs count from from_frame (its players join the game by asking).
     AddPeer { peer : PeerId, from_frame : u32 },
     // A machine has gone: its inputs count up to last_frame (none after), and its players leave the game at
     // leave_frame. Every other peer has its inputs up to last_frame, and no peer has confirmed a frame past it.
     RemovePeer { peer : PeerId, last_frame : u32, leave_frame : u32 },
 }
 
-// One peer's input for one frame: one per local player slot, and (the coordinator's only) a roster change.
+// One peer's input for one frame: one per local player slot, the slots asking to join the game (bit per slot; bots:
+// those joining as bots), and (the coordinator's only) a roster change.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct PeerInput {
     pub inputs : [Input; MAX_LOCAL_PLAYERS],
+    pub joins : u8,
+    pub bots : u8,
     pub event : Option<RosterEvent>,
 }
 
@@ -38,6 +41,8 @@ impl Default for PeerInput {
     fn default() -> Self {
         Self {
             inputs : [Input::None; MAX_LOCAL_PLAYERS],
+            joins : 0,
+            bots : 0,
             event : None,
         }
     }
@@ -50,7 +55,21 @@ impl PeerInput {
                 return false;
             }
         }
-        self.event.is_none()
+        self.joins == 0 && self.event.is_none()
+    }
+
+    // Asks for a slot's player to join the game (a bot if bot). A joining slot presses nothing that frame (a join
+    // is all its message carries).
+    pub fn join(&mut self, slot : usize, bot : bool) {
+        self.inputs[slot] = Input::None;
+        self.joins |= 1 << slot;
+        if bot {
+            self.bots |= 1 << slot;
+        }
+    }
+
+    pub fn joins(&self, slot : usize) -> bool {
+        self.joins & (1 << slot) != 0
     }
 }
 
@@ -60,17 +79,16 @@ pub struct PeerLife {
     // Its inputs count for frames from to until (NEVER: not in the session yet, or not removed).
     pub from : u32,
     pub until : u32,
-    // The frames its players join the game (NEVER for peers whose players are in the start state) and leave it.
-    pub join_frame : u32,
+    // The frame its players leave the game (all of them: they join one by one, by asking).
     pub leave_frame : u32,
 }
 
 impl PeerLife {
-    pub const ABSENT : PeerLife = PeerLife { from : NEVER, until : NEVER, join_frame : NEVER, leave_frame : NEVER };
+    pub const ABSENT : PeerLife = PeerLife { from : NEVER, until : NEVER, leave_frame : NEVER };
 
-    // In the session from its start state (at frame start), players and all.
+    // In the session from its start state (at frame start).
     pub fn founder(start : u32) -> Self {
-        Self { from : start + 1, until : NEVER, join_frame : NEVER, leave_frame : NEVER }
+        Self { from : start + 1, until : NEVER, leave_frame : NEVER }
     }
 
     // Added to the session at some point (maybe since removed).
@@ -92,61 +110,28 @@ pub fn player_id(peer : PeerId, slot : usize) -> PlayerId {
     PlayerId(peer.0 * MAX_LOCAL_PLAYERS as u8 + slot as u8)
 }
 
-// Every peer that might be in the session, and how many players each brings (its first players_per_peer slots).
-// The same on every peer.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct Roster {
-    peer_count : usize,
-    players_per_peer : usize,
+// The peer a player is driven from.
+pub fn peer_of(player : PlayerId) -> PeerId {
+    PeerId(player.0 / MAX_LOCAL_PLAYERS as u8)
 }
 
-impl Roster {
-    pub fn simple(peer_count : usize, players_per_peer : usize) -> Self {
-        assert!(peer_count <= MAX_PEERS && players_per_peer <= MAX_LOCAL_PLAYERS);
-        Self { peer_count, players_per_peer }
-    }
-
-    pub fn peer_count(&self) -> usize {
-        self.peer_count
-    }
-
-    // The player a peer's slot drives, if it has one.
-    pub fn player(&self, peer : usize, slot : usize) -> Option<PlayerId> {
-        if peer < self.peer_count && slot < self.players_per_peer {
-            Some(player_id(PeerId(peer as u8), slot))
-        }
-        else {
-            None
-        }
-    }
-
-    // A peer's players, by slot.
-    pub fn players(&self, peer : usize) -> [Option<PlayerId>; MAX_LOCAL_PLAYERS] {
-        let mut players = [None; MAX_LOCAL_PLAYERS];
-        for slot in 0..MAX_LOCAL_PLAYERS {
-            players[slot] = self.player(peer, slot);
-        }
-        players
-    }
-}
-
-// The simulation's inputs for one frame: each active peer's players' inputs (indexed by peer id), and the players
-// of peers joining or leaving at this frame. Every roster player's input is set, so the inputs compare equal
-// whichever were pressed.
-pub fn frame_player_inputs(roster : &Roster, lives : &[PeerLife], frame : u32, inputs : &[PeerInput]) -> PlayerInputs {
+// The simulation's inputs for one frame: each active peer's slots' inputs (by player id: player_id), the players
+// asking to join, and the players of a peer leaving at this frame. Every slot's input is set, so the inputs compare
+// equal whichever were pressed.
+pub fn frame_player_inputs(peer_count : usize, lives : &[PeerLife], frame : u32, inputs : &[PeerInput]) -> PlayerInputs {
     let mut player_inputs = PlayerInputs::new();
-    for peer in 0..roster.peer_count() {
+    for peer in 0..peer_count {
         let life = &lives[peer];
+        let active = life.active_at(frame);
         for slot in 0..MAX_LOCAL_PLAYERS {
-            if let Some(player_id) = roster.player(peer, slot) {
-                let input = if life.active_at(frame) { inputs[peer].inputs[slot] } else { Input::None };
-                player_inputs.set(player_id, input);
-                if life.join_frame == frame {
-                    player_inputs.joins.push(Join { player : player_id, bot : false });
-                }
-                if life.leave_frame == frame {
-                    player_inputs.leaves.push(player_id);
-                }
+            let player = player_id(PeerId(peer as u8), slot);
+            let input = if active { inputs[peer].inputs[slot] } else { Input::None };
+            player_inputs.set(player, input);
+            if active && inputs[peer].joins(slot) {
+                player_inputs.joins.push(Join { player, bot : inputs[peer].bots & (1 << slot) != 0 });
+            }
+            if life.leave_frame == frame {
+                player_inputs.leaves.push(player);
             }
         }
     }
@@ -154,7 +139,7 @@ pub fn frame_player_inputs(roster : &Roster, lives : &[PeerLife], frame : u32, i
 }
 
 // The same for a fixed session: every peer active from the start.
-pub fn player_inputs(roster : &Roster, inputs : &[PeerInput]) -> PlayerInputs {
+pub fn player_inputs(inputs : &[PeerInput]) -> PlayerInputs {
     let lives = [PeerLife::founder(0); MAX_PEERS];
-    frame_player_inputs(roster, &lives, 1, inputs)
+    frame_player_inputs(inputs.len(), &lives, 1, inputs)
 }

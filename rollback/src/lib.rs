@@ -19,7 +19,7 @@ pub mod message;
 pub mod session;
 pub mod reactions;
 
-pub use input::{frame_player_inputs, player_id, player_inputs, PeerId, PeerInput, PeerLife, Roster, RosterEvent, COORDINATOR, MAX_LOCAL_PLAYERS, MAX_PEERS, NEVER};
+pub use input::{frame_player_inputs, peer_of, player_id, player_inputs, PeerId, PeerInput, PeerLife, RosterEvent, COORDINATOR, MAX_LOCAL_PLAYERS, MAX_PEERS, NEVER};
 pub use timeline::Timeline;
 pub use checksum::{checksum, encode_state, decode_state};
 pub use message::{Inputs, Message, Welcome};

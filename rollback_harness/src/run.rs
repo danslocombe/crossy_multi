@@ -4,8 +4,8 @@ use crossy_rollback::crossy_multi_core::map::Map;
 use crossy_rollback::crossy_multi_core::player::MoveState;
 use crossy_rollback::crossy_multi_core::sim::Sim;
 use crossy_rollback::crossy_multi_core::events::Event;
-use crossy_rollback::crossy_multi_core::{CoordPos, GameState, Input, PlayerId, PlayerInputs, Pos};
-use crossy_rollback::{checksum, ConfirmedInputs, Message, PeerId, PeerInput, ReactionCursor, Roster, Session, SessionConfig, SessionStats, COORDINATOR, MAX_LOCAL_PLAYERS};
+use crossy_rollback::crossy_multi_core::{GameState, Input, PlayerId, PlayerInputs, Pos};
+use crossy_rollback::{checksum, player_id, ConfirmedInputs, Message, PeerId, PeerInput, ReactionCursor, Session, SessionConfig, SessionStats, COORDINATOR, MAX_LOCAL_PLAYERS};
 
 use crate::net::{FakeNet, NetStats, Packet, NS_PER_MS};
 use crate::rng;
@@ -140,21 +140,21 @@ impl Report {
     }
 }
 
-// The founders' players by the start line in the lobby; with bypass_lobby the round's countdown starts at once.
-pub fn start_state(roster : &Roster, founders : &[PeerId]) -> GameState {
+// The lobby, empty: every peer's players join by asking (Driver), and with bypass_lobby the round's countdown
+// starts once there are enough.
+pub fn start_state() -> GameState {
     let mut config = GameConfig::default();
     config.bypass_lobby = true;
-    let mut state = GameState::new(config);
-    let mut x = 4;
-    for founder in founders {
-        for slot in roster.players(founder.0 as usize).iter() {
-            if let Some(player_id) = slot {
-                state = state.add_player(*player_id, Pos::Coord(CoordPos::new(x, 12)));
-                x += 1;
-            }
-        }
+    GameState::new(config)
+}
+
+// A peer's players: its first players_per_peer slots.
+fn peer_players(scenario : &Scenario, peer : usize) -> [Option<PlayerId>; MAX_LOCAL_PLAYERS] {
+    let mut players = [None; MAX_LOCAL_PLAYERS];
+    for slot in 0..scenario.players_per_peer {
+        players[slot] = Some(player_id(PeerId(peer as u8), slot));
     }
-    state
+    players
 }
 
 fn ms_to_ns(ms : u32) -> u64 {
@@ -163,19 +163,18 @@ fn ms_to_ns(ms : u32) -> u64 {
 
 pub fn run(scenario : &Scenario) -> Report {
     let peer_count = scenario.peers;
-    let roster = Roster::simple(peer_count, scenario.players_per_peer);
     let mut founders = Vec::new();
     for p in 0..peer_count {
         if scenario.join_ms(p).is_none() {
             founders.push(PeerId(p as u8));
         }
     }
-    let start = start_state(&roster, &founders);
+    let start = start_state();
 
     let mut sessions = Vec::with_capacity(peer_count);
     let mut drivers = Vec::with_capacity(peer_count);
     for p in 0..peer_count {
-        let mut config = SessionConfig::new(PeerId(p as u8), roster.clone());
+        let mut config = SessionConfig::new(PeerId(p as u8), peer_count);
         config.max_prediction = scenario.max_prediction;
         config.input_delay = scenario.input_delay;
         config.time_sync = scenario.time_sync;
@@ -188,7 +187,7 @@ pub fn run(scenario : &Scenario) -> Report {
         else {
             sessions.push(Session::new(config, start.clone(), scenario.map_seed, &founders));
         }
-        drivers.push(Driver::new(scenario, &roster, p));
+        drivers.push(Driver::new(scenario, p));
     }
 
     let mut checker = Checker::new(&start, scenario.map_seed);
@@ -266,7 +265,7 @@ pub fn run(scenario : &Scenario) -> Report {
         let result = sessions[p].update(input);
         if result.rolled_back > 0 {
             if let Some(corrected) = sessions[p].state_at(shown.frame_id) {
-                count_seen(&shown, corrected, &roster.players(p), &mut reports[p].seen);
+                count_seen(&shown, corrected, &peer_players(scenario, p), &mut reports[p].seen);
             }
         }
         reports[p].updates += 1;
@@ -553,19 +552,21 @@ enum Slot {
     Random(PlayerId),
 }
 
-// Presses the buttons for one peer's players.
+// Presses the buttons for one peer's players, and first asks for them to join (once the peer's in the session).
 struct Driver {
     search : BotSearch,
     bots : Vec<Bot>,
     slots : [Slot; MAX_LOCAL_PLAYERS],
+    asked : bool,
 }
 
 impl Driver {
-    fn new(scenario : &Scenario, roster : &Roster, peer : usize) -> Self {
+    fn new(scenario : &Scenario, peer : usize) -> Self {
         let mut bots = Vec::new();
         let mut slots = [Slot::Empty; MAX_LOCAL_PLAYERS];
+        let players = peer_players(scenario, peer);
         for slot in 0..MAX_LOCAL_PLAYERS {
-            if let Some(player_id) = roster.player(peer, slot) {
+            if let Some(player_id) = players[slot] {
                 let is_bot = match scenario.inputs {
                     InputMode::Bots => true,
                     InputMode::Random => false,
@@ -586,6 +587,7 @@ impl Driver {
             search : BotSearch::new(),
             bots,
             slots,
+            asked : false,
         }
     }
 
@@ -598,6 +600,16 @@ impl Driver {
                 Slot::Bot(i) => self.search.think(&mut self.bots[i], session.state(), session.map()),
                 Slot::Random(player_id) => random_press(scenario, player_id, update),
             };
+        }
+        if !self.asked && session.is_joined() {
+            self.asked = true;
+            for slot in 0..MAX_LOCAL_PLAYERS {
+                match self.slots[slot] {
+                    Slot::Empty => {}
+                    Slot::Bot(_) => input.join(slot, true),
+                    Slot::Random(_) => input.join(slot, false),
+                }
+            }
         }
         input
     }
@@ -724,10 +736,19 @@ impl Checker {
     }
 
     fn count_events(&mut self, before : &GameState, inputs : &PlayerInputs) {
-        self.joins += inputs.joins.len() as u32;
-        self.leaves += inputs.leaves.len() as u32;
-
+        // Players who joined (all of them, by asking) and left (with their machine), not the slots asked about.
         let after = &self.reference.state;
+        for join in inputs.joins.iter() {
+            if !before.player_states.contains(join.player) && after.player_states.contains(join.player) {
+                self.joins += 1;
+            }
+        }
+        for id in inputs.leaves.iter() {
+            if before.player_states.contains(*id) {
+                self.leaves += 1;
+            }
+        }
+
         if after.get_round_id() != before.get_round_id() && after.get_round_id() != 0 {
             self.rounds += 1;
         }

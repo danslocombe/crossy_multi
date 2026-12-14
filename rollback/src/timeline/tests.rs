@@ -3,6 +3,7 @@ use crossy_multi_core::crossy_ruleset::GameConfig;
 use crossy_multi_core::{CoordPos, Input};
 use crate::checksum::checksum;
 use crossy_multi_core::events::Event;
+use crossy_multi_core::{PlayerId, Pos};
 
 const SEED : u32 = 99;
 

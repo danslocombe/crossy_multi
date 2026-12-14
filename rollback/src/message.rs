@@ -71,18 +71,22 @@ impl Message {
 
 // The encoding: a version byte, a kind byte, then the fields in order, integers as LEB128 varints (signed ones
 // zigzagged). In Inputs, frames other than `frame` are sent as differences from it, and each frame's inputs as one
-// varint with 3 bits per slot and a bit for a roster event (which follows), so a frame with no presses is one
-// byte; the checksum is 8 bytes, only sent with a checksum frame. A message a few frames behind is about 25 bytes.
+// varint with 3 bits per slot (an input, or a join: INPUT_JOIN, INPUT_JOIN_BOT) and a bit for a roster event (which
+// follows), so a frame with no presses is one byte; the checksum is 8 bytes, only sent with a checksum frame. A message a few frames behind is about 25 bytes.
 // NEVER is sent as 0, other frames as frame + 1, where a frame can be NEVER.
 //
 // Bump VERSION whenever this changes: messages from other versions are dropped.
-const VERSION : u8 = 2;
+const VERSION : u8 = 3;
 
 const KIND_INPUTS : u8 = 0;
 const KIND_HELLO : u8 = 1;
 const KIND_WELCOME : u8 = 2;
 
 const EVENT_BIT : u64 = 1 << (3 * MAX_LOCAL_PLAYERS);
+// A slot's 3 bits: an input (0 to 4), or asking to join (a press that joins doesn't also move: the joining machine
+// sends nothing for a player until their join is committed).
+const INPUT_JOIN : u64 = 5;
+const INPUT_JOIN_BOT : u64 = 6;
 const EVENT_ADD_PEER : u8 = 0;
 const EVENT_REMOVE_PEER : u8 = 1;
 
@@ -126,7 +130,6 @@ impl Message {
                 for life in w.lives.iter() {
                     write_frame(out, life.from);
                     write_frame(out, life.until);
-                    write_frame(out, life.join_frame);
                     write_frame(out, life.leave_frame);
                 }
                 write_varint(out, w.state.len() as u64);
@@ -196,7 +199,6 @@ impl Message {
                     lives[i] = PeerLife {
                         from : r.frame()?,
                         until : r.frame()?,
-                        join_frame : r.frame()?,
                         leave_frame : r.frame()?,
                     };
                 }
@@ -235,7 +237,16 @@ fn input_bits(input : Input) -> u64 {
 fn write_input(out : &mut Vec<u8>, input : &PeerInput) {
     let mut packed = 0;
     for slot in 0..MAX_LOCAL_PLAYERS {
-        packed |= input_bits(input.inputs[slot]) << (3 * slot);
+        let bits = if !input.joins(slot) {
+            input_bits(input.inputs[slot])
+        }
+        else if input.bots & (1 << slot) != 0 {
+            INPUT_JOIN_BOT
+        }
+        else {
+            INPUT_JOIN
+        };
+        packed |= bits << (3 * slot);
     }
     if input.event.is_some() {
         packed |= EVENT_BIT;
@@ -373,6 +384,14 @@ impl<'a> Reader<'a> {
                 2 => Input::Left,
                 3 => Input::Right,
                 4 => Input::Down,
+                INPUT_JOIN => {
+                    input.join(slot, false);
+                    Input::None
+                }
+                INPUT_JOIN_BOT => {
+                    input.join(slot, true);
+                    Input::None
+                }
                 _ => return None,
             };
         }

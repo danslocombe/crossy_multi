@@ -29,7 +29,7 @@ def run_pair(name, ticks, first_args, ports=(7130, 7131)):
     for peer in range(2):
         capture_dir = os.path.join(out_dir, "p%d" % peer)
         os.makedirs(capture_dir, exist_ok=True)
-        args = [rt.binary(), "--net", str(peer), "--net-peers", peers, "--net-bot",
+        args = [rt.binary(), "--net", str(peer), "--net-peers", peers, "--net-bot", "--net-round",
                 "--screenshot", str(ticks), "--screenshot-dir", capture_dir]
         if peer == 0:
             args += first_args
@@ -78,6 +78,18 @@ class NetLoopback(unittest.TestCase):
         # Peer 1 updates straight after this one, so everything's confirmed within a frame.
         self.assertGreaterEqual(net["confirmed"], net["frame"] - 1, net)
         self.assertEqual(net["stalled"], 0, net)
+
+    def test_two_players_in_one_window(self):
+        # Players join by pressing, as many as a window has devices: here two, as peer 0's first two slots.
+        run = rt.run("net_two_local.rtt")
+        net = run.data["net"]
+        self.assertTrue(net["connected"], net)
+        self.assertEqual(net["desyncs"], 0, net)
+        self.assertEqual([(e["controller"], e["player_id"]) for e in run.events("join")], [(1, 0), (2, 1)])
+        for controller in (1, 2):
+            self.assertGreater(len(run.events("hop", controller=controller)), 20)
+            self.assertEqual(len(run.events("death", controller=controller)), 1)
+        self.assertEqual(len(run.events("state", state="RoundCooldown")), 1)
 
     def test_slow_lossy_link(self):
         net = self.check_session(rt.run("net_loopback.rtt", extra_args=LAGGY, tag="laggy"))

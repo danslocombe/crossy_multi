@@ -1,8 +1,8 @@
-use crossy_multi_core::{crossy_ruleset::{CrossyRulesetFST, GameConfig, RulesState}, map::RowType, math::V2, ring_buffer::RingBuffer, CoordPos, Input, PlayerId, Pos, TICKS_PER_SECOND};
+use crossy_multi_core::{crossy_ruleset::{CrossyRulesetFST, GameConfig, RulesState}, map::RowType, math::V2, ring_buffer::RingBuffer, CoordPos, PlayerInputs, Pos, TICKS_PER_SECOND};
 use crossy_multi_core::GameState;
 use crossy_multi_core::map::Map;
 use crossy_multi_core::events::Event;
-use crossy_rollback::Timeline;
+use crossy_rollback::{PeerId, Timeline};
 use crate::net_game::NetGame;
 use crate::{audio::{self, g_music_volume}, dan_lerp, entities::{self, create_dust, Entity, EntityContainer, EntityManager, IsEntity, OutfitSwitcher, PropController}, lerp_color_rgba, pause::{Pause, PauseResult}, player_local::{PlayerInputController, PlayerLocal, Skin}, sprites, title_screen::{ActorController, TitleScreen}, BLACK, WHITE};
 use froggy_rand::FroggyRand;
@@ -289,21 +289,13 @@ impl Client {
         self.title_screen = None;
         self.pause = None;
         net.mirror(&mut self.timeline);
-        self.create_player_entities(Some((net.local_player, args.hops)));
 
-        self.player_input_controller.joins_disabled = true;
+        // This window's players are its peer's slots; they join by pressing (or a bot joins now).
+        self.player_input_controller = PlayerInputController::default();
+        self.player_input_controller.peer = PeerId(args.local_peer as u8);
+        self.player_input_controller.only_device = args.device;
         if args.bot {
-            self.player_input_controller.bind_bot(net.local_player, &mut self.entities.players);
-        }
-        else {
-            self.player_input_controller.bind(args.device, net.local_player);
-            if let crate::input::InputDevice::Pad(i) = args.device {
-                for player in self.entities.players.inner.iter_mut() {
-                    if player.player_id == net.local_player {
-                        player.controller_id = Some(i);
-                    }
-                }
-            }
+            self.player_input_controller.add_bot(self.timeline.top_state());
         }
 
         let link = if args.loopback {
@@ -313,9 +305,10 @@ impl Client {
             format!("listening on {}", args.peers[args.local_peer])
         };
         let lines = vec![
-            format!("net: peer {} of {}, {}, map seed {}; {} drives player {:?}",
+            format!("net: peer {} of {}, {}, map seed {}; {}; players join by pressing{}",
                 args.local_peer, args.peers.len(), link, map_seed,
-                if args.bot { "a bot".to_owned() } else { format!("{:?}", args.device) }, net.local_player),
+                if args.round { "straight into a round once enough have joined" } else { "in the lobby" },
+                match args.device { Some(device) => format!(" ({:?} only)", device), None => String::new() }),
             format!("net: {}. Console: net, net_lag, net_outage, net_bot, net_outcomes, net_hops. F2 status line, F3 lag presets.",
                 net.conditions_text()),
         ];
@@ -330,9 +323,9 @@ impl Client {
 
     // Every player in the committed state gets an entity (local, another window's, or a bot's): its skin from the
     // state, the pad driving it (for rumble), an antenna if a bot drives it. net: in a networked game, this window's
-    // player and how hops are drawn (hop_drawing.rs). Entities go when their player's gone from the committed state
+    // peer and how hops are drawn (hop_drawing.rs). Entities go when their player's gone from the committed state
     // (Client::tick).
-    fn create_player_entities(&mut self, net: Option<(PlayerId, crate::hop_drawing::HopDrawing)>) {
+    fn create_player_entities(&mut self, net: Option<(PeerId, crate::hop_drawing::HopDrawing)>) {
         let committed = committed_state(&self.timeline, &self.net);
         for (id, state) in committed.player_states.iter() {
             let mut has_entity = false;
@@ -352,8 +345,8 @@ impl Client {
             player.skin = Skin::from_enum(state.skin);
             player.controller_id = controller_id;
             player.steam_controller_id = steam_controller_id;
-            if let Some((local_player, hops)) = net {
-                player.hop_drawing = hops.for_player(id == local_player);
+            if let Some((local_peer, hops)) = net {
+                player.hop_drawing = hops.for_player(crossy_rollback::peer_of(id) == local_peer);
             }
             if state.bot {
                 player.antenna = Some(crate::antenna::Antenna::new(player.antenna_root(), player.x_flip));
@@ -407,10 +400,12 @@ impl Client {
                 },
             }
 
-            // A networked game goes on without this window's player (standing still) while its menu's open:
+            // A networked game goes on without this window's players (standing still) while its menu's open:
             // pausing it would stall every other window.
             if let Some(net) = self.net.as_mut() {
-                net.tick(Input::None);
+                for gone in net.tick(&PlayerInputs::default()) {
+                    self.player_input_controller.remove(gone);
+                }
                 net.mirror(&mut self.timeline);
             }
 
@@ -458,9 +453,12 @@ impl Client {
         let mut net_players = None;
         if let Some(net) = self.net.as_mut() {
             let _b = crate::timed_block!("NetTick");
-            net.tick(inputs.get(net.local_player));
+            // This window's players whose join was turned away, or who are gone: whatever drove them is free.
+            for gone in net.tick(&inputs) {
+                self.player_input_controller.remove(gone);
+            }
             net.mirror(&mut self.timeline);
-            net_players = Some((net.local_player, net.args.hops));
+            net_players = Some((PeerId(net.local_peer as u8), net.args.hops));
         }
         else {
             let _b = crate::timed_block!("TimelineTick");

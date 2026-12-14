@@ -6,18 +6,16 @@ use crate::input::{player_id, player_inputs};
 
 const SEED : u32 = 1234;
 
-// The founders' players on the start line, going straight into a round.
-fn start_state(roster : &Roster, founders : usize) -> GameState {
+// The founders' players (each peer's first `players` slots) on the start line, going straight into a round.
+fn start_state(players : usize, founders : usize) -> GameState {
     let mut config = GameConfig::default();
     config.bypass_lobby = true;
     let mut state = GameState::new(config);
     let mut x = 6;
     for peer in 0..founders {
-        for slot in roster.players(peer).iter() {
-            if let Some(player_id) = slot {
-                state = state.add_player(*player_id, Pos::Coord(CoordPos::new(x, 12)));
-                x += 2;
-            }
+        for slot in 0..players {
+            state = state.add_player(player_id(PeerId(peer as u8), slot), Pos::Coord(CoordPos::new(x, 12)));
+            x += 2;
         }
     }
     state
@@ -88,8 +86,7 @@ struct Run {
 }
 
 fn run(plan : &Plan) -> Run {
-    let roster = Roster::simple(plan.peers, plan.players);
-    let state = start_state(&roster, plan.founders);
+    let state = start_state(plan.players, plan.founders);
     let mut founders = Vec::new();
     for p in 0..plan.founders {
         founders.push(PeerId(p as u8));
@@ -97,7 +94,7 @@ fn run(plan : &Plan) -> Run {
 
     let mut sessions = Vec::new();
     for p in 0..plan.peers {
-        let mut config = SessionConfig::new(PeerId(p as u8), roster.clone());
+        let mut config = SessionConfig::new(PeerId(p as u8), plan.peers);
         config.checksum_interval = 1;
         config.record_confirmed = true;
         config.time_sync = plan.time_sync;
@@ -113,6 +110,8 @@ fn run(plan : &Plan) -> Run {
     let mut in_flight : Vec<(u32, PeerId, Vec<u8>)> = Vec::new();
     let mut confirmed = vec![Vec::new(); plan.peers];
     let mut outgoing = Vec::new();
+    // A machine joining mid-game asks for its players to join once it's in.
+    let mut asked = vec![false; plan.peers];
     for step in 0..plan.steps {
         let mut i = 0;
         while i < in_flight.len() {
@@ -133,7 +132,14 @@ fn run(plan : &Plan) -> Run {
             if step < plan.joins[p] || step >= plan.stops[p] {
                 continue;
             }
-            sessions[p].update(scripted_input(p, plan.players, step));
+            let mut input = scripted_input(p, plan.players, step);
+            if p >= plan.founders && !asked[p] && sessions[p].is_joined() {
+                for slot in 0..plan.players {
+                    input.join(slot, false);
+                }
+                asked[p] = true;
+            }
+            sessions[p].update(input);
             sessions[p].drain_outgoing(&mut outgoing);
             for (to, message) in outgoing.drain(..) {
                 let mut bytes = Vec::new();
@@ -169,10 +175,8 @@ fn assert_agree(run : &Run) {
 
 #[test]
 fn single_peer_matches_plain_simulation() {
-    let roster = Roster::simple(2, 1);
-    let state = start_state(&roster, 2);
-    let mut config = SessionConfig::new(PeerId(0), Roster::simple(1, 2));
-    config.roster = Roster::simple(1, 2);
+    let state = start_state(2, 1);
+    let config = SessionConfig::new(PeerId(0), 1);
     let mut session = Session::new(config, state.clone(), SEED, &[PeerId(0)]);
     let mut sim = sim(state);
 
@@ -181,7 +185,7 @@ fn single_peer_matches_plain_simulation() {
         let result = session.update(input);
         assert!(result.advanced);
         assert_eq!(result.rolled_back, 0);
-        sim.tick(player_inputs(&Roster::simple(1, 2), &[input]));
+        sim.tick(player_inputs(&[input]));
         assert_eq!(checksum(session.state()), checksum(&sim.state));
     }
     assert_eq!(session.confirmed_frame(), session.frame());
@@ -189,11 +193,10 @@ fn single_peer_matches_plain_simulation() {
 
 #[test]
 fn state_encoding_round_trips() {
-    let roster = Roster::simple(2, 2);
-    let mut sim = sim(start_state(&roster, 2));
+    let mut sim = sim(start_state(2, 2));
     for step in 0..1200 {
         let inputs = [scripted_input(0, 2, step), scripted_input(1, 2, step)];
-        sim.tick(player_inputs(&roster, &inputs));
+        sim.tick(player_inputs(&inputs));
         let bytes = encode_state(&sim.state);
         let decoded = decode_state(&bytes).unwrap();
         assert_eq!(encode_state(&decoded), bytes);
@@ -239,6 +242,12 @@ fn messages_round_trip() {
     let mut remove = all_pressed;
     remove.event = Some(RosterEvent::RemovePeer { peer : PeerId(2), last_frame : 1000, leave_frame : 1300 });
     inputs.push(remove);
+    let mut joining = scripted_input(1, 4, 3);
+    joining.join(0, false);
+    joining.join(5, true);
+    joining.inputs[0] = Input::None;
+    joining.inputs[5] = Input::None;
+    inputs.push(joining);
 
     round_trip(&Message::Inputs(test_inputs(inputs.clone())));
     let mut no_checksum = test_inputs(inputs.clone());
@@ -250,15 +259,14 @@ fn messages_round_trip() {
 
     let mut lives = [PeerLife::ABSENT; MAX_PEERS];
     lives[0] = PeerLife::founder(0);
-    lives[1] = PeerLife { from : 1, until : 500, join_frame : NEVER, leave_frame : 540 };
-    lives[2] = PeerLife { from : 700, until : NEVER, join_frame : 700, leave_frame : NEVER };
-    let roster = Roster::simple(2, 1);
+    lives[1] = PeerLife { from : 1, until : 500, leave_frame : 540 };
+    lives[2] = PeerLife { from : 700, until : NEVER, leave_frame : NEVER };
     round_trip(&Message::Welcome(Welcome {
         from : PeerId(0),
         to : PeerId(2),
         frame : 660,
         lives,
-        state : encode_state(&start_state(&roster, 2)),
+        state : encode_state(&start_state(1, 2)),
         inputs : vec![inputs.clone(), Vec::new(), inputs],
     }));
 }

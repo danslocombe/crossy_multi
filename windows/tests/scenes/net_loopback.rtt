@@ -1,5 +1,6 @@
-# A networked game against a bot in this process (start net: --net-loopback): this window's player (p1, the arrow
-# keys) hops pseudo-random directions, mostly up; peer 1 is a bot in its own session, linked by queues, not a socket.
+# A networked game against a bot in this process (start net: --net-loopback, straight into a round once both have
+# joined): this window's player (p1, the arrow keys, joining with its first press) hops pseudo-random directions,
+# mostly up; peer 1 is a bot in its own session, linked by queues, not a socket.
 # Generated once (Python random.Random(7)) and frozen. Tests add fake lag with --net-* arguments (test_net.py).
 seed net
 ticks 1300

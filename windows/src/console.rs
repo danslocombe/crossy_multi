@@ -304,12 +304,12 @@ fn do_net(_args: &[&str], client: &mut Client) {
         return;
     };
     info!("{}", net.status_line());
-    info!("net: {}; input delay {} frames; outcomes shown {}; hops drawn {}; this window's player driven by {}",
+    info!("net: {}; input delay {} frames; outcomes shown {}; hops drawn {}; {} bots in this window",
         net.conditions_text(),
         net.args.input_delay,
         if net.args.predicted_outcomes { "as predicted" } else { "once committed" },
         net.args.hops.name(),
-        if client.player_input_controller.has_bot(net.local_player) { "a bot".to_owned() } else { format!("{:?}", net.args.device) });
+        client.player_input_controller.bots().len());
     info!("net: net_lag <ms> [jitter ms] [loss %] | net_lag off | net_outage [seconds] | net_bot on|off | net_outcomes committed|predicted | net_hops constant|smooth|raw | F2 status line | F3 lag presets");
 }
 
@@ -365,14 +365,30 @@ fn do_net_outage(args: &[&str], client: &mut Client) {
     net.outage(seconds);
 }
 
-// net_bot on|off: a bot drives this window's player, or its device does (no argument: switch).
+// net_bot on|off: a bot drives this window's first player (its device stays bound: don't press while watching), or
+// stops (no argument: switch). With no player in this window yet, on has a bot join.
 fn do_net_bot(args: &[&str], client: &mut Client) {
     let Some(net) = client.net.as_ref() else {
         not_networked();
         return;
     };
-    let player = net.local_player;
-    let device = net.args.device;
+    let mut player = None;
+    for (id, _) in client.committed().player_states.iter() {
+        if net.is_local(id) && player.is_none() {
+            player = Some(id);
+        }
+    }
+    let Some(player) = player else {
+        match client.player_input_controller.add_bot(client.timeline.top_state()) {
+            Some(id) => {
+                info!("net: a bot joins as {:?}", id);
+            }
+            None => {
+                err!("net: no room for a bot");
+            }
+        }
+        return;
+    };
     let on = match args.first() {
         Some(arg) if arg.eq_ignore_ascii_case("on") => true,
         Some(arg) if arg.eq_ignore_ascii_case("off") => false,
@@ -385,15 +401,13 @@ fn do_net_bot(args: &[&str], client: &mut Client) {
 
     if on {
         if !client.player_input_controller.has_bot(player) {
-            client.player_input_controller.unbind(device);
             client.player_input_controller.bind_bot(player, &mut client.entities.players);
         }
         info!("net: a bot drives {:?}", player);
     }
     else {
         client.player_input_controller.unbind_bot(player, &mut client.entities.players);
-        client.player_input_controller.bind(device, player);
-        info!("net: {:?} drives {:?}", device, player);
+        info!("net: the bot's stopped driving {:?}", player);
     }
 }
 
@@ -432,9 +446,8 @@ fn do_net_hops(args: &[&str], client: &mut Client) {
         return;
     };
     net.args.hops = hops;
-    let local_player = net.local_player;
     for player in client.entities.players.inner.iter_mut() {
-        player.hop_drawing = hops.for_player(player.player_id == local_player);
+        player.hop_drawing = hops.for_player(net.is_local(player.player_id));
         player.constant_hop.reset();
     }
     info!("net: hops drawn {}", hops.name());

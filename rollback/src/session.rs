@@ -3,7 +3,7 @@ use crossy_multi_core::map::Map;
 use crossy_multi_core::events::Event;
 use crossy_multi_core::{GameState, Input, PlayerInputs};
 use crate::checksum::{checksum, decode_state, encode_state};
-use crate::input::{frame_player_inputs, PeerId, PeerInput, PeerLife, Roster, RosterEvent, COORDINATOR, MAX_LOCAL_PLAYERS, MAX_PEERS, NEVER};
+use crate::input::{frame_player_inputs, PeerId, PeerInput, PeerLife, RosterEvent, COORDINATOR, MAX_LOCAL_PLAYERS, MAX_PEERS, NEVER};
 use crate::message::{Inputs, Message, Welcome};
 use crate::timeline::Timeline;
 
@@ -34,7 +34,8 @@ const MAX_CATCH_UP : u32 = 30;
 #[derive(Debug, Clone)]
 pub struct SessionConfig {
     pub local_peer : PeerId,
-    pub roster : Roster,
+    // How many machines might be in the session (peer ids 0 to peer_count - 1). The same on every peer.
+    pub peer_count : usize,
     // The furthest the session simulates past the last frame it has every input for. Past it, it stalls.
     pub max_prediction : u32,
     // Local inputs apply this many frames after they're given: fewer and shorter rollbacks, for some lag.
@@ -55,10 +56,10 @@ pub struct SessionConfig {
 }
 
 impl SessionConfig {
-    pub fn new(local_peer : PeerId, roster : Roster) -> Self {
+    pub fn new(local_peer : PeerId, peer_count : usize) -> Self {
         Self {
             local_peer,
-            roster,
+            peer_count,
             max_prediction : 8,
             input_delay : 0,
             checksum_interval : 16,
@@ -199,6 +200,8 @@ pub struct Session {
     stable : u32,
     wait_frames : u32,
 
+    // The frame each local slot's latest join went in (NEVER: none yet): join_frame.
+    join_frames : [u32; MAX_LOCAL_PLAYERS],
     // The coordinator's roster changes still to send.
     queued : Vec<Queued>,
     // False until a joining session gets its welcome. True once this peer's been removed: it does nothing more.
@@ -228,7 +231,7 @@ impl Session {
         }
         assert!(has_coordinator && has_local, "the coordinator and the local peer must be founders");
 
-        for p in 0..session.config.roster.peer_count() {
+        for p in 0..session.config.peer_count {
             session.remotes[p].reported = [start; MAX_PEERS];
             if session.lives[p].is_present() {
                 session.remotes[p].acked = Some(start);
@@ -245,7 +248,7 @@ impl Session {
     }
 
     fn empty(config : SessionConfig, state : GameState, seed : u32) -> Self {
-        let peer_count = config.roster.peer_count();
+        let peer_count = config.peer_count;
         assert!(peer_count >= 1 && peer_count <= MAX_PEERS);
         assert!((config.local_peer.0 as usize) < peer_count);
         assert!(config.max_prediction >= 1 && config.history > config.max_prediction);
@@ -273,6 +276,7 @@ impl Session {
             confirmed : start,
             stable : start,
             wait_frames : 0,
+            join_frames : [NEVER; MAX_LOCAL_PLAYERS],
             queued : Vec::new(),
             joined : false,
             removed : false,
@@ -301,6 +305,13 @@ impl Session {
         self.confirmed
     }
 
+    // The frame a local slot's latest join request went in, NEVER if it hasn't gone in yet (it waits with the slot's
+    // presses for the next frame simulated). Once that frame is committed, the join's outcome is final: the player's
+    // in the committed state, or the game was full.
+    pub fn join_frame(&self, slot : usize) -> u32 {
+        self.join_frames[slot]
+    }
+
     // The last frame with every input (see `committed` above).
     pub fn committed_frame(&self) -> u32 {
         self.committed
@@ -318,7 +329,7 @@ impl Session {
     }
 
     pub fn lives(&self) -> &[PeerLife] {
-        &self.lives[..self.config.roster.peer_count()]
+        &self.lives[..self.config.peer_count]
     }
 
     // A joining session is in once it's been welcomed.
@@ -359,7 +370,7 @@ impl Session {
     }
 
     fn peer_count(&self) -> usize {
-        self.config.roster.peer_count()
+        self.config.peer_count
     }
 
     fn local(&self) -> usize {
@@ -593,7 +604,7 @@ impl Session {
                 }
                 debug_assert!(from_frame > self.frame(), "AddPeer for frame {} at frame {}", from_frame, self.frame());
 
-                self.lives[p] = PeerLife { from : from_frame, until : NEVER, join_frame : from_frame, leave_frame : NEVER };
+                self.lives[p] = PeerLife { from : from_frame, until : NEVER, leave_frame : NEVER };
                 if p != self.local() {
                     let mut remote = RemotePeer::new(from_frame - 1);
                     remote.last_heard = self.now;
@@ -648,8 +659,12 @@ impl Session {
             return UpdateResult::default();
         }
 
+        // A slot's first press since our last input is kept for the next; a slot asking to join presses nothing.
         for slot in 0..MAX_LOCAL_PLAYERS {
-            if self.pending.inputs[slot] == Input::None {
+            if local.joins(slot) {
+                self.pending.join(slot, local.bots & (1 << slot) != 0);
+            }
+            else if self.pending.inputs[slot] == Input::None && !self.pending.joins(slot) {
                 self.pending.inputs[slot] = local.inputs[slot];
             }
         }
@@ -787,6 +802,11 @@ impl Session {
 
         self.local_last = target;
         self.inputs[target as usize % INPUT_RING][local] = input;
+        for slot in 0..MAX_LOCAL_PLAYERS {
+            if input.joins(slot) {
+                self.join_frames[slot] = target;
+            }
+        }
 
         if let Some(event) = input.event {
             self.apply_event(event);
@@ -878,7 +898,7 @@ impl Session {
                 peer_inputs[p] = self.inputs[f as usize % INPUT_RING][p];
             }
         }
-        frame_player_inputs(&self.config.roster, &self.lives[..peer_count], f, &peer_inputs[..peer_count])
+        frame_player_inputs(peer_count, &self.lives[..peer_count], f, &peer_inputs[..peer_count])
     }
 
     // Moves the committed and confirmed frames on, checksumming (and recording) the newly confirmed frames and

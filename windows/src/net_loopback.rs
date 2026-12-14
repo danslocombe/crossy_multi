@@ -1,5 +1,5 @@
 // A networked game's other peers in this process (--net-loopback, and every networked functional test): each a
-// session of its own with a bot playing its player, linked to this window's session by queues of encoded messages
+// session of its own with a bot playing its player (it joins at the start, as a bot), linked to this window's session by queues of encoded messages
 // instead of a UDP socket. NetGame still puts everything to and from them through its fake conditions (delay,
 // jitter, loss, outages), so they act like other machines on that link; between themselves they talk at once.
 //
@@ -8,12 +8,13 @@
 
 use crossy_multi_core::bot::{Bot, BotSearch};
 use crossy_multi_core::GameState;
-use crossy_rollback::{Message, PeerId, PeerInput, Roster, Session, SessionConfig};
+use crossy_rollback::{player_id, Message, PeerId, PeerInput, Session, SessionConfig};
 
 struct LoopbackPeer {
     peer: usize,
     session: Session,
     bot: Bot,
+    asked_to_join: bool,
     // Encoded messages to it, taken in on its next update.
     inbox: Vec<Vec<u8>>,
 }
@@ -29,22 +30,23 @@ pub struct Loopback {
 }
 
 impl Loopback {
-    // Every peer of the session but local_peer, each with a bot on its player. Their sessions are set up like
-    // the window's (NetGame::start): the same roster, start state, map seed, founders and disconnect timeout.
-    pub fn new(local_peer: usize, roster: &Roster, start_state: &GameState, map_seed: u32, founders: &[PeerId], disconnect_timeout: u32) -> Self {
+    // Every peer of the session but local_peer, each with a bot on its first slot's player. Their sessions are set
+    // up like the window's (NetGame::start): the same peers, start state, map seed, founders and disconnect timeout.
+    pub fn new(local_peer: usize, peer_count: usize, start_state: &GameState, map_seed: u32, founders: &[PeerId], disconnect_timeout: u32) -> Self {
         let mut peers = Vec::new();
-        for p in 0..roster.peer_count() {
+        for p in 0..peer_count {
             if p == local_peer {
                 continue;
             }
-            let mut config = SessionConfig::new(PeerId(p as u8), roster.clone());
+            let mut config = SessionConfig::new(PeerId(p as u8), peer_count);
             config.disconnect_timeout = disconnect_timeout;
             let session = Session::new(config, start_state.clone(), map_seed, founders);
-            let player_id = roster.player(p, 0).unwrap();
+            let player_id = player_id(PeerId(p as u8), 0);
             peers.push(LoopbackPeer {
                 peer: p,
                 session,
                 bot: Bot::new(player_id, crate::bot_config::bot_config().to_params()),
+                asked_to_join: false,
                 inbox: Vec::new(),
             });
         }
@@ -89,6 +91,10 @@ impl Loopback {
             let input = self.search.think(&mut peer.bot, peer.session.state(), peer.session.map());
             let mut peer_input = PeerInput::default();
             peer_input.inputs[0] = input;
+            if !peer.asked_to_join {
+                peer.asked_to_join = true;
+                peer_input.join(0, true);
+            }
             peer.session.update(peer_input);
 
             peer.session.drain_outgoing(&mut self.outgoing);

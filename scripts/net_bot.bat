@@ -1,8 +1,8 @@
 @echo off
-rem A networked game against a bot, in one window (see docs/rollback.md): this window is peer 0 on the arrow keys;
+rem A networked game against a bot, in one window (see docs/rollback.md): this window is peer 0 (press to join);
 rem peer 1 is a bot in its own rollback session in the same process, linked by message queues instead of a UDP
 rem socket (--net-loopback, windows\src\net_loopback.rs). Everything goes through the fake lag, so it plays like
-rem a game against another machine.
+rem a game against another machine. Straight into a round once you've joined (bots can't board the lobby's raft).
 rem
 rem   scripts\net_bot.bat                                          no fake lag
 rem   scripts\net_bot.bat --net-delay-ms 60 --net-jitter-ms 20     60ms each way plus up to 20ms jitter
@@ -23,4 +23,4 @@ if not exist "%EXE%" (
     exit /b 1
 )
 
-start "Road Toads against a networked bot" "%EXE%" --net-loopback %*
+start "Road Toads against a networked bot" "%EXE%" --net-loopback --net-round %*

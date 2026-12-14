@@ -50,12 +50,10 @@ localhost UDP (`--net`, `scripts\net_local.bat`). To decide, mostly by playing `
 6. **Disconnects.** The coordinator removes a peer it hasn't heard from in 3s (30s in `--net` windows, which you
    start by hand); everyone freezes meanwhile. Shorter? A "waiting for <player>..." message? And when the
    coordinator (the lobby owner) leaves the session ends for everyone: host migration, or not?
-7. **Online lobby.** A networked game now starts straight into a round with one player per window and skins by
-   player number. Joining from the lobby (the session supports machines joining mid-session) needs:
-   - what a lobby drowning does online (today it removes the toad for good; "respawn instead of removal" in
-     section 5 would fix it),
-   - skins chosen in the lobby shared with everyone (they're client-only),
-   - more than one player per machine (couch plus online; the session supports up to 8 a peer, 8 in all).
+7. ~~**Online lobby.**~~ Mostly done (`docs/players-plan.md`): a networked game starts in the lobby, players join
+   by pressing from any window (up to 8 a window, 8 in all), skins are game state, and lobby drowning removes a
+   player (deliberately: it drops an AFK player and rerolls a skin). Still to do: outfit switchers as game state,
+   and bots boarding the raft.
 8. **Pausing online.** Now a window's pause menu leaves its toad standing in the game while the others play on.
    Or: anyone pausing pauses everyone?
 9. ~~**Transport.**~~ Decided: Steam peer to peer (NAT punching, Steam's relays as the fallback, invites and peer

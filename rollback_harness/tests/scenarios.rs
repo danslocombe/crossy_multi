@@ -116,7 +116,8 @@ fn scenario_text_round_trips() {
 fn a_machine_joins() {
     let report = assert_passes("name = join\n peers = 3\n join = 2 6000");
     assert!(report.peers[2].joined);
-    assert_eq!(report.joins, 1);
+    // Each machine's player, the two there from the start too: players join by asking.
+    assert_eq!(report.joins, 3);
 }
 
 #[test]
@@ -128,7 +129,7 @@ fn a_machine_leaves() {
 #[test]
 fn machines_come_and_go_while_pushing() {
     let report = assert_passes("name = come_and_go\n peers = 4\n players_per_peer = 2\n inputs = random\n press_rate = 0.15\n seconds = 40\n delay_ms = 60\n jitter_ms = 20\n loss = 0.05\n join = 2 5000\n join = 3 9000\n leave = 1 14000\n leave = 3 22000\n min_progress = 0.3");
-    assert_eq!(report.joins, 4);
+    assert_eq!(report.joins, 8);
     assert_eq!(report.leaves, 4);
     assert!(report.pushes > 5, "\n{}", report.format());
 }

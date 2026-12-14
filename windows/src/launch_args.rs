@@ -24,11 +24,15 @@
 //   --controllers <n>          Players joined by --start round for --record (default 2).
 //   --perf-log <path>          Write the debug events' timings (and entity counts) every 60 frames, see perf_log.rs.
 //   --net <peer>               A networked game (net_game.rs): this window is that peer (0 is the coordinator).
-//                              Straight into a round with one player per peer. --seed must match (default 'net').
+//                              In the lobby: players join by pressing, up to 8 a window and 8 in all. --seed must
+//                              match (default 'net').
 //   --net-peers <a,b,..>       Every peer's address:port, the same in every window (default
 //                              127.0.0.1:7000,127.0.0.1:7001).
-//   --net-device <device>      What drives this window's player: arrows (default), wasd, pad0..pad3.
-//   --net-bot                  A bot drives this window's player.
+//   --net-round                Straight into a round instead, once enough players have joined (bots can't board
+//                              the lobby's raft yet). Must match in every window.
+//   --net-device <device>      Only this device joins in this window: arrows, wasd, pad0..pad3 (pads reach every
+//                              window on the PC; keys only the focused one). Default: any.
+//   --net-bot                  A bot joins this window's game at the start.
 //   --net-predicted-outcomes   Show who's alive, round ends and winners as predicted (they can be undone) instead
 //                              of once they're committed (a few frames later).
 //   --net-input-delay <frames> This window's presses apply this many frames later (others see them sooner).
@@ -106,6 +110,7 @@ pub struct LaunchArgs {
     pub net_peers: Option<String>,
     pub net_device: Option<String>,
     pub net_bot: bool,
+    pub net_round: bool,
     pub net_predicted_outcomes: bool,
     pub net_hops: Option<String>,
     pub net_input_delay: u32,
@@ -216,6 +221,9 @@ impl LaunchArgs {
             else if arg.eq_ignore_ascii_case("--net-bot") {
                 parsed.net_bot = true;
             }
+            else if arg.eq_ignore_ascii_case("--net-round") {
+                parsed.net_round = true;
+            }
             else if arg.eq_ignore_ascii_case("--net-loopback") {
                 parsed.net_loopback = true;
             }
@@ -273,12 +281,16 @@ impl LaunchArgs {
     }
 
     // The networked game for a test scene that starts 'net': always loopback, the other --net-* arguments as given.
+    // A --test scene that starts 'net': against bots in this process, straight into a round (bots can't board the
+    // lobby's raft yet).
     pub fn test_net_args(&self) -> Option<crate::net_game::NetArgs> {
         let local_peer = match self.net {
             Some(peer) => peer,
             None => 0,
         };
-        self.build_net_args(local_peer, true)
+        let mut args = self.build_net_args(local_peer, true)?;
+        args.round = true;
+        Some(args)
     }
 
     fn build_net_args(&self, local_peer: usize, loopback: bool) -> Option<crate::net_game::NetArgs> {
@@ -298,12 +310,13 @@ impl LaunchArgs {
         }
 
         let device = match self.net_device.as_deref() {
-            None | Some("arrows") => crate::input::InputDevice::Arrows,
-            Some("wasd") => crate::input::InputDevice::Wasd,
-            Some("pad0") => crate::input::InputDevice::Pad(0),
-            Some("pad1") => crate::input::InputDevice::Pad(1),
-            Some("pad2") => crate::input::InputDevice::Pad(2),
-            Some("pad3") => crate::input::InputDevice::Pad(3),
+            None => None,
+            Some("arrows") => Some(crate::input::InputDevice::Arrows),
+            Some("wasd") => Some(crate::input::InputDevice::Wasd),
+            Some("pad0") => Some(crate::input::InputDevice::Pad(0)),
+            Some("pad1") => Some(crate::input::InputDevice::Pad(1)),
+            Some("pad2") => Some(crate::input::InputDevice::Pad(2)),
+            Some("pad3") => Some(crate::input::InputDevice::Pad(3)),
             Some(other) => {
                 println!("Expected --net-device arrows, wasd or pad0..pad3, got '{}'", other);
                 return None;
@@ -328,6 +341,7 @@ impl LaunchArgs {
             jitter_ms : self.net_jitter_ms,
             loss : self.net_loss,
             bot : self.net_bot,
+            round : self.net_round,
             predicted_outcomes : self.net_predicted_outcomes,
             hops,
             input_delay : self.net_input_delay,

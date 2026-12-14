@@ -43,8 +43,8 @@ no IO, and knows nothing of rendering. Background and the decisions behind it: `
 ## API
 
 ```rust
-let mut session = Session::new(SessionConfig::new(PeerId(0), roster), start_state, seed, &founders);
-// or, joining a session under way: Session::join(SessionConfig::new(PeerId(2), roster), seed)
+let mut session = Session::new(SessionConfig::new(PeerId(0), peer_count), start_state, seed, &founders);
+// or, joining a session under way: Session::join(SessionConfig::new(PeerId(2), peer_count), seed)
 // Once per game tick:
 for bytes in arrived { if let Some(m) = Message::decode(&bytes) { session.receive(&m); } }
 session.update(local_input);              // replays if inputs were corrected, then advances a frame (or stalls)
@@ -53,10 +53,13 @@ draw(session.state(), session.map());     // the predicted present
 ```
 
 - Player ids are owners: peer `p`'s slot `s` (up to `MAX_LOCAL_PLAYERS`, 8, local players) drives
-  `player_id(p, s)` = `p * 8 + s`, so no table is needed (core never unpacks it; it holds at most `MAX_PLAYERS`,
-  8, in stable buckets, `core/src/player_id_map.rs`). `Roster`: how many peers there might be and how many players
-  each brings when it joins (its first slots), the same on every peer. Going away with `docs/players-plan.md`,
-  when players join by pressing.
+  `player_id(p, s)` = `p * 8 + s` (`peer_of` goes back), so no table is needed (core never unpacks it; it holds at
+  most `MAX_PLAYERS`, 8, in stable buckets, `core/src/player_id_map.rs`). A machine joins the session without
+  players; its players join the game one by one by asking (`PeerInput::join`): the join rides in the slot's 3
+  bits of the input encoding (codes 5 and 6, as a bot), so a joining slot presses nothing that frame, and core
+  decides (`docs/players-plan.md`). `Session::join_frame(slot)`: the frame a slot's latest join went in, so the game
+  knows when its outcome is final (that frame committed: the player's in, or the game was full). A machine leaving
+  takes all its players with it.
 - `PeerInput`: one peer's input for one frame, an `Input` per slot. A press given while the session can't advance
   is kept for the next frame it does.
 - `SessionStats`: frames advanced (and caught up), stalls, waits, rollbacks and their depth, desyncs.
@@ -150,20 +153,25 @@ session lasts the life of the lobby; machines come and go inside it.
 
 ## In the game (`--net`)
 
-`windows/src/net_game.rs`: a `Session` over a non-blocking UDP socket, one per window. `Client::tick` gives it
-this window's player's input (the device's usual buffering, or a bot) and shows `session.state()` in the client's
-timeline (`Timeline::show_state`), which everything draws from; players in the state without an entity get one
-(skin by id). Every peer is in from the start with one player, straight into a round. While a window's pause menu
-is open its session keeps going (its player standing still), so it doesn't stall the others.
+`windows/src/net_game.rs`: a `Session` over a non-blocking UDP socket, one per window. Every window starts in
+the lobby with nobody in it; players join by pressing, as in a local game, up to 8 a window and 8 in all
+(`--net-device` limits a window to one device: pads reach every window on the PC). `--net-round` (in every
+window) goes straight into a round once enough have joined instead: bots can't board the lobby's raft yet, so
+`--net-bot` and the loopback need it. `Client::tick` gives the session this window's players' inputs and joins
+(the input controller's, on this peer's slots); `NetGame::tick` sends nothing for a slot whose join isn't
+committed yet (it would move a player nobody's drawing), and reports the slots whose join was turned away or
+whose player is gone, so their devices are free. Players are drawn from the committed state (they appear once
+their join is committed); "one of mine" is `peer_of(id)` (hop drawing, speculative reactions). While a window's
+pause menu is open its session keeps going (its players standing still), so it doesn't stall the others.
 
 ```
 scripts\net_bot.bat                    # one window: you on the arrows, against a bot in this process (loopback)
 scripts\net_bot.bat --net-delay-ms 60 --net-jitter-ms 20
-scripts\net_local.bat                  # both windows: you on the arrows in 0, a bot in 1
-scripts\net_local.bat pad              # window 1 on gamepad 0 (two people)
+scripts\net_local.bat                  # both windows: you on the arrows in 0, a bot in 1 (--net-round)
+scripts\net_local.bat pad              # window 1 on gamepad 0 (two people), from the lobby
 scripts\net_local.bat bot --net-delay-ms 60 --net-jitter-ms 20 --net-loss 0.02
-roadtoads --net 0                      # or by hand: window A, the coordinator, arrows
-roadtoads --net 1 --net-device pad0    # window B
+roadtoads --net 0 --net-device arrows  # or by hand: window A, the coordinator, the keys
+roadtoads --net 1 --net-device pad0    # window B, pad 0
 ```
 
 - `--net-loopback` (`scripts\net_bot.bat`): one window, the other peers bots in their own sessions in the same
@@ -296,7 +304,7 @@ The decisions this leaves open are in `docs/next-steps.md`, "Online play (rollba
 - Rejoining with the same peer id after being removed.
 - Steam peer to peer networking (decided; UDP between windows works, below). Peer ids are lobby slots. The plan:
   `docs/online-status.md`, "Next steps".
-- In the game: joining a networked game from the lobby (it starts straight into a round with a fixed roster),
-  pausing (a paused window stalls everyone), skins (client-only: by player id for now), and what effects do when a
-  rollback undoes what they showed (a death that didn't happen still played its animation).
+- In the game: pausing (a paused window's players stand still), outfit switchers (client-only: step 4 of
+  `docs/players-plan.md`), bots boarding the lobby's raft, and what effects do when a rollback undoes what they
+  showed (a death that didn't happen still played its animation).
 - Feel: a disconnect stalls everyone for the timeout (3s); maybe shorter, or a "waiting for..." message.
