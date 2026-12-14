@@ -42,6 +42,20 @@ pub struct PlayerLocal {
 
 const PLAYER_FRAME_COUNT: i32 = 5;
 
+// A local game's next player: this machine's first slot without one (ids are owners: peer 0's slots).
+fn first_free_local_player(state: &GameState) -> Option<PlayerId> {
+    if state.player_states.is_full() {
+        return None;
+    }
+    for slot in 0..crossy_rollback::MAX_LOCAL_PLAYERS {
+        let id = crossy_rollback::player_id(crossy_rollback::COORDINATOR, slot);
+        if !state.player_states.contains(id) {
+            return Some(id);
+        }
+    }
+    None
+}
+
 #[derive(Default)]
 pub struct PlayerInputController {
     arrow_key_player: Option<PlayerId>,
@@ -330,8 +344,7 @@ impl PlayerInputController {
         controller_id: Option<i32>,
         steam_controller_id: Option<u64>) -> Option<PlayerId> {
 
-        let top = timeline.top_state();
-        if let Some(new_id) = top.player_states.next_free() {
+        if let Some(new_id) = first_free_local_player(timeline.top_state()) {
             *id_registration = Some(new_id);
 
             // @Hack The old Timeline's history length (it kept 512 states), so joins spawn where they always have.

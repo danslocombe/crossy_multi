@@ -204,6 +204,9 @@ impl Scenario {
         if self.players_per_peer < 1 || self.players_per_peer > crossy_rollback::MAX_LOCAL_PLAYERS {
             return Err(format!("players_per_peer must be 1 to {}", crossy_rollback::MAX_LOCAL_PLAYERS));
         }
+        if self.peers * self.players_per_peer > crossy_rollback::crossy_multi_core::player_id_map::MAX_PLAYERS {
+            return Err(format!("at most {} players in all", crossy_rollback::crossy_multi_core::player_id_map::MAX_PLAYERS));
+        }
         if players < 2 {
             return Err("needs at least 2 players in the start state for rounds to be won".to_owned());
         }

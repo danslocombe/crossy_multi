@@ -2,8 +2,8 @@ use crossy_multi_core::{Input, PlayerId, PlayerInputs};
 
 pub const MAX_PEERS : usize = 4;
 
-// Players sharing one machine (couch players on one peer).
-pub const MAX_LOCAL_PLAYERS : usize = 4;
+// Players sharing one machine (couch players on one peer). The game takes MAX_PLAYERS (core) in all.
+pub const MAX_LOCAL_PLAYERS : usize = 8;
 
 // The peer in charge of who's in the session: it decides machines joining and leaving, and when frames are final.
 pub const COORDINATOR : PeerId = PeerId(0);
@@ -87,29 +87,46 @@ impl PeerLife {
     }
 }
 
-// Which player each peer's slots drive, for every peer that might be in the session. The same on every peer.
+// The player a peer's slot drives: its owner, the peer and slot packed into the id. Core never unpacks it.
+pub fn player_id(peer : PeerId, slot : usize) -> PlayerId {
+    PlayerId(peer.0 * MAX_LOCAL_PLAYERS as u8 + slot as u8)
+}
+
+// Every peer that might be in the session, and how many players each brings (its first players_per_peer slots).
+// The same on every peer.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Roster {
-    pub peers : Vec<[Option<PlayerId>; MAX_LOCAL_PLAYERS]>,
+    peer_count : usize,
+    players_per_peer : usize,
 }
 
 impl Roster {
-    // Peer i drives players_per_peer players, numbered from i * players_per_peer.
     pub fn simple(peer_count : usize, players_per_peer : usize) -> Self {
         assert!(peer_count <= MAX_PEERS && players_per_peer <= MAX_LOCAL_PLAYERS);
-        let mut peers = Vec::with_capacity(peer_count);
-        for peer in 0..peer_count {
-            let mut slots = [None; MAX_LOCAL_PLAYERS];
-            for slot in 0..players_per_peer {
-                slots[slot] = Some(PlayerId((peer * players_per_peer + slot) as u8));
-            }
-            peers.push(slots);
-        }
-        Self { peers }
+        Self { peer_count, players_per_peer }
     }
 
     pub fn peer_count(&self) -> usize {
-        self.peers.len()
+        self.peer_count
+    }
+
+    // The player a peer's slot drives, if it has one.
+    pub fn player(&self, peer : usize, slot : usize) -> Option<PlayerId> {
+        if peer < self.peer_count && slot < self.players_per_peer {
+            Some(player_id(PeerId(peer as u8), slot))
+        }
+        else {
+            None
+        }
+    }
+
+    // A peer's players, by slot.
+    pub fn players(&self, peer : usize) -> [Option<PlayerId>; MAX_LOCAL_PLAYERS] {
+        let mut players = [None; MAX_LOCAL_PLAYERS];
+        for slot in 0..MAX_LOCAL_PLAYERS {
+            players[slot] = self.player(peer, slot);
+        }
+        players
     }
 }
 
@@ -118,10 +135,10 @@ impl Roster {
 // whichever were pressed.
 pub fn frame_player_inputs(roster : &Roster, lives : &[PeerLife], frame : u32, inputs : &[PeerInput]) -> PlayerInputs {
     let mut player_inputs = PlayerInputs::new();
-    for peer in 0..roster.peers.len() {
+    for peer in 0..roster.peer_count() {
         let life = &lives[peer];
         for slot in 0..MAX_LOCAL_PLAYERS {
-            if let Some(player_id) = roster.peers[peer][slot] {
+            if let Some(player_id) = roster.player(peer, slot) {
                 let input = if life.active_at(frame) { inputs[peer].inputs[slot] } else { Input::None };
                 player_inputs.set(player_id, input);
                 if life.join_frame == frame {

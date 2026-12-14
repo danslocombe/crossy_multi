@@ -505,7 +505,7 @@ fn do_set_skin(args: &[&str], client: &mut Client) {
         return;
     }
 
-    let mut player_id = PlayerId(1);
+    let mut player_id = crossy_rollback::player_id(crossy_rollback::COORDINATOR, 0);
 
     if (args.len() == 2) {
         if let Ok(id) = args[0].parse() {
@@ -540,7 +540,7 @@ fn do_win(args: &[&str], client: &mut Client) {
         return;
     }
 
-    let mut player_id = PlayerId(1);
+    let mut player_id = crossy_rollback::player_id(crossy_rollback::COORDINATOR, 0);
 
     if (args.len() == 1) {
         if let Ok(id) = args[0].parse() {

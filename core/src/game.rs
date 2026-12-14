@@ -411,7 +411,8 @@ impl GameState {
 
         for i in 0..self.player_inputs.joins.len() {
             let id = self.player_inputs.joins[i];
-            if self.player_states.contains(id) {
+            // A full game turns joiners away.
+            if self.player_states.contains(id) || self.player_states.is_full() {
                 continue;
             }
             let pos = self.join_position();

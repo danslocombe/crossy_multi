@@ -472,14 +472,17 @@ enum ResetPositionTarget {
     RacePositions,
 }
 
+// Everyone back in a line: one column each by bucket (the first at x 10 less half the line), so the line keeps its
+// gaps where players have left.
 fn reset_positions(player_states : &mut PlayerIdMap<PlayerState>, target : ResetPositionTarget) {
-    let player_count_for_offset = player_states.iter().map(|(id, _)| id.0 as i32).max().unwrap_or(0);
+    let mut last_column = 0;
+    for id in player_states.valid_ids() {
+        last_column = last_column.max(column(player_states, id));
+    }
 
     for id in player_states.valid_ids() {
+        let x = column(player_states, id) + 9 - last_column / 2;
         let player_state = player_states.get_mut(id).unwrap();
-
-        let x_off_from_count = (player_count_for_offset / 2);
-        let x = player_state.id.0 as i32 + 9 - x_off_from_count;
 
         let y = match target
         {
@@ -489,6 +492,11 @@ fn reset_positions(player_states : &mut PlayerIdMap<PlayerState>, target : Reset
 
         player_state.reset_to_pos(Pos::Coord(CoordPos{x, y}));
     }
+}
+
+// A player's place in a line of everyone, from 1: their bucket.
+fn column(player_states : &PlayerIdMap<PlayerState>, id : PlayerId) -> i32 {
+    player_states.bucket_of(id).unwrap() as i32 + 1
 }
 
 // The screen's top (screen_y) stays at least this many rows above every live player.

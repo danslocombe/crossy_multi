@@ -30,9 +30,14 @@ mix of machines, with nothing a client can mispredict on screen.
 
 ## Steps
 
-1. **Ids are owners.** `PlayerId` = owner, `PlayerIdMap` as 8 buckets, `MAX_PLAYERS = 8`, core's inputs keyed by
-   owner, the rollback `Roster` removed. Joins still work as today. Check: scene states identical but for
-   `player_id`; captures differ only where randomness is seeded by id (re-record); harness soaks pass.
+1. ~~**Ids are owners.**~~ Done. `PlayerId` = owner (`crossy_rollback::player_id(peer, slot)`, `p * 8 + s`; a
+   local game's players are peer 0's slots), `PlayerIdMap` as 8 stable buckets (`bucket_of`; iteration, the start
+   line, the hop sound and bots' "who steps before me" by bucket), `MAX_PLAYERS = 8` (joins refused when full),
+   `MAX_LOCAL_PLAYERS = 8`. Core's inputs were already by id, so by owner. The `Roster` is now only how many players
+   each machine brings (until step 3). Checked: with id-seeded randomness offset by one (the old local ids), every
+   scene's states and events identical but for `player_id` and 316 captures pixel-identical; with the new ids,
+   only hop dust, drowning bubbles and the bot scenes' bots (their randomness is seeded by id) differ. Soaks: 290
+   runs, including 4 machines with 2 players each.
 2. **Joins and leaves through core**, local games first. Join requests, skin and spawn in core, `Joined` and `Left`
    events. `create_player`, `Timeline::add_player`, `GameState::add_player` removed; player entities come from one
    rule (a player in the committed state without one gets one). Bots and console commands (`add_player`,

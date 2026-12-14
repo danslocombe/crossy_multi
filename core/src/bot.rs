@@ -528,7 +528,7 @@ impl DistanceField {
 }
 
 pub const MAX_PLAN_STEPS : usize = 512;
-const MAX_PLAYERS : usize = 8;
+use crate::player_id_map::MAX_PLAYERS;
 // Another player moving within this many tiles (either way) of the bot or the rest of its plan makes it plan again (or
 // within hunt_range_tiles, for a bot that hunts).
 const REPLAN_NEAR_TILES : i32 = 2;
@@ -552,8 +552,8 @@ pub struct Bot {
     plan_frame_id : u32,
     plan_len : usize,
     plan : Box<[PlanStep]>,
-    // Where the players were standing (or hopping to) when the plan was made, by id.
-    others : [Option<Pos>; MAX_PLAYERS],
+    // Where the players were standing (or hopping to) when the plan was made, by bucket (PlayerIdMap).
+    others : [Option<(PlayerId, Pos)>; MAX_PLAYERS],
     // The tick it was last seen landing (standing after moving): hop gaps count from here.
     landed_frame : u32,
     was_moving : bool,
@@ -652,7 +652,14 @@ impl Bot {
                 continue;
             }
             let now = heading(other);
-            let was = self.others[id.0 as usize];
+            let mut was = None;
+            if let Some(bucket) = state.player_states.bucket_of(id) {
+                if let Some((was_id, was_pos)) = self.others[bucket] {
+                    if was_id == id {
+                        was = Some(was_pos);
+                    }
+                }
+            }
             if was == Some(now) {
                 continue;
             }
@@ -933,8 +940,10 @@ impl BotSearch {
             threat_y_top : 0,
             threat_rows : 0,
         };
+        // Players who step before the bot (earlier buckets): it gives way to where they are and where they're going.
+        let bot_bucket = state.player_states.bucket_of(player_id);
         for (id, other) in state.player_states.iter() {
-            if id.0 >= player_id.0 || fst.get_player_alive(id) != AliveState::Alive {
+            if state.player_states.bucket_of(id) >= bot_bucket || fst.get_player_alive(id) != AliveState::Alive {
                 continue;
             }
             if let Pos::Coord(coord) = other.pos {
@@ -1171,8 +1180,11 @@ impl BotSearch {
             index = node.parent;
         }
 
-        for id in 0..MAX_PLAYERS {
-            bot.others[id] = state.player_states.get(PlayerId(id as u8)).map(heading);
+        bot.others = [None; MAX_PLAYERS];
+        for (id, other) in state.player_states.iter() {
+            if let Some(bucket) = state.player_states.bucket_of(id) {
+                bot.others[bucket] = Some((id, heading(other)));
+            }
         }
     }
 

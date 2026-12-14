@@ -23,7 +23,7 @@ class LobbyJoin(unittest.TestCase):
         run = rt.run("lobby_join.rtt")
         joins = run.events("join")
         self.assertEqual([(e["controller"], e["tick"], e["player_id"]) for e in joins],
-                         [(1, 10, 1), (2, 40, 2), (3, 70, 3)])
+                         [(1, 10, 0), (2, 40, 1), (3, 70, 2)])
 
         # The joining press also moves the player (right).
         for controller, tick in ((1, 10), (2, 40), (3, 70)):

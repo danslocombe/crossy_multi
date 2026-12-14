@@ -33,14 +33,14 @@ impl Loopback {
     // the window's (NetGame::start): the same roster, start state, map seed, founders and disconnect timeout.
     pub fn new(local_peer: usize, roster: &Roster, start_state: &GameState, map_seed: u32, founders: &[PeerId], disconnect_timeout: u32) -> Self {
         let mut peers = Vec::new();
-        for p in 0..roster.peers.len() {
+        for p in 0..roster.peer_count() {
             if p == local_peer {
                 continue;
             }
             let mut config = SessionConfig::new(PeerId(p as u8), roster.clone());
             config.disconnect_timeout = disconnect_timeout;
             let session = Session::new(config, start_state.clone(), map_seed, founders);
-            let player_id = roster.peers[p][0].unwrap();
+            let player_id = roster.player(p, 0).unwrap();
             peers.push(LoopbackPeer {
                 peer: p,
                 session,

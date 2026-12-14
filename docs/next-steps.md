@@ -55,7 +55,7 @@ localhost UDP (`--net`, `scripts\net_local.bat`). To decide, mostly by playing `
    - what a lobby drowning does online (today it removes the toad for good; "respawn instead of removal" in
      section 5 would fix it),
    - skins chosen in the lobby shared with everyone (they're client-only),
-   - more than one player per machine (couch plus online; the session supports up to 4 a peer).
+   - more than one player per machine (couch plus online; the session supports up to 8 a peer, 8 in all).
 8. **Pausing online.** Now a window's pause menu leaves its toad standing in the game while the others play on.
    Or: anyone pausing pauses everyone?
 9. ~~**Transport.**~~ Decided: Steam peer to peer (NAT punching, Steam's relays as the fallback, invites and peer

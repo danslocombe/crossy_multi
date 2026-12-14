@@ -147,7 +147,7 @@ pub fn start_state(roster : &Roster, founders : &[PeerId]) -> GameState {
     let mut state = GameState::new(config);
     let mut x = 4;
     for founder in founders {
-        for slot in roster.peers[founder.0 as usize].iter() {
+        for slot in roster.players(founder.0 as usize).iter() {
             if let Some(player_id) = slot {
                 state = state.add_player(*player_id, Pos::Coord(CoordPos::new(x, 12)));
                 x += 1;
@@ -266,7 +266,7 @@ pub fn run(scenario : &Scenario) -> Report {
         let result = sessions[p].update(input);
         if result.rolled_back > 0 {
             if let Some(corrected) = sessions[p].state_at(shown.frame_id) {
-                count_seen(&shown, corrected, &roster.peers[p], &mut reports[p].seen);
+                count_seen(&shown, corrected, &roster.players(p), &mut reports[p].seen);
             }
         }
         reports[p].updates += 1;
@@ -565,11 +565,12 @@ impl Driver {
         let mut bots = Vec::new();
         let mut slots = [Slot::Empty; MAX_LOCAL_PLAYERS];
         for slot in 0..MAX_LOCAL_PLAYERS {
-            if let Some(player_id) = roster.peers[peer][slot] {
+            if let Some(player_id) = roster.player(peer, slot) {
                 let is_bot = match scenario.inputs {
                     InputMode::Bots => true,
                     InputMode::Random => false,
-                    InputMode::Mixed => player_id.0 % 2 == 0,
+                    // Every other player, counting through the peers' players in turn.
+                    InputMode::Mixed => (peer * scenario.players_per_peer + slot) % 2 == 0,
                 };
                 if is_bot {
                     slots[slot] = Slot::Bot(bots.len());

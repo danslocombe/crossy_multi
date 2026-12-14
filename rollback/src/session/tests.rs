@@ -2,7 +2,7 @@ use super::*;
 use crossy_multi_core::crossy_ruleset::GameConfig;
 use crossy_multi_core::sim::Sim;
 use crossy_multi_core::{CoordPos, PlayerId, Pos};
-use crate::input::player_inputs;
+use crate::input::{player_id, player_inputs};
 
 const SEED : u32 = 1234;
 
@@ -13,7 +13,7 @@ fn start_state(roster : &Roster, founders : usize) -> GameState {
     let mut state = GameState::new(config);
     let mut x = 6;
     for peer in 0..founders {
-        for slot in roster.peers[peer].iter() {
+        for slot in roster.players(peer).iter() {
             if let Some(player_id) = slot {
                 state = state.add_player(*player_id, Pos::Coord(CoordPos::new(x, 12)));
                 x += 2;
@@ -349,7 +349,7 @@ fn a_machine_joins_mid_game() {
     assert!(joiner.confirmed_frame() > 1300, "joiner confirmed {}", joiner.confirmed_frame());
     for session in run.sessions.iter() {
         assert!(session.lives()[2].is_present());
-        assert_eq!(players_in(session), vec![PlayerId(0), PlayerId(1), PlayerId(2)]);
+        assert_eq!(players_in(session), vec![player_id(PeerId(0), 0), player_id(PeerId(1), 0), player_id(PeerId(2), 0)]);
     }
     // The joiner checked frames against the others'.
     assert!(run.confirmed[2].len() > 500);
@@ -366,7 +366,7 @@ fn a_silent_machine_is_removed() {
     for p in 0..2 {
         let session = &run.sessions[p];
         assert!(session.lives()[2].is_removed());
-        assert_eq!(players_in(session), vec![PlayerId(0), PlayerId(1)]);
+        assert_eq!(players_in(session), vec![player_id(PeerId(0), 0), player_id(PeerId(1), 0)]);
         assert!(session.confirmed_frame() > 1200, "peer {} confirmed {}", p, session.confirmed_frame());
     }
 }

@@ -271,12 +271,12 @@ fn react_to_hop(frame: &Frame, id: PlayerId, from: Pos, effects: &mut Effects) {
     // The dust takes on some of the player's colour.
     let skin_color = entity.skin.color;
 
-    // @Hack
-    let sound = match id.0 {
-        1 => "move1",
-        2 => "move2",
-        3 => "move3",
-        4 => "move4",
+    // The first four players in the game (by bucket) each have their own hop sound.
+    let sound = match frame.next.player_states.bucket_of(id) {
+        Some(0) => "move1",
+        Some(1) => "move2",
+        Some(2) => "move3",
+        Some(3) => "move4",
         _ => "move_alt",
     };
     audio::play(sound);

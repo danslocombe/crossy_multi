@@ -108,8 +108,8 @@ impl NetGame {
         config.bypass_lobby = true;
         let mut state = GameState::new(config);
         let mut x = 7;
-        for slots in roster.peers.iter() {
-            if let Some(player_id) = slots[0] {
+        for peer in 0..roster.peer_count() {
+            if let Some(player_id) = roster.player(peer, 0) {
                 state = state.add_player(player_id, Pos::Coord(CoordPos::new(x, 12)));
                 x += 2;
             }
@@ -156,7 +156,7 @@ impl NetGame {
 
         Ok(Self {
             session,
-            local_player: roster.peers[args.local_peer][0].unwrap(),
+            local_player: roster.player(args.local_peer, 0).unwrap(),
             local_peer: args.local_peer,
             args: args.clone(),
             link,

@@ -347,8 +347,10 @@ impl Client {
             let public = state.to_public(view.get_round_id(), view.frame_id, self.timeline.map(), &committed.rules_state.fst);
             let player = self.entities.players.create(Pos::Absolute(V2::default()));
             player.set_from(&public);
+            // Skins by bucket for now: the players plan makes them game state.
             let skins = crate::player_local::g_all_skins;
-            player.skin = Skin::from_enum(skins[id.0 as usize % skins.len()]);
+            let bucket = view.player_states.bucket_of(id).unwrap_or(0);
+            player.skin = Skin::from_enum(skins[bucket % skins.len()]);
             player.hop_drawing = hops.for_player(id == local_player);
         }
     }

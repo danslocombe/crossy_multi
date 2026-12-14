@@ -2,12 +2,18 @@ use serde::{Deserialize, Serialize};
 
 use crate::PlayerId;
 
-// PlayerIdMap is a struct for storing data for each player on the server.
-// PlayerIds are a wrapper around u8s assigned in ascending order. 
-// A fast and small way to represent the map from PlayerId -> T is via a Vec<Option<T>>.
+// The most players in a game, from anywhere (any mix of machines, bots included).
+pub const MAX_PLAYERS : usize = 8;
+
+// Something for each player in the game, by id. A player's id is whatever the layer above gives it (an owner: which
+// machine and which of its players, packed into a byte), so ids are sparse; there are at most MAX_PLAYERS of them.
+//
+// MAX_PLAYERS buckets of (id, value), found by looking through them. A player keeps their bucket while they're in
+// the map, a newcomer takes the first free one, and iteration is in bucket order: the order players step in, which
+// decides who wins when two hop into the same place on the same tick.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct PlayerIdMap<T> {
-    inner : Vec<Option<T>>,
+    inner : Vec<Option<(PlayerId, T)>>,
 }
 
 impl<T> Default for PlayerIdMap<T> {
@@ -18,131 +24,131 @@ impl<T> Default for PlayerIdMap<T> {
 
 impl<T> PlayerIdMap<T> {
     pub fn new() -> Self {
-        PlayerIdMap {
-            inner : Vec::with_capacity(8),
+        let mut inner = Vec::with_capacity(MAX_PLAYERS);
+        for _ in 0..MAX_PLAYERS {
+            inner.push(None);
         }
+        PlayerIdMap { inner }
     }
 
     pub fn from_definition(definition : Vec<(PlayerId, T)>) -> Self {
-        let mut vec = Self::new();
+        let mut map = Self::new();
         for (id, x) in definition {
-            vec.set(id, x);
+            map.set(id, x);
         }
-
-        vec
+        map
     }
 
-    pub fn set(&mut self, id: PlayerId, x : T) {
-        //assert!(id.0 != 0);
-        let index = id.0 as usize;
-        while (index >= self.inner.len())
-        {
-            self.inner.push(None);
+    // The bucket a player is in, while they're in the map: 0 to MAX_PLAYERS - 1, the same for as long as they stay.
+    pub fn bucket_of(&self, id : PlayerId) -> Option<usize> {
+        for i in 0..self.inner.len() {
+            if let Some((bucket_id, _)) = &self.inner[i] {
+                if *bucket_id == id {
+                    return Some(i);
+                }
+            }
         }
+        None
+    }
 
-        self.inner[index] = Some(x);
+    // Replaces a player's value, or adds them in the first free bucket. Panics if the map is full: the rules
+    // refuse players past MAX_PLAYERS before they get here (is_full).
+    pub fn set(&mut self, id : PlayerId, x : T) {
+        if let Some(i) = self.bucket_of(id) {
+            self.inner[i] = Some((id, x));
+            return;
+        }
+        for i in 0..self.inner.len() {
+            if self.inner[i].is_none() {
+                self.inner[i] = Some((id, x));
+                return;
+            }
+        }
+        panic!("more than {} players: can't add {:?}", MAX_PLAYERS, id);
     }
 
     pub fn remove(&mut self, id : PlayerId) {
-        //assert!(id.0 != 0);
-        let index = id.0 as usize;
-        if index >= self.inner.len() {
-            // Nothing to do
-        }
-        else {
-            self.inner[index] = None;
+        if let Some(i) = self.bucket_of(id) {
+            self.inner[i] = None;
         }
     }
 
-    pub fn get_mut(&mut self, id: crate::PlayerId) -> Option<&mut T> {
-        //assert!(id.0 != 0);
-        let index = id.0 as usize;
-        if index < self.inner.len()
-        {
-            self.inner[index].as_mut()
-        }
-        else
-        {
-            None
+    pub fn get_mut(&mut self, id : PlayerId) -> Option<&mut T> {
+        let i = self.bucket_of(id)?;
+        match &mut self.inner[i] {
+            Some((_, x)) => Some(x),
+            None => None,
         }
     }
 
-    pub fn get(&self, id: crate::PlayerId) -> Option<&T> {
-        //assert!(id.0 != 0);
-        let index = id.0 as usize;
-        if index < self.inner.len()
-        {
-            self.inner[index].as_ref()
-        }
-        else
-        {
-            None
+    pub fn get(&self, id : PlayerId) -> Option<&T> {
+        let i = self.bucket_of(id)?;
+        match &self.inner[i] {
+            Some((_, x)) => Some(x),
+            None => None,
         }
     }
 
-    pub fn contains(&self, id: crate::PlayerId) -> bool {
-        self.get(id).is_some()
+    pub fn contains(&self, id : PlayerId) -> bool {
+        self.bucket_of(id).is_some()
     }
 
+    pub fn is_full(&self) -> bool {
+        self.count_populated() >= MAX_PLAYERS
+    }
+
+    // The players' ids, in bucket order.
     pub fn valid_ids(&self) -> Vec<PlayerId> {
-        let mut vec = Vec::with_capacity(self.inner.len());
-        for i in 0..self.inner.len() {
-            if self.inner[i].is_some() {
-                vec.push(PlayerId(i as u8));
+        let mut vec = Vec::with_capacity(MAX_PLAYERS);
+        for bucket in self.inner.iter() {
+            if let Some((id, _)) = bucket {
+                vec.push(*id);
             }
         }
         vec
     }
 
     pub fn count_populated(&self) -> usize {
-        self.inner.iter().flatten().count()
-    }
-
-    pub fn iter(&self) -> PlayerIdMapIterator<'_, T> {
-        self.into_iter()
-    }
-
-    pub fn next_free(&self) -> Option<PlayerId> {
-        for i in 1..8 {
-            if i < self.inner.len() {
-                if self.inner[i].is_none() {
-                    return Some(PlayerId(i as u8));
-                }
-            }
-            else {
-                return Some(PlayerId(i as u8));
+        let mut count = 0;
+        for bucket in self.inner.iter() {
+            if bucket.is_some() {
+                count += 1;
             }
         }
+        count
+    }
 
-        None
+    // In bucket order.
+    pub fn iter(&self) -> PlayerIdMapIterator<'_, T> {
+        self.into_iter()
     }
 }
 
 impl<T> PlayerIdMap<T> where T : Clone {
+    // In bucket order.
     pub fn get_populated(&self) -> Vec<T> {
-        self.inner.iter().flatten().cloned().collect()
-    }
-
-    // Create a new map, using the keys from another and a default value
-    pub fn seed_from<U>(other : &PlayerIdMap<U>, x : T) -> PlayerIdMap<T> {
-        let mut inner = Vec::with_capacity(other.inner.len());
-        for other_value in &other.inner {
-            match other_value {
-                Some(_) => {
-                    inner.push(Some(x.clone()));
-                }
-                None => {
-                    inner.push(None);
-                }
+        let mut vec = Vec::with_capacity(MAX_PLAYERS);
+        for bucket in self.inner.iter() {
+            if let Some((_, x)) = bucket {
+                vec.push(x.clone());
             }
         }
-
-        PlayerIdMap {
-            inner,
-        }
+        vec
     }
 
-    // Given a map and another map, add a default value for keys contained in other map but not this
+    // A map with the same players in the same buckets as another, each with x.
+    pub fn seed_from<U>(other : &PlayerIdMap<U>, x : T) -> PlayerIdMap<T> {
+        let mut inner = Vec::with_capacity(MAX_PLAYERS);
+        for bucket in other.inner.iter() {
+            match bucket {
+                Some((id, _)) => inner.push(Some((*id, x.clone()))),
+                None => inner.push(None),
+            }
+        }
+        PlayerIdMap { inner }
+    }
+
+    // Adds x for each player in another map but not in this one.
     pub fn seed_missing<U>(&mut self, other : &PlayerIdMap<U>, x : T) {
         for (id, _) in other.iter() {
             if !self.contains(id) {
@@ -151,9 +157,14 @@ impl<T> PlayerIdMap<T> where T : Clone {
         }
     }
 
+    // Removes the players not in another map.
     pub fn intersect<U>(&mut self, other : &PlayerIdMap<U>) {
         for i in 0..self.inner.len() {
-            if (!other.contains(PlayerId(i as u8))) {
+            let mut keep = false;
+            if let Some((id, _)) = &self.inner[i] {
+                keep = other.contains(*id);
+            }
+            if !keep {
                 self.inner[i] = None;
             }
         }
@@ -161,15 +172,10 @@ impl<T> PlayerIdMap<T> where T : Clone {
 }
 
 impl<T> PlayerIdMap<T> where T : Copy {
-    pub fn get_copy(&self, id: crate::PlayerId) -> Option<T> {
-        let index = id.0 as usize;
-        if index < self.inner.len()
-        {
-            self.inner[index]
-        }
-        else
-        {
-            None
+    pub fn get_copy(&self, id : PlayerId) -> Option<T> {
+        match self.get(id) {
+            Some(x) => Some(*x),
+            None => None,
         }
     }
 }
@@ -177,23 +183,20 @@ impl<T> PlayerIdMap<T> where T : Copy {
 pub struct PlayerIdMapIterator<'a, T>
 {
     i : usize,
-    vec : &'a PlayerIdMap<T>,
+    map : &'a PlayerIdMap<T>,
 }
 
 impl<'a, T> Iterator for PlayerIdMapIterator<'a, T> {
     type Item = (PlayerId, &'a T);
 
     fn next(&mut self) -> Option<Self::Item> {
-        while (self.i < self.vec.inner.len())
-        {
+        while self.i < self.map.inner.len() {
             let cur = self.i;
-            self.i+=1;
-
-            if let Some(x) = self.vec.inner[cur].as_ref() {
-                return Some((PlayerId(cur as u8), x));
+            self.i += 1;
+            if let Some((id, x)) = &self.map.inner[cur] {
+                return Some((*id, x));
             }
         }
-
         None
     }
 }
@@ -205,7 +208,10 @@ impl<'a, T> IntoIterator for &'a PlayerIdMap<T> {
     fn into_iter(self) -> Self::IntoIter {
         PlayerIdMapIterator {
             i : 0,
-            vec : self,
+            map : self,
         }
     }
 }
+
+#[cfg(test)]
+mod tests;

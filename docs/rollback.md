@@ -52,7 +52,11 @@ session.drain_outgoing(&mut out);         // (PeerId, Message): encode and send
 draw(session.state(), session.map());     // the predicted present
 ```
 
-- `Roster`: which `PlayerId` each peer's slots (up to 4 local players) drive. The same on every peer.
+- Player ids are owners: peer `p`'s slot `s` (up to `MAX_LOCAL_PLAYERS`, 8, local players) drives
+  `player_id(p, s)` = `p * 8 + s`, so no table is needed (core never unpacks it; it holds at most `MAX_PLAYERS`,
+  8, in stable buckets, `core/src/player_id_map.rs`). `Roster`: how many peers there might be and how many players
+  each brings when it joins (its first slots), the same on every peer. Going away with `docs/players-plan.md`,
+  when players join by pressing.
 - `PeerInput`: one peer's input for one frame, an `Input` per slot. A press given while the session can't advance
   is kept for the next frame it does.
 - `SessionStats`: frames advanced (and caught up), stalls, waits, rollbacks and their depth, desyncs.

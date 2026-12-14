@@ -23,7 +23,7 @@ Details live in `docs/rollback.md` (how it works), `docs/reactions.md` (effects 
 | Simulation in ticks, `Sim`, joins and leaves as inputs | `core` | Done. Local game unchanged (scene JSON identical). |
 | Rollback: `Timeline`, `Session`, messages, lifecycle | `rollback/` | Done. Peer 0 coordinates; machines join (hello/welcome, catch-up) and are removed after a timeout; confirmed frames never change. |
 | Harness | `rollback_harness/` | Done. Fake network (delay, jitter, loss, duplication, outages, cut links, drift, freezes, joins, leaves), bots and random players, every confirmed frame checked against a reference run. 21 scenario tests; soaks of hundreds of runs pass; planted bugs are caught. |
-| Two windows on one PC | `windows/src/net_game.rs`, `scripts\net_local.bat` | Works over localhost UDP. Fixed roster (one player a window), straight into a round, skins by player number. |
+| Two windows on one PC | `windows/src/net_game.rs`, `scripts\net_local.bat` | Works over localhost UDP. Fixed roster (one player a window), straight into a round, skins by bucket. |
 | Dev tools | console `net`, `net_lag`, `net_outage`, `net_bot`, `net_outcomes`, `net_hops`; F2 status line, F3 lag presets; `cargo g` | Done. |
 | Presentation | `Client::view`, `Client::committed`, `hop_drawing.rs` | Movement predicted; outcomes (alive, round ends, winners) from the committed frame; late remote hops drawn at constant length. |
 | Events | `core/src/events.rs`, `windows/src/reactions.rs` | Core emits what happened each tick; effects fire from them, each kind committed or speculative. |
