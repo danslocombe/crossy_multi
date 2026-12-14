@@ -135,10 +135,12 @@ From `docs/next-steps.md` ("Online play (rollback): decisions needed") and since
 
 ## Next steps
 
-1. **Clean up `reactions` and merge it.** The small fixes (1), `view()`/`committed()` (2), core events (4) and
-   chained hops (5) are done; then the remaining transitions (3), with the events decision (4). Merge into `main` once the local game's captures are explained
-   and the soaks pass.
-2. **Steam peer to peer transport.** Real games between machines, wired through Steam's networking:
+1. ~~Clean up `reactions` and merge it~~ (done, merged into `main` 13 December). The remaining transitions (3)
+   are step 5 of the players plan.
+2. **Players through core** (`docs/players-plan.md`, the working plan): ids are owners (`peer * 8 + slot`), joins
+   and leaves as inputs, skins and outfit switchers as game state, bots as slots, up to 8 players from any mix
+   of machines, networked joining from the lobby.
+3. **Steam peer to peer transport.** Real games between machines, wired through Steam's networking:
    - Messages over `ISteamNetworkingMessages` (in the `steamworks` crate we already use, behind the `steam`
      feature): unreliable sends suit the session (it resends what matters itself), and Steam does the NAT
      punching and relay fallback. Check what the `steamworks` 0.11 crate exposes; the raw bindings are there if
@@ -152,6 +154,6 @@ From `docs/next-steps.md` ("Online play (rollback): decisions needed") and since
      it, and keep the harness and `net_local.bat` as the everyday checks.
    - Disconnects: Steam reports a dropped connection or a member leaving the lobby; feed that to the session
      rather than waiting for the timeout.
-3. **The online lobby, on the Steam lobby.** Machines join through `Hello` instead of a fixed roster (the session
-   supports it), skins in the game state, what drowning does online, more than one player per machine.
-4. Then the remaining decisions above: input delay, the prediction window, pausing, host migration.
+4. **The online lobby on a Steam lobby**: machines join through `Hello` (the players plan has already made their
+   players join by pressing, skins game state, and drowning a removal online too).
+5. Then the remaining decisions above: input delay, the prediction window, pausing, host migration.
