@@ -5,6 +5,23 @@ use crate::player::PlayerState;
 use crate::player_id_map::PlayerIdMap;
 use crate::map::{Map, RowType};
 use crate::events::{DeathCause, Event};
+use crate::skin::{PlayerSkin, ALL_SKINS};
+use froggy_rand::FroggyRand;
+use crate::player::MoveState;
+
+// An outfit switcher in the lobby: a player standing on it takes its skin, and it goes.
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq)]
+pub struct OutfitSwitcher {
+    pub pos : CoordPos,
+    pub skin : PlayerSkin,
+}
+
+pub const MAX_OUTFIT_SWITCHERS : usize = 4;
+// The chance each lobby tick (with players in it) of a new switcher appearing, while there are fewer than the most.
+const OUTFIT_SWITCHER_SPAWN_CHANCE : f64 = 0.002;
+// Where switchers appear: a free tile with x and y in these ranges (MAX exclusive).
+const OUTFIT_SWITCHER_X : (i32, i32) = (3, 16);
+const OUTFIT_SWITCHER_Y : (i32, i32) = (5, 9);
 
 #[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq)]
 pub struct GameConfig {
@@ -96,7 +113,7 @@ impl Default for EndAllLeftState {
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 pub enum CrossyRulesetFST
 {
-    Lobby{time_with_all_players_in_ready_zone : u32, raft_pos: f32,},
+    Lobby{time_with_all_players_in_ready_zone : u32, raft_pos: f32, switchers : [Option<OutfitSwitcher>; MAX_OUTFIT_SWITCHERS]},
     RoundWarmup(WarmupState),
     Round(RoundState),
     RoundCooldown(CooldownState),
@@ -165,12 +182,13 @@ impl CrossyRulesetFST
         Lobby{
             time_with_all_players_in_ready_zone: 0,
             raft_pos: 8.0,
+            switchers: [None; MAX_OUTFIT_SWITCHERS],
         }
     }
 
     pub fn tick(&self, frame_id : u32, player_states : &mut PlayerIdMap<PlayerState>, map : &Map, game_config : &GameConfig, events : &mut Vec<Event>) -> Self {
         match self {
-            Lobby{time_with_all_players_in_ready_zone, raft_pos} => {
+            Lobby{time_with_all_players_in_ready_zone, raft_pos, switchers} => {
 
                 // "kill players" by removing them from the lobby
                 let mut to_kill = Vec::new();
@@ -189,6 +207,9 @@ impl CrossyRulesetFST
                     events.push(Event::Death { player : kill, cause : DeathCause::River });
                     events.push(Event::Left { player : kill });
                 }
+
+                let mut switchers = *switchers;
+                tick_outfit_switchers(frame_id, &mut switchers, player_states, events);
 
                 // Bypassing the lobby, the round starts as soon as there are enough players (one alone would be the
                 // last one standing at once).
@@ -223,6 +244,7 @@ impl CrossyRulesetFST
                             Lobby{
                                 time_with_all_players_in_ready_zone: time_with_all_players_in_ready_zone + 1,
                                 raft_pos: *raft_pos + 0.05,
+                                switchers,
                             }
                         }
                     }
@@ -230,6 +252,7 @@ impl CrossyRulesetFST
                         Lobby{
                             time_with_all_players_in_ready_zone: time_with_all_players_in_ready_zone + 1,
                             raft_pos: dan_lerp(*raft_pos, 8.0, 50.0),
+                            switchers,
                         }
                     }
                 }
@@ -237,6 +260,7 @@ impl CrossyRulesetFST
                     Lobby{
                         time_with_all_players_in_ready_zone: (*time_with_all_players_in_ready_zone as f32 * 0.8).round() as u32,
                         raft_pos: dan_lerp(*raft_pos, 8.0, 50.0),
+                        switchers,
                     }
                 }
             },
@@ -620,6 +644,109 @@ pub fn player_in_lobby_ready_zone(player : &PlayerState) -> bool {
     else {
         false
     }
+}
+
+// The lobby's outfit switchers: a player standing on one takes its skin (and it goes); now and then a new one appears
+// on a free tile with a skin nobody has.
+fn tick_outfit_switchers(frame_id : u32, switchers : &mut [Option<OutfitSwitcher>; MAX_OUTFIT_SWITCHERS], player_states : &mut PlayerIdMap<PlayerState>, events : &mut Vec<Event>) {
+    for id in player_states.valid_ids() {
+        let player = player_states.get_mut(id).unwrap();
+        let (Pos::Coord(pos), MoveState::Stationary) = (player.pos, player.move_state) else {
+            continue;
+        };
+        for i in 0..MAX_OUTFIT_SWITCHERS {
+            if let Some(switcher) = switchers[i] {
+                if switcher.pos == pos {
+                    player.skin = switcher.skin;
+                    switchers[i] = None;
+                    events.push(Event::SkinChanged { player : id, skin : switcher.skin });
+                }
+            }
+        }
+    }
+
+    let Some(free) = first_free(switchers) else {
+        return;
+    };
+    if player_states.count_populated() == 0 {
+        return;
+    }
+    let rand = FroggyRand::from_hash((frame_id, "outfit_switcher"));
+    if rand.gen_unit("spawn") >= OUTFIT_SWITCHER_SPAWN_CHANCE {
+        return;
+    }
+
+    let mut tiles = Vec::new();
+    for x in OUTFIT_SWITCHER_X.0..OUTFIT_SWITCHER_X.1 {
+        for y in OUTFIT_SWITCHER_Y.0..OUTFIT_SWITCHER_Y.1 {
+            let pos = CoordPos::new(x, y);
+            if !tile_taken(pos, switchers, player_states) {
+                tiles.push(pos);
+            }
+        }
+    }
+    let skins = skins_free(player_states, switchers);
+    if tiles.is_empty() || skins.is_empty() {
+        return;
+    }
+    switchers[free] = Some(OutfitSwitcher {
+        pos : *rand.choose("pos", &tiles),
+        skin : *rand.choose("skin", &skins),
+    });
+}
+
+fn first_free(switchers : &[Option<OutfitSwitcher>; MAX_OUTFIT_SWITCHERS]) -> Option<usize> {
+    for i in 0..MAX_OUTFIT_SWITCHERS {
+        if switchers[i].is_none() {
+            return Some(i);
+        }
+    }
+    None
+}
+
+fn tile_taken(pos : CoordPos, switchers : &[Option<OutfitSwitcher>; MAX_OUTFIT_SWITCHERS], player_states : &PlayerIdMap<PlayerState>) -> bool {
+    for switcher in switchers.iter() {
+        if let Some(switcher) = switcher {
+            if switcher.pos == pos {
+                return true;
+            }
+        }
+    }
+    for (_, player) in player_states.iter() {
+        if player.pos == Pos::Coord(pos) {
+            return true;
+        }
+        if let MoveState::Moving(moving) = &player.move_state {
+            if moving.target == Pos::Coord(pos) {
+                return true;
+            }
+        }
+    }
+    false
+}
+
+// The skins no player has and no switcher offers.
+pub fn skins_free(player_states : &PlayerIdMap<PlayerState>, switchers : &[Option<OutfitSwitcher>; MAX_OUTFIT_SWITCHERS]) -> Vec<PlayerSkin> {
+    let mut skins = Vec::with_capacity(ALL_SKINS.len());
+    for skin in ALL_SKINS {
+        let mut taken = false;
+        for (_, player) in player_states.iter() {
+            if player.skin == skin {
+                taken = true;
+            }
+        }
+        for switcher in switchers.iter() {
+            if let Some(switcher) = switcher {
+                if switcher.skin == skin {
+                    taken = true;
+                }
+            }
+        }
+        if !taken {
+            skins.push(skin);
+        }
+    }
+    skins
 }
 
 // The first player alive, if any: a round's winner once it's down to one.

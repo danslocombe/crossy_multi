@@ -75,5 +75,19 @@ class LobbyRaftStart(unittest.TestCase):
         self.assertEqual(run.events("leave"), [])
 
 
+
+class OutfitSwitch(unittest.TestCase):
+    def test_standing_on_an_outfit_switcher_takes_its_skin(self):
+        # Switchers are game state (core): they appear now and then in the lobby; p1 walks onto one.
+        run = rt.run("outfit_switch.rtt")
+        landed = run.last("hop", controller=1)
+        self.assertEqual(landed["to"], [10, 8])
+        switch = run.first("skin", controller=1)
+        self.assertEqual(switch["skin"], "Wosh")
+        self.assertGreater(switch["tick"], landed["tick"])
+        self.assertLessEqual(switch["tick"], landed["tick"] + 9)
+        self.assertEqual(run.state_at(run.ticks)["players"][0]["skin"], "Wosh")
+
+
 if __name__ == "__main__":
     unittest.main()

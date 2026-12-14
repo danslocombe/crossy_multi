@@ -1,4 +1,5 @@
 use crate::game::{PlayerId, Pos};
+use crate::skin::PlayerSkin;
 
 // What happened in a tick: an output of the simulation next to the new state (Sim::events, GameState::simulate_events),
 // for the client's effects (windows/src/reactions.rs), the rollback harness and the functional tests' JSON.
@@ -21,6 +22,8 @@ pub enum Event {
     Joined { player : PlayerId },
     // A player is gone from the game: they left, their machine did, or they drowned in the lobby.
     Left { player : PlayerId },
+    // A player stood on an outfit switcher in the lobby and took its skin.
+    SkinChanged { player : PlayerId, skin : PlayerSkin },
     // A round's countdown starts (rounds from 1), from the lobby or after the last round.
     RoundCountdown { round_id : u8 },
     // The countdown's over: go.

@@ -539,8 +539,13 @@ fn do_set_skin(args: &[&str], client: &mut Client) {
         return;
     }
 
-    if let Some(player) = client.entities.players.inner.iter_mut().find(|x| x.player_id == player_id) {
-        player.skin = skin;
+    // Skins are game state: changed in place in a local game (a dev tool: it can't be replayed), not online.
+    if client.net.is_some() {
+        err!("skin only works in a local game");
+        return;
+    }
+    if let Some(player) = client.timeline.top_state_mut_unsafe().player_states.get_mut(player_id) {
+        player.skin = skin.player_skin;
     }
     else {
         err!("Could not find player with PlayerId {}", player_id.0);

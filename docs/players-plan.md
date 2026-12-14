@@ -62,8 +62,16 @@ mix of machines, with nothing a client can mispredict on screen.
    locally but not sent). Checked: the session and harness tests (every harness player now joins by asking; 180
    soak runs), the loopback tests, two real windows, and `net_two_local` (two players in one window against a
    bot).
-4. **Outfit switchers in core**: lobby objects, skin changes in the state; the client's own switchers and skin
-   changes removed.
+4. ~~**Outfit switchers in core**~~ Done. The lobby's state holds up to 4 (`CrossyRulesetFST::Lobby::switchers`,
+   `OutfitSwitcher { pos, skin }`): one appears now and then (a 0.2% chance a lobby tick with players in it, a core
+   constant now, no longer `PropsConfig`) on a free tile with a skin no player has and no switcher offers; a player
+   standing on one takes its skin (`PlayerState::skin`) and it goes (`SkinChanged`). Joiners' skins avoid
+   switchers' too. The client's switcher entities mirror the committed state (`sync_outfit_switchers`), a player's
+   skin follows it, the greeting and shake are a reaction to `SkinChanged`, and the test JSON's `skin` events come
+   from it; `create_outfit_switchers` and `Skin::rand_not_overlapping` are gone, and the `skin` console command
+   sets the state (local games only). Checked: core tests (a pickup; 20000 lobby ticks of switchers on free tiles
+   with skins nobody has), scene `outfit_switch` (p1 walks onto a Wosh and takes it), all tests, 100 soak runs.
+   Lobby scenes' switchers appear at other times and places than before (core's randomness).
 5. **The remaining effects onto events**: countdown, "go", round and lobby transitions, crowns, outfit switches.
 6. **Steam peer to peer transport** (see `docs/online-status.md`).
 7. **Online decisions**: pausing, disconnects, host migration, input delay, prediction window.

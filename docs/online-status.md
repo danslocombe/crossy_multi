@@ -73,9 +73,10 @@ Concerns from the review, in the order I'd tackle them:
    at 80ms with jitter and loss through three rounds, a game won and the next game started, no desyncs or panics.
    Terminology: "complete" (the last frame with every input) is now "committed" everywhere, and the reactions'
    "certain pass" the "committed pass" (`Session::committed_frame`, `net_outcomes committed|predicted`).
-3. Half the effects still diff ticks: lobby and round transitions (`StateTransition`), countdown numbers and "go",
-   crowns, outfit switching (also client-only state). Move them to reactions on core's events (`RoundCountdown`,
-   `RoundStarted`, `RoundWon`, `BackToLobby` are already emitted for it).
+3. Some effects still diff ticks: lobby and round transitions (`StateTransition`), countdown numbers and "go",
+   crowns. Move them to reactions on core's events (`RoundCountdown`, `RoundStarted`, `RoundWon`, `BackToLobby`
+   are already emitted for it): step 5 of `docs/players-plan.md`. (Joins and outfit switches are events and game
+   state now.)
 4. ~~Where events come from~~ (done): core emits them (`core/src/events.rs`), knowing nothing about networking:
    write-only, not in `GameState`, kept per frame by `Timeline`. The client's reactions (with a `policy` per kind:
    committed or speculative), the harness and the functional tests' JSON all read them: one definition. See
@@ -142,7 +143,7 @@ From `docs/next-steps.md` ("Online play (rollback): decisions needed") and since
    are step 5 of the players plan.
 2. **Players through core** (`docs/players-plan.md`, the working plan): steps 1 to 3 done (ids are owners, joins
    and leaves as inputs with skins as game state and bots as slots, networked joining from the lobby, up to 8 a
-   window and 8 in all). Next: step 4, outfit switchers as game state; then step 5, the remaining effects onto
+   window and 8 in all) and step 4 (outfit switchers as game state). Next: step 5, the remaining effects onto
    events.
 3. **Steam peer to peer transport.** Real games between machines, wired through Steam's networking:
    - Messages over `ISteamNetworkingMessages` (in the `steamworks` crate we already use, behind the `steam`

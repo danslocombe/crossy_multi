@@ -91,7 +91,9 @@ each, in order.
 | `Death` | corpse or drowning bubbles, sound, shake, whiteout, rumble | committed | a push you didn't know about can save you. A toad drowned in the lobby is removed with its entity (`Client::tick`), so nothing here |
 | `RoundEnded` | the winner's face and text, or no winner | committed | |
 | `RoundCountdown`, `BackToLobby` | last round's dead drawn again (`created_corpse` cleared) | committed | paired with the death that set it |
-| `Slide`, `RoundStarted`, `RoundWon`, `GameWon` | nothing yet | committed | |
+| `Joined` | the join sound, flash, shake, rumble; in the lobby their greeting | committed | a new player is drawn once their join is committed |
+| `SkinChanged` | their greeting in the new skin, shake, flash, sound (the entity's skin follows the committed state) | committed | |
+| `Slide`, `Left`, `RoundStarted`, `RoundWon`, `GameWon` | nothing yet | committed | |
 
 Round changeover: while the predicted present and committed are in different rounds, the view is committed, so
 everything is drawn from it (no scene change until it's committed; nobody's input matters across the boundary).
@@ -101,9 +103,9 @@ in `policy`; its effects go in `react_to_event`.
 
 ## Later
 
-- Countdown numbers, "go", lobby and round transitions (whiteout, noise, music), joins, crowns, outfit switching:
-  still diff ticks of committed's rules state (`StateTransition`) or client state. Move them to events
-  (`RoundCountdown`, `RoundStarted`, `RoundWon`, `BackToLobby` are there for it).
+- Countdown numbers, "go", lobby and round transitions (whiteout, noise, music), crowns: still diff ticks of
+  committed's rules state (`StateTransition`) or client state. Move them to events (`RoundCountdown`,
+  `RoundStarted`, `RoundWon`, `BackToLobby` are there for it). (Joins and outfit switches are events now.)
 - Late speculative reactions: skip when too late (a remote player's hop is predicted only once their input
   arrives, a few frames in the past).
 - Withdrawing a speculative reaction that turned out wrong: the committed pass can see which fired keys never

@@ -714,6 +714,10 @@ fn event_json(event: &Event, tick: i64, client: &Client, controllers: usize, pre
             let controller = event_controller(client, controllers, prev, *player)?;
             Some(json!({ "tick": tick, "type": "round_won", "controller": controller, "wins": wins }))
         }
+        Event::SkinChanged { player, skin } => {
+            let controller = event_controller(client, controllers, prev, *player)?;
+            Some(json!({ "tick": tick, "type": "skin", "controller": controller, "skin": format!("{:?}", skin) }))
+        }
         Event::GameWon { player } => {
             let controller = event_controller(client, controllers, prev, *player)?;
             Some(json!({ "tick": tick, "type": "game_won", "controller": controller }))
@@ -731,7 +735,8 @@ fn pos_json(pos: Option<(i32, i32)>) -> Value {
     }
 }
 
-// The client's events between prev and now (the simulation's are event_json).
+// The client's events between prev and now: the state, the title, joins and leaves by controller (the simulation's
+// are event_json).
 fn record_events(prev: Option<&Snapshot>, tick: i64, now: &Snapshot) -> Vec<Value> {
     let mut events = Vec::new();
 
@@ -765,16 +770,6 @@ fn record_events(prev: Option<&Snapshot>, tick: i64, now: &Snapshot) -> Vec<Valu
                 events.push(json!({ "tick": tick, "type": "leave", "controller": controller, "player_id": b.player_id }));
             },
             _ => {},
-        }
-
-        let Some(a) = after else {
-            continue;
-        };
-
-        if let Some(b) = before {
-            if b.skin != a.skin && !b.skin.is_empty() {
-                events.push(json!({ "tick": tick, "type": "skin", "controller": controller, "skin": a.skin }));
-            }
         }
     }
 

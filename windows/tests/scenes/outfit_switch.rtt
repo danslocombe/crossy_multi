@@ -1,0 +1,10 @@
+# Lobby: p1 joins, stands while outfit switchers appear (core: now and then, on free tiles, skins nobody has),
+# then walks onto one (the Wosh at (10, 8)) and takes its skin.
+seed lobby1
+ticks 2460
+controllers 1
+start lobby
+mark before 2405
+mark switched on skin p1
+mark after 2460
+p1 9d2400a9a

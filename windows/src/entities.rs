@@ -67,7 +67,6 @@ pub struct PropsConfig {
     pub spectator_jump_frames: i32,
 
     // Chance per tick in the lobby of a new outfit switcher (up to 4, once anyone has joined).
-    pub outfit_switcher_spawn_chance: f32,
 }
 
 pub static mut g_props_config: MaybeUninit<PropsConfig> = MaybeUninit::uninit();

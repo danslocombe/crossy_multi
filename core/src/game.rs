@@ -8,7 +8,7 @@ use crate::crossy_ruleset::{RulesState, GameConfig, AliveState};
 
 use crate::player::*;
 use crate::events::Event;
-use crate::skin::{PlayerSkin, ALL_SKINS};
+use crate::skin::PlayerSkin;
 use froggy_rand::FroggyRand;
 
 #[derive(Serialize, Deserialize, Debug, Copy, Clone, PartialEq, Eq)]
@@ -347,21 +347,15 @@ impl GameState {
         new
     }
 
-    // A player joining: a skin nobody has, picked with randomness from the frame and their id.
+    // A player joining: a skin nobody has (and no outfit switcher offers), picked with randomness from the frame
+    // and their id.
     fn new_player(&self, id : PlayerId, pos : Pos, bot : bool) -> PlayerState {
         let rand = FroggyRand::from_hash((self.frame_id, id.0));
-        let mut skins = Vec::with_capacity(ALL_SKINS.len());
-        for skin in ALL_SKINS {
-            let mut taken = false;
-            for (_, player) in self.player_states.iter() {
-                if player.skin == skin {
-                    taken = true;
-                }
-            }
-            if !taken {
-                skins.push(skin);
-            }
+        let mut switchers = [None; crate::crossy_ruleset::MAX_OUTFIT_SWITCHERS];
+        if let crate::crossy_ruleset::CrossyRulesetFST::Lobby { switchers : lobby_switchers, .. } = &self.rules_state.fst {
+            switchers = *lobby_switchers;
         }
+        let skins = crate::crossy_ruleset::skins_free(&self.player_states, &switchers);
         let mut player = PlayerState::new(id, pos);
         player.skin = if skins.is_empty() { PlayerSkin::Frog } else { *rand.choose("skin", &skins) };
         player.bot = bot;

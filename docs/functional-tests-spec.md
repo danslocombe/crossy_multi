@@ -173,7 +173,7 @@ startup.
 | `death` | `controller`, `cause` (`road`, `river`, `screen`, `log`), `pos`, `moving_to` | A player dies (core's `kill_cause`), including drowning in the lobby (with a `leave`, and null `pos`). Mid-hop, core checks cars at the hop's target while the position only changes on landing, so a car death mid-hop has `pos` the row left and `moving_to` the row the car was on. `log`: carried off the edge on a log. |
 | `round_won` | `controller`, `wins` | A round's survivor wins it (the game's last round too). |
 | `game_won` | `controller` | A player has won enough rounds. |
-| `skin` | `controller`, `skin` | A player's skin changes (outfit switcher). |
+| `skin` | `controller`, `skin` | A player takes an outfit switcher's skin in the lobby (core's `SkinChanged`). |
 | `title_left` | | The title screen goes away. |
 
 - `states` is the state after every tick (`--state-every K` thins it for long runs). It's there for anything

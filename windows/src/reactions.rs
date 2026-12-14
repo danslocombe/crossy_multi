@@ -15,6 +15,7 @@
 // from entity counters, so every peer reacts the same way.
 
 use crossy_multi_core::events::Event;
+use crossy_multi_core::skin::PlayerSkin;
 use crossy_multi_core::map::Map;
 use crossy_multi_core::{GameState, PlayerId, Pos};
 use crossy_rollback::{peer_of, FiredKeys, PeerId, ReactionCursor, ReactionKey};
@@ -104,6 +105,7 @@ fn policy(event: &Event, local_peer: Option<PeerId>) -> Policy {
         | Event::Death { .. }
         | Event::Joined { .. }
         | Event::Left { .. }
+        | Event::SkinChanged { .. }
         | Event::RoundCountdown { .. }
         | Event::RoundStarted { .. }
         | Event::RoundEnded { .. }
@@ -231,6 +233,7 @@ fn react_to_event(frame: &Frame, event: &Event, effects: &mut Effects) {
         }
         Event::Death { player, .. } => react_to_death(frame, *player, effects),
         Event::Joined { player } => react_to_join(frame, *player, effects),
+        Event::SkinChanged { player, skin } => react_to_skin_change(*player, *skin, effects),
         Event::RoundEnded { winner, .. } => effects.big_text.announce_round_end(*winner, effects.players),
         // Last round's dead are drawn again.
         Event::RoundCountdown { .. } | Event::BackToLobby => {
@@ -322,5 +325,16 @@ fn react_to_join(frame: &Frame, id: PlayerId, effects: &mut Effects) {
     }
     if let Some(entity) = player_entity(effects.players, id) {
         effects.big_text.trigger_dialogue(&entity.skin, entity.pos * 8.0);
+    }
+}
+
+// A player takes an outfit switcher's skin: their greeting in it, a shake, a flash and a sound. (The entity's skin
+// follows the committed state: Client::tick.)
+fn react_to_skin_change(id: PlayerId, skin: PlayerSkin, effects: &mut Effects) {
+    effects.visual_effects.screenshake();
+    effects.visual_effects.whiteout();
+    audio::play("car");
+    if let Some(entity) = player_entity(effects.players, id) {
+        effects.big_text.trigger_dialogue(&crate::player_local::Skin::from_enum(skin), entity.pos * 8.0);
     }
 }

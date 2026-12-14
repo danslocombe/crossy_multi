@@ -2,7 +2,7 @@ use crossy_multi_core::{bot::{Bot, BotSearch}, crossy_ruleset::{AliveState, Cros
 use crossy_rollback::{PeerId, Timeline};
 use froggy_rand::FroggyRand;
 
-use crate::{audio, bigtext::BigTextController, client::VisualEffects, console, diff, entities::{Bubble, Corpse, Crown, Entity, EntityContainer, EntityType, IsEntity, OutfitSwitcher}, hop_drawing::{ConstantHop, HopDrawing}, input::InputDevice, lerp_snap, sprites};
+use crate::{audio, client::VisualEffects, console, diff, entities::{Bubble, Corpse, Crown, Entity, EntityContainer, EntityType, IsEntity}, hop_drawing::{ConstantHop, HopDrawing}, input::InputDevice, lerp_snap, sprites};
 
 #[derive(Debug)]
 pub struct PlayerLocal {
@@ -421,30 +421,6 @@ impl Default for Skin {
 }
 
 impl Skin {
-    pub fn rand_not_overlapping(rand: FroggyRand, existing: &[PlayerLocal], switchers: &[OutfitSwitcher]) -> Skin {
-        //return Self::from_enum(PlayerSkin::Sausage);
-
-        let mut options: Vec<PlayerSkin> = ALL_SKINS.iter().cloned().collect();
-        for player in existing {
-            if let Some((idx, _)) = options.iter().enumerate().find(|(_, skin)| **skin == player.skin.player_skin) {
-                options.remove(idx);
-            }
-        }
-
-        for switcher in switchers {
-            if let Some((idx, _)) = options.iter().enumerate().find(|(_, skin)| **skin == switcher.skin) {
-                options.remove(idx);
-            }
-        }
-
-        if (options.len() == 0) {
-            // Failure case, fall back to just frog :(
-            return Self::from_enum(PlayerSkin::Frog);
-        }
-
-        Self::from_enum(*rand.choose("skin", &options))
-    }
-
     pub fn from_enum(player_skin: PlayerSkin) -> Self {
         match player_skin {
             PlayerSkin::Frog => Self {
@@ -604,10 +580,7 @@ impl PlayerLocal {
         alive_state: AliveState,
         view: &GameState,
         committed: &GameState,
-        visual_effects: &mut VisualEffects,
-        bigtext: &mut BigTextController,
         crowns: &mut EntityContainer<Crown>,
-        outfit_switchers: &mut EntityContainer<OutfitSwitcher>
     ) {
         self.alive_state = alive_state;
         if (alive_state == AliveState::NotInGame) {
@@ -714,22 +687,6 @@ impl PlayerLocal {
                 self.image_index = 0;
             }
 
-            let mut remove_id = None;
-            for switcher in outfit_switchers.inner.iter() {
-                if !player_state.moving && player_state.x.round() as i32 == switcher.pos.x && player_state.y == switcher.pos.y {
-                    // Change outfit!
-                    self.skin = Skin::from_enum(switcher.skin);
-                    bigtext.trigger_dialogue(&self.skin, self.pos * 8.0);
-                    visual_effects.screenshake();
-                    visual_effects.whiteout();
-                    audio::play("car");
-                    remove_id = Some(switcher.id);
-                }
-            }
-
-            if let Some(id) = remove_id {
-                outfit_switchers.delete_entity_id(id);
-            }
         }
 
         // Hops (sound, dust) and deaths (corpse, sound, shake) are reactions: reactions.rs.

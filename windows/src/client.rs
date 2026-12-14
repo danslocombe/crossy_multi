@@ -1,4 +1,4 @@
-use crossy_multi_core::{crossy_ruleset::{CrossyRulesetFST, GameConfig, RulesState}, map::RowType, math::V2, ring_buffer::RingBuffer, CoordPos, PlayerInputs, Pos, TICKS_PER_SECOND};
+use crossy_multi_core::{crossy_ruleset::{CrossyRulesetFST, GameConfig, RulesState}, map::RowType, math::V2, ring_buffer::RingBuffer, PlayerInputs, Pos, TICKS_PER_SECOND};
 use crossy_multi_core::GameState;
 use crossy_multi_core::map::Map;
 use crossy_multi_core::events::Event;
@@ -511,15 +511,18 @@ impl Client {
             if let Some(state) = view.player_states.get(local_player.player_id) {
                 let player_state = state.to_public(view.get_round_id(), view.frame_id, self.timeline.map(), &committed.rules_state.fst);
                 let alive_state = committed.rules_state.fst.get_player_alive(local_player.player_id);
+                // The skin's the committed state's (an outfit switcher changes it: a reaction shows it).
+                if let Some(committed_state) = committed.player_states.get(local_player.player_id) {
+                    if committed_state.skin != local_player.skin.player_skin {
+                        local_player.skin = Skin::from_enum(committed_state.skin);
+                    }
+                }
                 local_player.tick(
                     &player_state,
                     alive_state,
                     view,
                     committed,
-                    &mut self.visual_effects,
-                    &mut self.big_text_controller,
-                    &mut self.entities.crowns,
-                    &mut self.entities.outfit_switchers);
+                    &mut self.entities.crowns);
             }
             else if !committed.player_states.contains(local_player.player_id) {
                 // Gone from the game (left, or drowned in the lobby).
@@ -558,9 +561,9 @@ impl Client {
             &transitions,
             self.camera.y as i32 / 8);
 
+        sync_outfit_switchers(&committed.rules_state.fst, &mut self.entities.outfit_switchers);
         if let CrossyRulesetFST::Lobby { .. } = &committed.rules_state.fst {
             let rand = FroggyRand::from_hash((self.timeline.map().get_seed(), committed.rules_state.fst.get_round_id(), committed.rules_state.game_id, self.prop_controller.t));
-            create_outfit_switchers(rand, &self.entities.players, &mut self.entities.outfit_switchers);
 
             for switcher in self.entities.outfit_switchers.inner.iter() {
                 let rand = rand.subrand(switcher.pos);
@@ -1713,46 +1716,46 @@ impl StateTransition {
     }
 }
 
-fn create_outfit_switchers(rand: FroggyRand, players: &EntityContainer<PlayerLocal>, outfit_switchers: &mut EntityContainer<OutfitSwitcher>) {
-    if (players.inner.len() == 0) {
-        return;
+// The lobby's outfit switchers (game state: CrossyRulesetFST::Lobby) as entities, drawn among the players: one for
+// each in the committed state, made when it appears and gone when it does.
+fn sync_outfit_switchers(fst: &CrossyRulesetFST, entities: &mut EntityContainer<OutfitSwitcher>) {
+    let mut switchers = [None; crossy_multi_core::crossy_ruleset::MAX_OUTFIT_SWITCHERS];
+    if let CrossyRulesetFST::Lobby { switchers: lobby, .. } = fst {
+        switchers = *lobby;
     }
 
-    let to_create = 4 - outfit_switchers.inner.len();
-
-    if to_create == 0 {
-        return;
-    }
-
-    if (rand.gen_unit(()) >= crate::entities::props_config().outfit_switcher_spawn_chance) {
-        return;
-    }
-
-    let mut options = Vec::new();
-    // Not very efficient but doesnt need to be.
-    for x in 3..16 {
-        for y in 5..9 {
-            options.push(CoordPos::new(x, y))
+    let mut gone = Vec::new();
+    for entity in entities.inner.iter() {
+        let mut found = false;
+        for switcher in switchers.iter() {
+            if let Some(switcher) = switcher {
+                if switcher.pos == entity.pos && switcher.skin == entity.skin {
+                    found = true;
+                }
+            }
+        }
+        if !found {
+            gone.push(entity.id);
         }
     }
-
-    for player in players.inner.iter() {
-        // @Buggy
-        // Rough conversion to coordpos, may occcaassionally put someone on top of another, but should usually be fine
-        if let Some((idx, _)) = options.iter().enumerate().find(|(_, pos)| **pos == CoordPos::new(player.pos.x.round() as i32, player.pos.y.round() as i32)) {
-            options.remove(idx);
-        }
+    for id in gone {
+        entities.delete_entity_id(id);
     }
 
-    rand.shuffle("shuffle", &mut options);
-
-    // @HACK, create one at a time.
-    let to_create = 1;
-
-    for (i, pos) in options.iter().take(to_create).enumerate() {
-        let skin = Skin::rand_not_overlapping(rand.subrand(i), &players.inner, &outfit_switchers.inner);
-        let switcher = outfit_switchers.create(Pos::Coord(*pos));
-        switcher.skin = skin.player_skin;
+    for switcher in switchers.iter() {
+        let Some(switcher) = switcher else {
+            continue;
+        };
+        let mut found = false;
+        for entity in entities.inner.iter() {
+            if switcher.pos == entity.pos && switcher.skin == entity.skin {
+                found = true;
+            }
+        }
+        if !found {
+            let entity = entities.create(Pos::Coord(switcher.pos));
+            entity.skin = switcher.skin;
+        }
     }
 }
 

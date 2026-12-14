@@ -156,7 +156,7 @@ To wire one up, put the struct next to the code that reads it, add a `[MySystemC
 - `rendering.ini` — `ScreenShaderConfig`, `ColorGradeConfig` (the screen shader multiplies the game by a tint: the whole picture's grade), `ReflectionConfig`, `BloomConfig`.
 - `style.ini` — colours: `RowColorsConfig` (the background checkerboard), `RoadMarkingsConfig` (edge lines and the dashed centre line), `OutlineConfig` (sprite outlines: the sail cutout).
 - `effects.ini` — `VisualEffectsConfig` (whiteout, shake, noise, rumble), `CameraConfig`, `ParticlesConfig` (dust, bubbles, snow, crowns), `RopeConfig` (cloth and wind), `WaterConfig` (river ripples, wakes, the underwater wobble, depth, patches), `RiverLifeConfig` (weeds, fish, striders), `GrassConfig` (grass patches on path rows), `WearConfig` (trodden ground), `RoadAirConfig` (the fluid sim over roads: fumes and the heat shimmer), `SnowConfig` (snow on the ice, swept by players).
-- `entities.ini` — `PropsConfig` (foliage, spectators, outfit switcher spawning).
+- `entities.ini` — `PropsConfig` (foliage, spectators). Outfit switchers are game state (core's lobby: `OutfitSwitcher`), not config.
 - `audio.ini` — `MusicConfig`.
 - `ui.ini` — `BigTextConfig` (the winner announcement), `OffscreenConfig` (players off the screen but alive, in a bubble at its edge with an arrow to them: `windows/src/offscreen.rs`).
 - `bots.ini` — `BotConfig` (how bots play: hop gaps, hesitation, room left for cars, mistakes, the search's reach and scores; copied into core's `BotParams`), `AntennaConfig` (the antenna bots wear, `windows/src/antenna.rs`: a `GrassStalk` on the head, one offset per skin).
