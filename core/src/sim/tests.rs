@@ -132,3 +132,30 @@ fn outfit_switchers_appear_on_free_tiles_with_skins_nobody_has() {
     }
     assert_eq!(seen, MAX_OUTFIT_SWITCHERS);
 }
+
+#[test]
+fn a_rounds_countdown_counts_its_last_three_seconds_then_goes() {
+    let mut config = GameConfig::default();
+    config.bypass_lobby = true;
+    let mut state = GameState::new(config);
+    state = state.add_player(PlayerId(0), Pos::new_coord(5, 6));
+    state = state.add_player(PlayerId(1), Pos::new_coord(7, 6));
+    let mut sim = Sim::new(state, Map::new(0));
+
+    let mut seen = Vec::new();
+    for _ in 0..2000 {
+        sim.tick(PlayerInputs::default());
+        for event in sim.events.iter() {
+            match event {
+                Event::RoundCountdown { round_id } => seen.push(format!("countdown {}", round_id)),
+                Event::Countdown { seconds_left, .. } => seen.push(format!("{}", seconds_left)),
+                Event::RoundStarted { round_id } => seen.push(format!("go {}", round_id)),
+                _ => {}
+            }
+        }
+        if !seen.is_empty() && seen.last().unwrap().starts_with("go") {
+            break;
+        }
+    }
+    assert_eq!(seen, vec!["countdown 1", "2", "1", "0", "go 1"]);
+}

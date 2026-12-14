@@ -107,6 +107,7 @@ fn policy(event: &Event, local_peer: Option<PeerId>) -> Policy {
         | Event::Left { .. }
         | Event::SkinChanged { .. }
         | Event::RoundCountdown { .. }
+        | Event::Countdown { .. }
         | Event::RoundStarted { .. }
         | Event::RoundEnded { .. }
         | Event::RoundWon { .. }
@@ -235,13 +236,27 @@ fn react_to_event(frame: &Frame, event: &Event, effects: &mut Effects) {
         Event::Joined { player } => react_to_join(frame, *player, effects),
         Event::SkinChanged { player, skin } => react_to_skin_change(*player, *skin, effects),
         Event::RoundEnded { winner, .. } => effects.big_text.announce_round_end(*winner, effects.players),
-        // Last round's dead are drawn again.
-        Event::RoundCountdown { .. } | Event::BackToLobby => {
-            for player in effects.players.inner.iter_mut() {
-                player.created_corpse = false;
+        Event::RoundCountdown { round_id } => {
+            if *round_id == 1 {
+                // Off from the lobby: the game starts.
+                effects.big_text.intro();
+                effects.visual_effects.whiteout();
+                effects.visual_effects.screenshake();
+                audio::play("car");
             }
+            effects.visual_effects.noise();
+            reset_players(effects);
         }
-        Event::Slide { .. } | Event::Left { .. } | Event::RoundStarted { .. } | Event::RoundWon { .. } | Event::GameWon { .. } => {}
+        Event::Countdown { seconds_left, .. } => effects.big_text.countdown(*seconds_left),
+        Event::RoundStarted { .. } => effects.big_text.go(),
+        Event::GameWon { .. } => effects.big_text.champion(),
+        Event::BackToLobby => {
+            effects.visual_effects.noise();
+            effects.visual_effects.whiteout();
+            effects.visual_effects.screenshake();
+            reset_players(effects);
+        }
+        Event::Slide { .. } | Event::Left { .. } | Event::RoundWon { .. } => {}
     }
 }
 
@@ -336,5 +351,13 @@ fn react_to_skin_change(id: PlayerId, skin: PlayerSkin, effects: &mut Effects) {
     audio::play("car");
     if let Some(entity) = player_entity(effects.players, id) {
         effects.big_text.trigger_dialogue(&crate::player_local::Skin::from_enum(skin), entity.pos * 8.0);
+    }
+}
+
+// A new round's countdown, or back to the lobby: last round's dead drawn again, and the crowns shown afresh
+// (PlayerLocal::reset).
+fn reset_players(effects: &mut Effects) {
+    for player in effects.players.inner.iter_mut() {
+        player.reset();
     }
 }

@@ -15,9 +15,9 @@ about rollback in every effect, or shape the game state so a comparison can reco
 ## The model
 
 **Core emits events; it knows nothing about networking.** `Sim::tick` writes what happened in the tick
-(`crossy_multi_core::events::Event`: `Hop`, `Slide`, `Pushed`, `Death { cause }`, `RoundCountdown`, `RoundStarted`,
-`RoundEnded { winner }`, `RoundWon`, `GameWon`, `BackToLobby`) into `Sim::events`, next to the new state. The rules
-for core:
+(`crossy_multi_core::events::Event`: `Hop`, `Slide`, `Pushed`, `Death { cause }`, `Joined`, `Left`, `SkinChanged`,
+`RoundCountdown`, `Countdown`, `RoundStarted`, `RoundEnded { winner }`, `RoundWon`, `GameWon`, `BackToLobby`) into
+`Sim::events`, next to the new state. The rules for core:
 
 1. Emit an event where the thing happens (`events.push(Event::Death { .. })` where the player is killed). The
    lowest-level functions return what happened as values (`PlayerState::step` returns its `Push` and
@@ -90,10 +90,14 @@ each, in order.
 | `Pushed` | the pushed player's hop sound, dust and rumble | as `Hop`, by the pushed player | |
 | `Death` | corpse or drowning bubbles, sound, shake, whiteout, rumble | committed | a push you didn't know about can save you. A toad drowned in the lobby is removed with its entity (`Client::tick`), so nothing here |
 | `RoundEnded` | the winner's face and text, or no winner | committed | |
-| `RoundCountdown`, `BackToLobby` | last round's dead drawn again (`created_corpse` cleared) | committed | paired with the death that set it |
+| `RoundCountdown` | noise; from the lobby (round 1) the intro sound, a flash, shake and the car sound; players reset (drawn again, crowns shown afresh) | committed | |
+| `Countdown` | 3, 2, 1 (and its sound) | committed | |
+| `RoundStarted` | "go" | committed | |
+| `GameWon` | the champion text, and the pinwheel behind the winner | committed | |
+| `BackToLobby` | noise, a flash and shake; players reset | committed | |
 | `Joined` | the join sound, flash, shake, rumble; in the lobby their greeting | committed | a new player is drawn once their join is committed |
 | `SkinChanged` | their greeting in the new skin, shake, flash, sound (the entity's skin follows the committed state) | committed | |
-| `Slide`, `Left`, `RoundStarted`, `RoundWon`, `GameWon` | nothing yet | committed | |
+| `Slide`, `Left`, `RoundWon` | nothing yet | committed | |
 
 Round changeover: while the predicted present and committed are in different rounds, the view is committed, so
 everything is drawn from it (no scene change until it's committed; nobody's input matters across the boundary).
@@ -103,9 +107,10 @@ in `policy`; its effects go in `react_to_event`.
 
 ## Later
 
-- Countdown numbers, "go", lobby and round transitions (whiteout, noise, music), crowns: still diff ticks of
-  committed's rules state (`StateTransition`) or client state. Move them to events (`RoundCountdown`,
-  `RoundStarted`, `RoundWon`, `BackToLobby` are there for it). (Joins and outfit switches are events now.)
+- No effect compares states any more. What still compares committed rules states from tick to tick
+  (`StateTransition`) rebuilds the scene rather than playing an effect: props (spectators, stands) cleared and
+  made for a round, and the camera snapping to a new round's start. Committed states never change, so that's safe
+  under rollback; it could move to events too if it ever needs to.
 - Late speculative reactions: skip when too late (a remote player's hop is predicted only once their input
   arrives, a few frames in the past).
 - Withdrawing a speculative reaction that turned out wrong: the committed pass can see which fired keys never

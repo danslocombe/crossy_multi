@@ -414,7 +414,6 @@ impl Client {
 
         self.t += 1;
 
-        let mut just_left_title = false;
         if let Some(title) = self.title_screen.as_mut() {
             if (title.t - title.goto_next_t.unwrap_or(title.t) > 10) {
                 self.bg_music.mode = BGMusicMode::FadingOutLowpass;
@@ -425,7 +424,6 @@ impl Client {
 
             if !title.tick(&mut self.visual_effects, self.bg_music.current_time_in_secs()) {
                 self.title_screen = None;
-                just_left_title = true;
                 self.t_leave_title_screen = Some(self.t);
             }
             else {
@@ -481,27 +479,6 @@ impl Client {
             }
         }
 
-        //if (transitions.into_round) {
-            //self.visual_effects.whiteout();
-        //}
-
-        if (transitions.into_lobby && !just_left_title) {
-            self.visual_effects.noise();
-            self.visual_effects.whiteout();
-            self.visual_effects.screenshake();
-        }
-
-        if (transitions.leaving_lobby) {
-            self.visual_effects.noise();
-            self.visual_effects.whiteout();
-            self.visual_effects.screenshake();
-            audio::play("car");
-        }
-
-        if (transitions.into_round_warmup) {
-            self.visual_effects.noise();
-        }
-
         let view = view_state(&self.timeline, &self.net);
         let committed = committed_state(&self.timeline, &self.net);
         self.camera.tick(Some(&committed.rules_state), &self.visual_effects, &transitions);
@@ -537,19 +514,6 @@ impl Client {
         }
 
         crate::reactions::react(self);
-
-        if (transitions.into_round_warmup)
-        {
-            for player in self.entities.players.inner.iter_mut() {
-                player.reset();
-            }
-        }
-
-        if (transitions.into_lobby) {
-            for player in self.entities.players.inner.iter_mut() {
-                player.reset();
-            }
-        }
 
         let view = view_state(&self.timeline, &self.net);
         let committed = committed_state(&self.timeline, &self.net);
@@ -675,7 +639,7 @@ impl Client {
             player.water_drop = drop * (here * (1.0 - f) + next * f);
         }
 
-        self.big_text_controller.tick(&committed.rules_state.fst, &self.entities.players, &transitions, self.camera.y);
+        self.big_text_controller.tick(&committed.rules_state.fst, &self.entities.players, self.camera.y);
 
         // The bottom of the screen in world pixels, plus a margin: what's further down can go. (screen_y is in rows.)
         let camera_y_max = ((committed.rules_state.fst.get_screen_y() + 20 + NEAR_ROWS_BELOW) * 8) as f32;

@@ -267,6 +267,11 @@ impl CrossyRulesetFST
             RoundWarmup(state) => {
                 match state.remaining_ticks.checked_sub(1) {
                     Some(remaining_ticks) => {
+                        // The last three seconds count down: 3, 2, 1 (seconds_left 2, 1, 0), then the round starts.
+                        let seconds_left = remaining_ticks / TICKS_PER_SECOND;
+                        if seconds_left != state.remaining_ticks / TICKS_PER_SECOND && seconds_left <= 2 {
+                            events.push(Event::Countdown { round_id : state.round_id, seconds_left : seconds_left as u8 });
+                        }
                         RoundWarmup(WarmupState {
                             remaining_ticks,
                             full_ticks: state.full_ticks,

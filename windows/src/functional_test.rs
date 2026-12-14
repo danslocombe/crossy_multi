@@ -724,7 +724,7 @@ fn event_json(event: &Event, tick: i64, client: &Client, controllers: usize, pre
         }
         // Joins and leaves are reported by controller, from the snapshots (record_events).
         Event::Joined { .. } | Event::Left { .. } => None,
-        Event::RoundCountdown { .. } | Event::RoundStarted { .. } | Event::RoundEnded { .. } | Event::BackToLobby => None,
+        Event::RoundCountdown { .. } | Event::Countdown { .. } | Event::RoundStarted { .. } | Event::RoundEnded { .. } | Event::BackToLobby => None,
     }
 }
 

@@ -1,10 +1,10 @@
 
-use crossy_multi_core::{crossy_ruleset::{AliveState, CrossyRulesetFST, INTRO_COUNTDOWN_TICKS}, TICKS_PER_SECOND, math::V2, PlayerId};
+use crossy_multi_core::{crossy_ruleset::{AliveState, CrossyRulesetFST}, math::V2, PlayerId};
 
 use fields_iter::FieldsInspect;
 use std::mem::MaybeUninit;
 
-use crate::{audio, client::StateTransition, entities::EntityContainer, player_local::{PlayerLocal, Skin}, to_vector2};
+use crate::{audio, entities::EntityContainer, player_local::{PlayerLocal, Skin}, to_vector2};
 
 struct Face {
     sprite: &'static str,
@@ -185,72 +185,58 @@ impl BigTextController {
         }
     }
 
+    // The countdown's last seconds (a reaction to core's Countdown): 3, 2, 1 for seconds_left 2, 1, 0.
+    pub fn countdown(&mut self, seconds_left: u8) {
+        audio::play("countdown");
+        self.text = Some(BigText {
+            sprite: "countdown",
+            image_index: 2 - seconds_left.min(2) as usize,
+            lifetime: 60,
+            offset: V2::default(),
+        });
+    }
+
+    // The round starts (a reaction to core's RoundStarted).
+    pub fn go(&mut self) {
+        audio::play("countdown_go");
+        self.text = Some(BigText {
+            sprite: "countdown",
+            image_index: 3,
+            lifetime: 60,
+            offset: V2::default(),
+        });
+    }
+
+    // A game's first countdown starts (a reaction to core's RoundCountdown).
+    pub fn intro(&mut self) {
+        audio::play("viper");
+    }
+
+    // Someone's won the game (a reaction to core's GameWon): the champion text, and a pinwheel behind the winner
+    // (shown from the next tick, following them while the winner screen lasts: tick).
+    pub fn champion(&mut self) {
+        self.text = Some(BigText {
+            sprite: "champion",
+            image_index: 0,
+            lifetime: 180,
+            offset: V2::new(0.0, 32.0),
+        });
+
+        self.pinwheel = Some(Pinwheel {
+            pos: V2::default(),
+            t: 0,
+            theta: 0.0,
+            angle_vel: big_text_config().pinwheel_speed_base,
+            color: crate::BEIGE,
+            visible: false,
+        });
+    }
+
     // rules: the committed frame's (Client::committed).
-    pub fn tick(&mut self, rules: &CrossyRulesetFST, players: &EntityContainer<PlayerLocal>, transitions: &StateTransition, camera_y: f32) {
-
-        if let CrossyRulesetFST::RoundWarmup(state) = rules {
-            let time_s = (state.remaining_ticks / TICKS_PER_SECOND) as i32;
-            let prev_time_s = if let Some(CrossyRulesetFST::RoundWarmup(last_state)) = &self.last_rule_state_fst {
-                (last_state.remaining_ticks / TICKS_PER_SECOND) as i32
-            }
-            else {
-                -1
-            };
-
-            if (time_s != prev_time_s) {
-                let m_image_index = time_s;
-                //let m_image_index = ((time_s - 3) - full_s);
-                if (m_image_index <= 2 && m_image_index >= 0) {
-                    audio::play("countdown");
-                    self.text = Some(BigText {
-                        sprite: "countdown",
-                        image_index: 2 - (m_image_index as usize),
-                        lifetime: 60,
-                        offset: V2::default(),
-                    });
-                }
-            }
-        }
-
-        if transitions.into_round_warmup {
-            if let CrossyRulesetFST::RoundWarmup(state) = rules {
-                if state.full_ticks == INTRO_COUNTDOWN_TICKS {
-                    audio::play("viper");
-                }
-            }
-        }
-
-        if transitions.into_round {
-
-            audio::play("countdown_go");
-            self.text = Some(BigText {
-                sprite: "countdown",
-                image_index: 3,
-                lifetime: 60,
-                offset: V2::default(),
-            });
-        }
-
-        if transitions.into_winner {
-            self.text = Some(BigText {
-                sprite: "champion",
-                image_index: 0,
-                lifetime: 180,
-                offset: V2::new(0.0, 32.0),
-            });
-
-            self.pinwheel = Some(Pinwheel {
-                pos: V2::default(),
-                t: 0,
-                theta: 0.0,
-                angle_vel: big_text_config().pinwheel_speed_base,
-                color: crate::BEIGE,
-                visible: false,
-            });
-        }
-        else {
-            if let CrossyRulesetFST::EndWinner(state) = rules {
-                if let Some(pinwheel) = self.pinwheel.as_mut() {
+    pub fn tick(&mut self, rules: &CrossyRulesetFST, players: &EntityContainer<PlayerLocal>, camera_y: f32) {
+        if let CrossyRulesetFST::EndWinner(state) = rules {
+            if let Some(pinwheel) = self.pinwheel.as_mut() {
+                if pinwheel.t > 0 {
                     if let Some(winner) = players.inner.iter().find(|x| x.player_id == state.winner_id) {
                         pinwheel.pos = winner.pos * 8.0 + V2::new(4.0, 4.0);
                         pinwheel.color = winner.skin.color;
@@ -258,9 +244,9 @@ impl BigTextController {
                     }
                 }
             }
-            else {
-                self.pinwheel = None;
-            }
+        }
+        else {
+            self.pinwheel = None;
         }
 
         if let CrossyRulesetFST::RoundCooldown(state) = rules {

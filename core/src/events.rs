@@ -26,6 +26,8 @@ pub enum Event {
     SkinChanged { player : PlayerId, skin : PlayerSkin },
     // A round's countdown starts (rounds from 1), from the lobby or after the last round.
     RoundCountdown { round_id : u8 },
+    // The countdown's last seconds, as each starts: seconds_left 2, 1, 0 (shown 3, 2, 1).
+    Countdown { round_id : u8, seconds_left : u8 },
     // The countdown's over: go.
     RoundStarted { round_id : u8 },
     // Too few players are left alive: the round's last moments. winner: whoever's alive, if anyone.

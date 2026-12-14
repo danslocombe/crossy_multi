@@ -72,7 +72,15 @@ mix of machines, with nothing a client can mispredict on screen.
    sets the state (local games only). Checked: core tests (a pickup; 20000 lobby ticks of switchers on free tiles
    with skins nobody has), scene `outfit_switch` (p1 walks onto a Wosh and takes it), all tests, 100 soak runs.
    Lobby scenes' switchers appear at other times and places than before (core's randomness).
-5. **The remaining effects onto events**: countdown, "go", round and lobby transitions, crowns, outfit switches.
+5. ~~**The remaining effects onto events**~~ Done. Core emits `Countdown { seconds_left }` (2, 1, 0) in a round's
+   warmup; the countdown numbers, "go" (`RoundStarted`), the intro sound and the lobby leaving and returning
+   effects (`RoundCountdown`, `BackToLobby`), the champion screen (`GameWon`) and players' resets (which bring
+   back the crowns) are reactions (`BigTextController::countdown`, `go`, `intro`, `champion`); `BigTextController`
+   and `Client::tick` no longer compare states for them. Props and the camera still use `StateTransition` (scene
+   rebuilds, from committed states). Checked: captures identical through countdowns, rounds, the champion screen
+   and the lobby, except "go" no longer shows at the start of `start_round` scenes (it fast-forwards past the
+   round's start: the old code showed it because it hadn't seen anything yet); a core test of the countdown's
+   events.
 6. **Steam peer to peer transport** (see `docs/online-status.md`).
 7. **Online decisions**: pausing, disconnects, host migration, input delay, prediction window.
 
