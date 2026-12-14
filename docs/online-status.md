@@ -1,6 +1,6 @@
 # Online play: where we are
 
-Handover note, 9 December 2026, brought up to date 13 December: the state of the online (rollback) work, what's
+Handover note, 9 December 2026, brought up to date 14 December: the state of the online (rollback) work, what's
 left open, and where to pick up.
 Details live in `docs/rollback.md` (how it works), `docs/reactions.md` (effects under rollback) and
 `docs/next-steps.md`, "Online play (rollback): decisions needed".
@@ -15,12 +15,15 @@ Details live in `docs/rollback.md` (how it works), `docs/reactions.md` (effects 
   (`8c333d6`), the reactions cleanup (`6c812f5`), `Client::view()` / `Client::committed()` and "complete" renamed
   "committed" (`058a08d`), core events (`2200a41`), constant length hops at a steady speed with every move drawn
   as a hop (`4108732`), and other windows' toads turning to face their hops (`d3d6cf2`).
+- Since, on `main` (pushed): the audit's fixes (`fe098e6`: the winner-screen crash, unbounded growth) and cleanup
+  (`e808de7`), and the players plan's steps 1 to 3: ids are owners (`24f36f8`), joins and leaves through core
+  (`8a97b3f`), networked games joining from the lobby (`50c7db0`).
 
 ## What exists
 
 | Piece | Where | State |
 |---|---|---|
-| Simulation in ticks, `Sim`, joins and leaves as inputs | `core` | Done. Local game unchanged (scene JSON identical). |
+| Simulation in ticks, `Sim`, joins and leaves as inputs | `core` | Done. Ids are owners (`peer * 8 + slot`, 8 players at most); core picks each joiner's skin and spawn spot. |
 | Rollback: `Timeline`, `Session`, messages, lifecycle | `rollback/` | Done. Peer 0 coordinates; machines join (hello/welcome, catch-up) and are removed after a timeout; confirmed frames never change. |
 | Harness | `rollback_harness/` | Done. Fake network (delay, jitter, loss, duplication, outages, cut links, drift, freezes, joins, leaves), bots and random players, every confirmed frame checked against a reference run. 21 scenario tests; soaks of hundreds of runs pass; planted bugs are caught. |
 | Two windows on one PC | `windows/src/net_game.rs`, `scripts\net_local.bat` | Works over localhost UDP. From the lobby, players join by pressing (up to 8 a window, 8 in all), skins game state. |
@@ -137,9 +140,10 @@ From `docs/next-steps.md` ("Online play (rollback): decisions needed") and since
 
 1. ~~Clean up `reactions` and merge it~~ (done, merged into `main` 13 December). The remaining transitions (3)
    are step 5 of the players plan.
-2. **Players through core** (`docs/players-plan.md`, the working plan): ids are owners (`peer * 8 + slot`), joins
-   and leaves as inputs, skins and outfit switchers as game state, bots as slots, up to 8 players from any mix
-   of machines, networked joining from the lobby.
+2. **Players through core** (`docs/players-plan.md`, the working plan): steps 1 to 3 done (ids are owners, joins
+   and leaves as inputs with skins as game state and bots as slots, networked joining from the lobby, up to 8 a
+   window and 8 in all). Next: step 4, outfit switchers as game state; then step 5, the remaining effects onto
+   events.
 3. **Steam peer to peer transport.** Real games between machines, wired through Steam's networking:
    - Messages over `ISteamNetworkingMessages` (in the `steamworks` crate we already use, behind the `steam`
      feature): unreliable sends suit the session (it resends what matters itself), and Steam does the NAT
