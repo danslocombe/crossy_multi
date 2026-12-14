@@ -186,14 +186,7 @@ impl BigTextController {
     }
 
     // rules: the committed frame's (Client::committed).
-    pub fn tick(&mut self, rules: &CrossyRulesetFST, players: &EntityContainer<PlayerLocal>, transitions: &StateTransition, new_players: &[PlayerId], camera_y: f32) {
-
-        if let CrossyRulesetFST::Lobby { .. } = rules {
-            if let Some(new_player) = new_players.iter().next() {
-                let player = players.inner.iter().find(|x| x.player_id == *new_player).unwrap();
-                self.trigger_dialogue(&player.skin, player.pos * 8.0);
-            }
-        }
+    pub fn tick(&mut self, rules: &CrossyRulesetFST, players: &EntityContainer<PlayerLocal>, transitions: &StateTransition, camera_y: f32) {
 
         if let CrossyRulesetFST::RoundWarmup(state) = rules {
             let time_s = (state.remaining_ticks / TICKS_PER_SECOND) as i32;

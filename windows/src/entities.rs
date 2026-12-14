@@ -76,7 +76,8 @@ pub fn props_config() -> &'static PropsConfig {
     unsafe { g_props_config.assume_init_ref() }
 }
 
-use crate::{client::StateTransition, player_local::{PlayerLocal, PlayerSkin, Skin}, raft::RaftSail, sprites};
+use crate::{client::StateTransition, player_local::{PlayerLocal, Skin}, raft::RaftSail, sprites};
+use crossy_multi_core::skin::PlayerSkin;
 
 pub struct PropController {
     gen_to : i32,

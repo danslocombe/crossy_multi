@@ -8,6 +8,8 @@ use crate::crossy_ruleset::{RulesState, GameConfig, AliveState};
 
 use crate::player::*;
 use crate::events::Event;
+use crate::skin::{PlayerSkin, ALL_SKINS};
+use froggy_rand::FroggyRand;
 
 #[derive(Serialize, Deserialize, Debug, Copy, Clone, PartialEq, Eq)]
 pub enum Pos {
@@ -219,12 +221,20 @@ pub const ALL_INPUTS : [Input; 4] = [
     Input::Down,
 ];
 
+// A player asking to join the game, with the id the layer above gives them (their owner), and whether a bot drives
+// them.
+#[derive(Serialize, Deserialize, Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Join {
+    pub player: PlayerId,
+    pub bot: bool,
+}
+
 // What a frame's simulation is given: each player's input (by id), and the players joining and leaving the game this
-// frame. Joining and leaving happen before anyone moves.
+// frame. Joining and leaving happen before anyone moves, so a joining press moves the new player on the same frame.
 #[derive(Serialize, Deserialize, Debug, Clone, PartialEq, Eq)]
 pub struct PlayerInputs {
     pub inputs: Vec<Input>,
-    pub joins: Vec<PlayerId>,
+    pub joins: Vec<Join>,
     pub leaves: Vec<PlayerId>,
 }
 
@@ -275,9 +285,9 @@ impl PlayerInputs {
 // The simulation runs at a fixed rate: GameState::simulate is one tick. All simulation timings are in ticks.
 pub const TICKS_PER_SECOND : u32 = 60;
 
-// Players joining the game appear on this row (the lobby's start line), from its middle out.
-const JOIN_ROW_Y : i32 = 11;
-const JOIN_ROW_WIDTH : i32 = 18;
+// Players joining the game appear on a free tile of this square of the lobby (x and y from MIN to MAX - 1).
+const JOIN_SPAWN_MIN : i32 = 7;
+const JOIN_SPAWN_MAX : i32 = 12;
 
 #[derive(Serialize, Deserialize, Clone, Debug)]
 pub struct GameState {
@@ -327,19 +337,35 @@ impl GameState {
         self.rules_state.fst.get_round_id()
     }
 
+    // A player in the game from the start, at pos (building a start state: during a game, players join through
+    // PlayerInputs::joins).
     #[must_use]
     pub fn add_player(&self, id: PlayerId, pos: Pos) -> Self {
         let mut new = self.clone();
-
-        let state = PlayerState {
-            id,
-            pos,
-            move_state: MoveState::Stationary,
-            move_cooldown: 0,
-        };
-
-        new.set_player_state(id, state);
+        let player = new.new_player(id, pos, false);
+        new.set_player_state(id, player);
         new
+    }
+
+    // A player joining: a skin nobody has, picked with randomness from the frame and their id.
+    fn new_player(&self, id : PlayerId, pos : Pos, bot : bool) -> PlayerState {
+        let rand = FroggyRand::from_hash((self.frame_id, id.0));
+        let mut skins = Vec::with_capacity(ALL_SKINS.len());
+        for skin in ALL_SKINS {
+            let mut taken = false;
+            for (_, player) in self.player_states.iter() {
+                if player.skin == skin {
+                    taken = true;
+                }
+            }
+            if !taken {
+                skins.push(skin);
+            }
+        }
+        let mut player = PlayerState::new(id, pos);
+        player.skin = if skins.is_empty() { PlayerSkin::Frog } else { *rand.choose("skin", &skins) };
+        player.bot = bot;
+        player
     }
 
     #[must_use]
@@ -367,7 +393,7 @@ impl GameState {
         self.frame_id += 1;
 
         self.player_inputs = player_inputs.unwrap_or_default();
-        self.join_and_leave();
+        self.join_and_leave(events);
 
         for id in self.player_states.valid_ids() {
             if self.rules_state.fst.get_player_alive(id) != AliveState::Alive {
@@ -402,41 +428,57 @@ impl GameState {
         self.rules_state = self.rules_state.tick(self.frame_id, &mut self.player_states, map, events);
     }
 
-    fn join_and_leave(&mut self) {
+    fn join_and_leave(&mut self, events : &mut Vec<Event>) {
         for i in 0..self.player_inputs.leaves.len() {
             let id = self.player_inputs.leaves[i];
-            self.player_states.remove(id);
-            self.rules_state.fst.remove_player(id);
-        }
-
-        for i in 0..self.player_inputs.joins.len() {
-            let id = self.player_inputs.joins[i];
-            // A full game turns joiners away.
-            if self.player_states.contains(id) || self.player_states.is_full() {
+            if !self.player_states.contains(id) {
                 continue;
             }
-            let pos = self.join_position();
-            self.set_player_state(id, PlayerState {
-                id,
-                pos : Pos::Coord(pos),
-                move_state: MoveState::Stationary,
-                move_cooldown: 0,
-            });
+            self.player_states.remove(id);
+            self.rules_state.fst.remove_player(id);
+            events.push(Event::Left { player : id });
+        }
+
+        // Joins on the same frame go in an order nobody can win by: a hash of the frame and their id. Everything a
+        // join decides (whether there's room, the skin, where they appear) comes from the state on its frame, so
+        // once that frame is committed it's final: a networked client shows a new player only then.
+        let mut order = Vec::new();
+        for i in 0..self.player_inputs.joins.len() {
+            let id = self.player_inputs.joins[i].player;
+            order.push((FroggyRand::from_hash((self.frame_id, id.0)).gen("join_order"), i));
+        }
+        order.sort();
+
+        for (_, i) in order {
+            let join = self.player_inputs.joins[i];
+            // A full game turns joiners away.
+            if self.player_states.contains(join.player) || self.player_states.is_full() {
+                continue;
+            }
+            let pos = Pos::Coord(self.spawn_position(join.player));
+            let player = self.new_player(join.player, pos, join.bot);
+            self.set_player_state(join.player, player);
+            events.push(Event::Joined { player : join.player });
         }
     }
 
-    // Where a joining player appears: the free spot on the lobby's start line nearest its middle. (In a round they're
-    // out of it until the next, which puts them on the race's start line.)
-    fn join_position(&self) -> CoordPos {
-        for offset in 0..JOIN_ROW_WIDTH {
-            // 9, 10, 8, 11, 7, ...
-            let x = if offset % 2 == 0 { 9 - offset / 2 } else { 9 + (offset + 1) / 2 };
-            let pos = CoordPos::new(x, JOIN_ROW_Y);
-            if !self.tile_taken(Pos::Coord(pos)) {
-                return pos;
+    // Where a joining player appears: a free tile of the lobby's spawn square, picked with randomness from the frame
+    // and their id. (In a round they're out of it until the next, which puts them on the race's start line.)
+    fn spawn_position(&self, id : PlayerId) -> CoordPos {
+        let mut options = Vec::with_capacity(((JOIN_SPAWN_MAX - JOIN_SPAWN_MIN) * (JOIN_SPAWN_MAX - JOIN_SPAWN_MIN)) as usize);
+        for x in JOIN_SPAWN_MIN..JOIN_SPAWN_MAX {
+            for y in JOIN_SPAWN_MIN..JOIN_SPAWN_MAX {
+                let pos = CoordPos::new(x, y);
+                if !self.tile_taken(Pos::Coord(pos)) {
+                    options.push(pos);
+                }
             }
         }
-        CoordPos::new(9, JOIN_ROW_Y)
+        if options.is_empty() {
+            return CoordPos::new(9, JOIN_SPAWN_MIN);
+        }
+        let rand = FroggyRand::from_hash((self.frame_id, id.0));
+        *rand.choose("spawn", &options)
     }
 
     fn tile_taken(&self, pos : Pos) -> bool {
@@ -506,6 +548,8 @@ mod tests {
                 id : PlayerId(0),
                 move_state : MoveState::Stationary,
                 move_cooldown : 0,
+                skin : PlayerSkin::Frog,
+                bot : false,
                 pos : Pos::new_coord(5, 6),
             }
         ];
@@ -535,12 +579,16 @@ mod tests {
                 id : PlayerId(0),
                 move_state : MoveState::Stationary,
                 move_cooldown : 0,
+                skin : PlayerSkin::Frog,
+                bot : false,
                 pos : Pos::new_coord(5, 6),
             },
             PlayerState {
                 id : PlayerId(1),
                 move_state : MoveState::Stationary,
                 move_cooldown : 0,
+                skin : PlayerSkin::Frog,
+                bot : false,
                 pos : Pos::new_coord(6, 6),
             },
         ];
@@ -571,12 +619,16 @@ mod tests {
                 id : PlayerId(0),
                 move_state : MoveState::Stationary,
                 move_cooldown : 0,
+                skin : PlayerSkin::Frog,
+                bot : false,
                 pos : Pos::new_coord(5, 6),
             },
             PlayerState {
                 id : PlayerId(1),
                 move_state : MoveState::Moving(MovingState::new(1, Pos::new_coord(6, 7))),
                 move_cooldown : 0,
+                skin : PlayerSkin::Frog,
+                bot : false,
                 pos : Pos::new_coord(5, 7),
             },
         ];
@@ -600,12 +652,16 @@ mod tests {
                 id : PlayerId(0),
                 move_state : MoveState::Stationary,
                 move_cooldown : 0,
+                skin : PlayerSkin::Frog,
+                bot : false,
                 pos : Pos::new_coord(5, 6),
             },
             PlayerState {
                 id : PlayerId(1),
                 move_state : MoveState::Moving(MovingState::new(1, Pos::new_coord(5, 7))),
                 move_cooldown : 0,
+                skin : PlayerSkin::Frog,
+                bot : false,
                 pos : Pos::new_coord(6, 7),
             },
         ];
@@ -620,30 +676,73 @@ mod tests {
         assert_pushes(&new, PlayerId(0), PlayerId(1));
     }
 
+    fn join(player : u8) -> Join {
+        Join { player : PlayerId(player), bot : false }
+    }
+
+    fn in_spawn_square(pos : Pos) -> bool {
+        let Pos::Coord(c) = pos else {
+            return false;
+        };
+        c.x >= JOIN_SPAWN_MIN && c.x < JOIN_SPAWN_MAX && c.y >= JOIN_SPAWN_MIN && c.y < JOIN_SPAWN_MAX
+    }
+
     #[test]
-    // Joining players appear on the lobby's start line from the middle out, never on top of anyone; leaving removes them.
+    // Joining players appear in the lobby's spawn square, never on top of anyone, each with a skin nobody else has;
+    // joining again changes nothing; leaving removes them.
     fn players_join_and_leave_through_inputs() {
         let map = test_map();
         let mut state = make_gamestate(vec![]);
 
         let mut inputs = PlayerInputs::default();
-        inputs.joins = vec![PlayerId(0), PlayerId(2)];
+        inputs.joins = vec![join(0), join(17)];
         state = state.simulate(Some(inputs), &map);
-        assert_eq!(state.get_player(PlayerId(0)).unwrap().pos, Pos::new_coord(9, 11));
-        assert_eq!(state.get_player(PlayerId(2)).unwrap().pos, Pos::new_coord(10, 11));
-
-        // Joining again changes nothing.
-        let mut inputs = PlayerInputs::default();
-        inputs.joins = vec![PlayerId(0), PlayerId(1)];
-        state = state.simulate(Some(inputs), &map);
-        assert_eq!(state.get_player(PlayerId(0)).unwrap().pos, Pos::new_coord(9, 11));
-        assert_eq!(state.get_player(PlayerId(1)).unwrap().pos, Pos::new_coord(8, 11));
+        let a = *state.get_player(PlayerId(0)).unwrap();
+        let b = *state.get_player(PlayerId(17)).unwrap();
+        assert!(in_spawn_square(a.pos) && in_spawn_square(b.pos));
+        assert_ne!(a.pos, b.pos);
+        assert_ne!(a.skin, b.skin);
 
         let mut inputs = PlayerInputs::default();
-        inputs.leaves = vec![PlayerId(2)];
+        inputs.joins = vec![join(0), join(1)];
         state = state.simulate(Some(inputs), &map);
-        assert!(state.get_player(PlayerId(2)).is_none());
+        assert_eq!(*state.get_player(PlayerId(0)).unwrap(), a);
+        let c = *state.get_player(PlayerId(1)).unwrap();
+        assert_ne!(c.skin, a.skin);
+        assert_ne!(c.skin, b.skin);
+
+        let mut inputs = PlayerInputs::default();
+        inputs.leaves = vec![PlayerId(17)];
+        state = state.simulate(Some(inputs), &map);
+        assert!(state.get_player(PlayerId(17)).is_none());
         assert_eq!(state.get_player_count(), 2);
+    }
+
+    #[test]
+    // Joins and leaves are events; a full game turns joiners away (no event).
+    fn joins_past_max_players_are_refused() {
+        let map = test_map();
+        let mut state = make_gamestate(vec![]);
+        let mut inputs = PlayerInputs::default();
+        for i in 0..(crate::player_id_map::MAX_PLAYERS as u8 + 2) {
+            inputs.joins.push(join(i * 3));
+        }
+        let mut events = Vec::new();
+        state = state.simulate_events(Some(inputs), &map, &mut events);
+        assert_eq!(state.get_player_count(), crate::player_id_map::MAX_PLAYERS);
+        let mut joined = 0;
+        for event in events.iter() {
+            if let Event::Joined { .. } = event {
+                joined += 1;
+            }
+        }
+        assert_eq!(joined, crate::player_id_map::MAX_PLAYERS);
+
+        let mut inputs = PlayerInputs::default();
+        inputs.leaves = vec![state.player_states.valid_ids()[0]];
+        let mut events = Vec::new();
+        state = state.simulate_events(Some(inputs), &map, &mut events);
+        assert!(matches!(events[0], Event::Left { .. }));
     }
 
     #[test]
@@ -651,10 +750,11 @@ mod tests {
     fn leaving_mid_round_takes_the_player_out_of_it() {
         let mut config = GameConfig::default();
         config.bypass_lobby = true;
-        let mut sim = crate::sim::Sim::from_seed(config, "leave_test");
+        let mut state = GameState::new(config);
         for i in 0..3 {
-            sim.add_player(PlayerId(i), Pos::new_coord(5 + i as i32 * 2, 12));
+            state = state.add_player(PlayerId(i), Pos::new_coord(5 + i as i32 * 2, 12));
         }
+        let mut sim = crate::sim::Sim::new(state, Map::new("leave_test"));
         while !matches!(sim.state.rules_state.fst, crate::crossy_ruleset::CrossyRulesetFST::Round(_)) {
             sim.tick(PlayerInputs::default());
         }

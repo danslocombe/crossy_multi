@@ -1,7 +1,8 @@
 use crossy_multi_core::{math::V2};
 use froggy_rand::FroggyRand;
 
-use crate::{audio, client::VisualEffects, player_local::{g_all_skins, Skin}, rope::{Lattice, RopeWorld}, sprites, to_vector2};
+use crate::{audio, client::VisualEffects, player_local::Skin, rope::{Lattice, RopeWorld}, sprites, to_vector2};
+use crossy_multi_core::skin::ALL_SKINS;
 
 pub struct TitleScreen {
     pub t: i32,
@@ -203,7 +204,7 @@ pub struct Actor {
 
 impl Actor {
     pub fn new(pos_grid: V2, move_right: bool, rand: FroggyRand) -> Self {
-        let skin = rand.choose("skin", &g_all_skins);
+        let skin = rand.choose("skin", &ALL_SKINS);
         Self {
             skin: Skin::from_enum(*skin),
             pos_grid,

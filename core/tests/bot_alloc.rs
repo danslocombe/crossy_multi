@@ -68,7 +68,7 @@ fn thinking_does_not_allocate() {
     let mut bots = Vec::new();
     for i in 0..2u8 {
         let id = PlayerId(i + 1);
-        sim.add_player(id, Pos::new_coord(5 + i as i32 * 2, 10));
+        sim.state = sim.state.add_player(id, Pos::new_coord(5 + i as i32 * 2, 10));
         bots.push(Bot::new(id, params));
     }
     let mut search = BotSearch::new();

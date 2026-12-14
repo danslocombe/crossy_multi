@@ -13,7 +13,7 @@ fn start_round(seed : &str, bots : u8) -> Sim {
 
     let mut sim = Sim::from_seed(config, seed);
     for i in 0..bots {
-        sim.add_player(PlayerId(i + 1), Pos::new_coord(5 + i as i32 * 2, 10));
+        sim.state = sim.state.add_player(PlayerId(i + 1), Pos::new_coord(5 + i as i32 * 2, 10));
     }
 
     for _ in 0..2000 {
@@ -258,7 +258,7 @@ fn four_bots_with(label : &str, params : &BotParams) {
     let mut bots = Vec::new();
     for i in 0..4u8 {
         let id = PlayerId(i + 1);
-        sim.add_player(id, Pos::new_coord(5 + i as i32 * 2, 10));
+        sim.state = sim.state.add_player(id, Pos::new_coord(5 + i as i32 * 2, 10));
         bots.push(Bot::new(id, *params));
     }
     let mut search = BotSearch::new();
@@ -324,7 +324,7 @@ fn debug_four_bot_deaths() {
     let mut bots = Vec::new();
     for i in 0..4u8 {
         let id = PlayerId(i + 1);
-        sim.add_player(id, Pos::new_coord(5 + i as i32 * 2, 10));
+        sim.state = sim.state.add_player(id, Pos::new_coord(5 + i as i32 * 2, 10));
         bots.push(Bot::new(id, BotParams::default()));
     }
     let mut search = BotSearch::new();
@@ -731,7 +731,7 @@ fn countdown(params : &BotParams) -> (Vec<u32>, Vec<CoordPos>) {
     let mut sim = Sim::from_seed(config, "r2");
     let mut bots = Vec::new();
     for i in 0..2u8 {
-        sim.add_player(PlayerId(i + 1), Pos::new_coord(5 + i as i32 * 2, 10));
+        sim.state = sim.state.add_player(PlayerId(i + 1), Pos::new_coord(5 + i as i32 * 2, 10));
         bots.push(Bot::new(PlayerId(i + 1), *params));
     }
     for _ in 0..2000 {

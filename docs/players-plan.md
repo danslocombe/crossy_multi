@@ -38,10 +38,18 @@ mix of machines, with nothing a client can mispredict on screen.
    scene's states and events identical but for `player_id` and 316 captures pixel-identical; with the new ids,
    only hop dust, drowning bubbles and the bot scenes' bots (their randomness is seeded by id) differ. Soaks: 290
    runs, including 4 machines with 2 players each.
-2. **Joins and leaves through core**, local games first. Join requests, skin and spawn in core, `Joined` and `Left`
-   events. `create_player`, `Timeline::add_player`, `GameState::add_player` removed; player entities come from one
-   rule (a player in the committed state without one gets one). Bots and console commands (`add_player`,
-   `add_bot`, `start_round`) join through inputs. Functional tests and recordings still pass.
+2. ~~**Joins and leaves through core**~~ Done, local games first. A join is an input (`Join { player, bot }`),
+   applied on its frame in an order hashed from the frame and id, refused when full; core picks the skin (one
+   nobody has; `PlayerState::skin`, `core/src/skin.rs`) and a free tile of the lobby's spawn square, seeded by
+   `(frame, id)`; `Joined` and `Left` events (lobby drowning: `Death`, then `Left`). The client's `create_player`,
+   `Timeline::add_player` and `Sim::add_player` are gone (`GameState::add_player` stays, for building start states);
+   the input controller binds devices and bots to free slots and asks for joins (`PlayerInputController::join`,
+   `add_bot`, `add_player`, pending joins for the next tick), and unbinds whatever drove a player that's gone; player
+   entities come from one rule (`Client::create_player_entities`: everyone in the committed state, skin from the
+   state, an antenna for bots; removed when gone from the committed state); join effects are a reaction to
+   `Joined`. Checked: scenes that start in a round identical but for skins, and the start line's order when
+   several join on the same tick. The new spawn spots broke the recording `recorded_3_0` (re-record: `docs/todo.md`;
+   `bot_game` stands in) and moved `lobby_raft_start`'s players (re-scripted).
 3. **Networked joining from the lobby.** Machines join the session without players; their players join by
    pressing. Presses swallowed until the join is committed. "One of mine" is `id / 8 == my peer` (several local
    players per machine, replacing `NetGame::local_player`). `--net` starts in the lobby.
@@ -55,6 +63,4 @@ Steps 1-4 in order (each makes the next smaller); 5 anywhere; 6 after 3.
 
 ## Open, small
 
-- The lobby river during the winner screen: block the hop, or drown? (No longer crashes; `winner_raft`.)
-- Drop `net_hops smooth` and `raw` (constant length hops replaced them).
-- Commented-out experiments in progress (fish drawing, dust colours).
+In `docs/todo.md`.

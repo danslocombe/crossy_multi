@@ -187,6 +187,7 @@ impl CrossyRulesetFST
                 for kill in to_kill {
                     player_states.remove(kill);
                     events.push(Event::Death { player : kill, cause : DeathCause::River });
+                    events.push(Event::Left { player : kill });
                 }
 
                 let bypass = game_config.bypass_lobby && player_states.count_populated() > 0;

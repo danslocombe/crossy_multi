@@ -51,7 +51,7 @@ fn generate_ahead_covers_the_rows_above_the_screen() {
 // time 0 (they don't move anything on ice).
 fn ice_section_crossable(map : &Map, y_top : i32, y_bottom : i32) -> bool {
     use crate::crossy_ruleset::{AliveState, CrossyRulesetFST, GameConfig, RoundState};
-    use crate::player::{MoveState, PlayerState, StepContext};
+    use crate::player::{PlayerState, StepContext};
     use crate::player_id_map::PlayerIdMap;
     use crate::{Input, PlayerId, Pos, ALL_INPUTS};
 
@@ -80,7 +80,7 @@ fn ice_section_crossable(map : &Map, y_top : i32, y_bottom : i32) -> bool {
 
     while let Some(from) = frontier.pop() {
         for dir in ALL_INPUTS {
-            let mut player = PlayerState { id : PlayerId(1), move_state : MoveState::Stationary, move_cooldown : 0, pos : Pos::Coord(from) };
+            let mut player = PlayerState::new(PlayerId(1), Pos::Coord(from));
             let mut input = dir;
             for t in 1..400u32 {
                 let ctx = StepContext { frame_id : t, rules_state : &rules_state, player_states : &others };

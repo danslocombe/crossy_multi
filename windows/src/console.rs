@@ -1,6 +1,6 @@
-use std::{io::BufWriter, mem::MaybeUninit, str::FromStr};
+use std::{io::BufWriter, mem::MaybeUninit};
 
-use crossy_multi_core::{crossy_ruleset::{CrossyRulesetFST, EndWinnerState, WINNER_TICKS}, ring_buffer::RingBuffer, DebugLogger, Input, PlayerId, PlayerInputs};
+use crossy_multi_core::{crossy_ruleset::{CrossyRulesetFST, EndWinnerState, WINNER_TICKS}, ring_buffer::RingBuffer, DebugLogger, PlayerId, PlayerInputs};
 use crossy_rollback::Timeline;
 
 use crate::{console_lib::{AutocompleteHandler, Command, CommandSet, Console, LineType}, player_local::{PlayerInputController, Skin}, Client};
@@ -446,7 +446,7 @@ fn autocomplete_skin(args: &[&str]) -> Vec<String> {
     };
 
     let mut completions = Vec::new();
-    for skin in crate::player_local::g_all_skins {
+    for skin in crossy_multi_core::skin::ALL_SKINS {
         let name = format!("{:?}", skin).to_lowercase();
         if name.contains(&last.to_lowercase()) {
             completions.push(name);
@@ -518,7 +518,7 @@ fn do_set_skin(args: &[&str], client: &mut Client) {
     }
 
     let mut skin = Skin::default();
-    if let Ok(s) = crate::player_local::PlayerSkin::from_str(args.last().unwrap()) {
+    if let Some(s) = crate::player_local::parse_skin(args.last().unwrap()) {
         skin = Skin::from_enum(s);
     }
     else {
@@ -740,7 +740,7 @@ fn do_add_bot(args: &[&str], client: &mut Client) {
     }
 
     for _ in 0..count {
-        match client.player_input_controller.add_bot(&mut client.timeline, &mut client.entities.players, &client.entities.outfit_switchers) {
+        match client.player_input_controller.add_bot(client.timeline.top_state()) {
             Some(player_id) => {
                 info!("Added bot {:?}", player_id);
             }
@@ -780,15 +780,16 @@ fn start_round(client: &mut Client, player_count: usize) {
         return;
     }
 
+    // Players already in, and joins asked for (add_bot) that the first tick below makes.
     for device in crate::input::JOIN_ORDER {
-        if client.timeline.top_state().player_states.count_populated() >= player_count {
+        if client.timeline.top_state().player_states.count_populated() + client.player_input_controller.pending_join_count() >= player_count {
             break;
         }
 
-        client.player_input_controller.join(device, &mut client.timeline, &mut client.entities.players, &client.entities.outfit_switchers);
+        client.player_input_controller.join(device, client.timeline.top_state());
     }
 
-    let joined = client.timeline.top_state().player_states.count_populated();
+    let joined = client.timeline.top_state().player_states.count_populated() + client.player_input_controller.pending_join_count();
     let config = &mut client.timeline.top_state_mut_unsafe().rules_state.config;
     let prev_bypass_lobby = config.bypass_lobby;
     config.bypass_lobby = true;
@@ -805,7 +806,9 @@ fn start_round(client: &mut Client, player_count: usize) {
             break;
         }
 
-        client.timeline.tick(PlayerInputs::default());
+        let mut inputs = PlayerInputs::default();
+        client.player_input_controller.take_pending_joins(&mut inputs);
+        client.timeline.tick(inputs);
         ticks += 1;
     }
 
@@ -1007,19 +1010,15 @@ fn do_add_player(args: &[&str], client: &mut Client) {
         return;
     }
 
-    let mut registration = None;
-    let mut dummy_player_inputs = PlayerInputs::default();
-    let mut new_players = Vec::new();
-    PlayerInputController::create_player(
-        &mut registration,
-        Input::None,
-        &mut dummy_player_inputs,
-        &mut client.timeline,
-        &mut client.entities.players,
-        &client.entities.outfit_switchers,
-        &mut new_players,
-        None,
-        None);
+    // Nothing drives it: it joins in the next tick and stands still.
+    match client.player_input_controller.add_player(client.timeline.top_state()) {
+        Some(player_id) => {
+            info!("Added {:?}", player_id);
+        }
+        None => {
+            err!("Could not add a player, the game is full");
+        }
+    }
 }
 
 fn do_toggle_trailer_mode(args: &[&str], client: &mut Client) {

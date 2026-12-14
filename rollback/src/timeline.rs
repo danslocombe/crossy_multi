@@ -1,4 +1,4 @@
-use crossy_multi_core::{GameState, PlayerId, PlayerInputs, Pos};
+use crossy_multi_core::{GameState, PlayerInputs};
 use crossy_multi_core::crossy_ruleset::GameConfig;
 use crossy_multi_core::map::Map;
 use crossy_multi_core::sim::Sim;
@@ -180,11 +180,6 @@ impl Timeline {
         self.sim.set_state(state);
         self.start = state.frame_id;
         self.first_corrected = None;
-    }
-
-    // Local games only: a player added outside the simulation can't be replayed.
-    pub fn add_player(&mut self, player_id : PlayerId, pos : Pos) {
-        self.sim.add_player(player_id, pos);
     }
 }
 

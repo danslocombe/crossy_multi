@@ -12,7 +12,7 @@ This file is the shared guidance for every coding agent. `CLAUDE.md` only import
 - `/rollback` (`crossy_rollback`) — online play: rollback over `core`: `Timeline` (the last few frames' states and inputs, to correct a frame's inputs and replay; the client's local game uses it too) and `Session` (one peer of an online game: predicts the others' inputs, replays when they arrive; machines join and leave through the coordinator, peer 0; messages in a compact binary encoding). No IO, no raylib. `cargo test --manifest-path rollback/Cargo.toml`. See `docs/rollback.md`.
 - `/rollback_harness` — plays rollback sessions against each other over a fake network (delay, jitter, loss, outages, cut links, drift, frozen peers, machines joining and leaving; bots or random players) and checks every confirmed frame against a reference run. `run`/`soak` commands; failures write a repro scenario to `tmp/rollback/`. `cargo test --manifest-path rollback_harness/Cargo.toml`. See `docs/rollback.md`.
 - `/map_benchmark` — map generation benchmark.
-- `/docs` — design notes and plans (`docs/multiplayer-reassessment`, `docs/scenes.md`).
+- `/docs` — design notes and plans (`docs/multiplayer-reassessment`, `docs/scenes.md`); `docs/todo.md` is the short-term to-do list.
 - `/sprs` — Aseprite sources. Exported PNGs live in `windows/resources/sprites/`.
 - `/storepage`, `/gifs` — marketing material.
 - `/scripts` — tools: `find_color_lerps.py` (config colours as palette lerps, see Config System).

@@ -87,8 +87,8 @@ localhost UDP (`--net`, `scripts\net_local.bat`). To decide, mostly by playing `
   could have wider ones), and let two sections stack (you'd slide from one into the next). Now none of 5738 sections
   over 1000 seeds can't be crossed, and `ice_sections_can_be_crossed` checks 30 seeds with the real step. Every
   seed's ice is laid out differently: `snow_walk` walks a different path (its marks still happen), `long_run` and
-  `recorded_3_0` diverge late (tick 1797, tick 3016 of 3473; the functional tests still pass, but re-record
-  `recorded_3_0` sometime).
+  `recorded_3_0` diverge late (tick 1797, tick 3016 of 3473). `recorded_3_0` has since stopped replaying at all
+  (players join through core): re-recording it is in `docs/todo.md`.
 - **Reflection phase 2** (optional): players on logs and the raft reflect under themselves (each sprite flipped
   about its feet, clipped to the water); leave shadows out of the reflection.
 - **More recorded tests**: a log crossing, an ice section, pushes into traffic. Each is a few minutes of play with

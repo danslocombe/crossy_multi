@@ -98,9 +98,12 @@ fn policy(event: &Event, local_player: Option<PlayerId>) -> Policy {
                 Policy::Committed
             }
         }
-        // A push we didn't know about can save a toad, and a round that seemed over can go on.
+        // A push we didn't know about can save a toad, and a round that seemed over can go on. A new player is shown
+        // only once their join is committed (everything about them is final then).
         Event::Slide { .. }
         | Event::Death { .. }
+        | Event::Joined { .. }
+        | Event::Left { .. }
         | Event::RoundCountdown { .. }
         | Event::RoundStarted { .. }
         | Event::RoundEnded { .. }
@@ -227,6 +230,7 @@ fn react_to_event(frame: &Frame, event: &Event, effects: &mut Effects) {
             rumble(effects, *player);
         }
         Event::Death { player, .. } => react_to_death(frame, *player, effects),
+        Event::Joined { player } => react_to_join(frame, *player, effects),
         Event::RoundEnded { winner, .. } => effects.big_text.announce_round_end(*winner, effects.players),
         // Last round's dead are drawn again.
         Event::RoundCountdown { .. } | Event::BackToLobby => {
@@ -234,7 +238,7 @@ fn react_to_event(frame: &Frame, event: &Event, effects: &mut Effects) {
                 player.created_corpse = false;
             }
         }
-        Event::Slide { .. } | Event::RoundStarted { .. } | Event::RoundWon { .. } | Event::GameWon { .. } => {}
+        Event::Slide { .. } | Event::Left { .. } | Event::RoundStarted { .. } | Event::RoundWon { .. } | Event::GameWon { .. } => {}
     }
 }
 
@@ -304,4 +308,19 @@ fn react_to_death(frame: &Frame, id: PlayerId, effects: &mut Effects) {
     let public = player.to_public(next.get_round_id(), next.frame_id, frame.map, &next.rules_state.fst);
     entity.created_corpse = true;
     entity.kill_animation(effects.visual_effects, Some(&public), next, frame.map, next.frame_id, effects.corpses, effects.bubbles);
+}
+
+// A player joins: the join sound, a flash, shake and rumble, and in the lobby their greeting.
+fn react_to_join(frame: &Frame, id: PlayerId, effects: &mut Effects) {
+    audio::play("join");
+    audio::play("car");
+    effects.visual_effects.whiteout();
+    effects.visual_effects.screenshake();
+    rumble(effects, id);
+    if !frame.next.rules_state.fst.in_lobby() {
+        return;
+    }
+    if let Some(entity) = player_entity(effects.players, id) {
+        effects.big_text.trigger_dialogue(&entity.skin, entity.pos * 8.0);
+    }
 }

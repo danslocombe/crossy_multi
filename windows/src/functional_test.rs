@@ -718,6 +718,8 @@ fn event_json(event: &Event, tick: i64, client: &Client, controllers: usize, pre
             let controller = event_controller(client, controllers, prev, *player)?;
             Some(json!({ "tick": tick, "type": "game_won", "controller": controller }))
         }
+        // Joins and leaves are reported by controller, from the snapshots (record_events).
+        Event::Joined { .. } | Event::Left { .. } => None,
         Event::RoundCountdown { .. } | Event::RoundStarted { .. } | Event::RoundEnded { .. } | Event::BackToLobby => None,
     }
 }

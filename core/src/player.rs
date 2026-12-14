@@ -3,6 +3,7 @@ use crate::crossy_ruleset::{CrossyRulesetFST, RulesState, AliveState};
 use crate::player_id_map::PlayerIdMap;
 use crate::map::Map;
 use crate::game::*;
+use crate::skin::PlayerSkin;
 
 
 #[derive(Serialize, Deserialize, Clone, Copy, PartialEq, Debug)]
@@ -13,6 +14,10 @@ pub struct PlayerState {
     pub move_cooldown: u32,
 
     pub pos: Pos,
+
+    pub skin: PlayerSkin,
+    // Driven by a bot (on whichever machine it joined from).
+    pub bot: bool,
 }
 
 #[derive(Serialize, Deserialize, PartialEq, Eq, Clone, Copy, Debug, PartialOrd, Ord)]
@@ -172,6 +177,18 @@ pub fn ice_slide_input(map : &Map, round_id : u8, from : Pos, to : Pos) -> Optio
 }
 
 impl PlayerState {
+    // A player standing at pos, ready to move, as a frog.
+    pub fn new(id : PlayerId, pos : Pos) -> Self {
+        Self {
+            id,
+            pos,
+            move_state : MoveState::Stationary,
+            move_cooldown : 0,
+            skin : PlayerSkin::Frog,
+            bot : false,
+        }
+    }
+
     pub fn can_move(&self) -> bool {
         if let MoveState::Stationary = self.move_state {
             self.move_cooldown == 0

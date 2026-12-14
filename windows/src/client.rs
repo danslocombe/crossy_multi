@@ -289,7 +289,7 @@ impl Client {
         self.title_screen = None;
         self.pause = None;
         net.mirror(&mut self.timeline);
-        self.add_missing_players(net.local_player, args.hops);
+        self.create_player_entities(Some((net.local_player, args.hops)));
 
         self.player_input_controller.joins_disabled = true;
         if args.bot {
@@ -328,12 +328,13 @@ impl Client {
         self.net = Some(net);
     }
 
-    // A player in the game with nothing drawing it (another window's, in a networked game) gets an entity, with a
-    // skin by id, drawing hops as `hops` says (hop_drawing.rs).
-    fn add_missing_players(&mut self, local_player: PlayerId, hops: crate::hop_drawing::HopDrawing) {
-        let view = view_state(&self.timeline, &self.net);
+    // Every player in the committed state gets an entity (local, another window's, or a bot's): its skin from the
+    // state, the pad driving it (for rumble), an antenna if a bot drives it. net: in a networked game, this window's
+    // player and how hops are drawn (hop_drawing.rs). Entities go when their player's gone from the committed state
+    // (Client::tick).
+    fn create_player_entities(&mut self, net: Option<(PlayerId, crate::hop_drawing::HopDrawing)>) {
         let committed = committed_state(&self.timeline, &self.net);
-        for (id, state) in view.player_states.iter() {
+        for (id, state) in committed.player_states.iter() {
             let mut has_entity = false;
             for player in self.entities.players.inner.iter() {
                 if player.player_id == id {
@@ -344,14 +345,19 @@ impl Client {
                 continue;
             }
 
-            let public = state.to_public(view.get_round_id(), view.frame_id, self.timeline.map(), &committed.rules_state.fst);
+            let public = state.to_public(committed.get_round_id(), committed.frame_id, self.timeline.map(), &committed.rules_state.fst);
+            let (controller_id, steam_controller_id) = self.player_input_controller.controller_ids(id);
             let player = self.entities.players.create(Pos::Absolute(V2::default()));
             player.set_from(&public);
-            // Skins by bucket for now: the players plan makes them game state.
-            let skins = crate::player_local::g_all_skins;
-            let bucket = view.player_states.bucket_of(id).unwrap_or(0);
-            player.skin = Skin::from_enum(skins[bucket % skins.len()]);
-            player.hop_drawing = hops.for_player(id == local_player);
+            player.skin = Skin::from_enum(state.skin);
+            player.controller_id = controller_id;
+            player.steam_controller_id = steam_controller_id;
+            if let Some((local_player, hops)) = net {
+                player.hop_drawing = hops.for_player(id == local_player);
+            }
+            if state.bot {
+                player.antenna = Some(crate::antenna::Antenna::new(player.antenna_root(), player.x_flip));
+            }
         }
     }
 
@@ -448,23 +454,21 @@ impl Client {
             }
         }
 
-        let (inputs, new_players) = self.player_input_controller.tick(&mut self.timeline, &mut self.entities.players, &self.entities.outfit_switchers);
+        let inputs = self.player_input_controller.tick(&mut self.timeline, &mut self.entities.players);
+        let mut net_players = None;
         if let Some(net) = self.net.as_mut() {
             let _b = crate::timed_block!("NetTick");
             net.tick(inputs.get(net.local_player));
             net.mirror(&mut self.timeline);
+            net_players = Some((net.local_player, net.args.hops));
         }
         else {
             let _b = crate::timed_block!("TimelineTick");
             self.timeline.tick(inputs);
+            // Whatever drove a player that's gone (left, drowned in the lobby, or turned away when full) is free.
+            self.player_input_controller.unbind_missing(self.timeline.top_state());
         }
-        let mut net_players = None;
-        if let Some(net) = self.net.as_ref() {
-            net_players = Some((net.local_player, net.args.hops));
-        }
-        if let Some((local_player, hops)) = net_players {
-            self.add_missing_players(local_player, hops);
-        }
+        self.create_player_entities(net_players);
 
         let transitions = {
             StateTransition::new(&self.committed().rules_state.fst, &self.prev_rules)
@@ -500,20 +504,6 @@ impl Client {
             self.visual_effects.noise();
         }
 
-        if (!new_players.is_empty())
-        {
-            audio::play("join");
-            audio::play("car");
-            self.visual_effects.whiteout();
-            self.visual_effects.screenshake();
-
-            for new in new_players.iter() {
-                if let Some(local) = self.entities.players.inner.iter().find(|x| x.player_id == *new) {
-                    self.visual_effects.set_gamepad_vibration(local.controller_id, local.steam_controller_id);
-                }
-            }
-        }
-
         let view = view_state(&self.timeline, &self.net);
         let committed = committed_state(&self.timeline, &self.net);
         self.camera.tick(Some(&committed.rules_state), &self.visual_effects, &transitions);
@@ -533,8 +523,8 @@ impl Client {
                     &mut self.entities.crowns,
                     &mut self.entities.outfit_switchers);
             }
-            else {
-                // Remove the player
+            else if !committed.player_states.contains(local_player.player_id) {
+                // Gone from the game (left, or drowned in the lobby).
                 local_player.kill_animation(&mut self.visual_effects, None, view, self.timeline.map(), view.frame_id, &mut self.entities.corpses, &mut self.entities.bubbles);
                 to_remove.push((local_player.player_id, local_player.entity_id));
             }
@@ -684,7 +674,7 @@ impl Client {
             player.water_drop = drop * (here * (1.0 - f) + next * f);
         }
 
-        self.big_text_controller.tick(&committed.rules_state.fst, &self.entities.players, &transitions, &new_players, self.camera.y);
+        self.big_text_controller.tick(&committed.rules_state.fst, &self.entities.players, &transitions, self.camera.y);
 
         // The bottom of the screen in world pixels, plus a margin: what's further down can go. (screen_y is in rows.)
         let camera_y_max = ((committed.rules_state.fst.get_screen_y() + 20 + NEAR_ROWS_BELOW) * 8) as f32;

@@ -1,4 +1,4 @@
-use crossy_multi_core::{Input, PlayerId, PlayerInputs};
+use crossy_multi_core::{Input, Join, PlayerId, PlayerInputs};
 
 pub const MAX_PEERS : usize = 4;
 
@@ -142,7 +142,7 @@ pub fn frame_player_inputs(roster : &Roster, lives : &[PeerLife], frame : u32, i
                 let input = if life.active_at(frame) { inputs[peer].inputs[slot] } else { Input::None };
                 player_inputs.set(player_id, input);
                 if life.join_frame == frame {
-                    player_inputs.joins.push(player_id);
+                    player_inputs.joins.push(Join { player : player_id, bot : false });
                 }
                 if life.leave_frame == frame {
                     player_inputs.leaves.push(player_id);

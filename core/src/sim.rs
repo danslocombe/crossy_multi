@@ -38,10 +38,6 @@ impl Sim {
         self.generate_map_ahead();
     }
 
-    pub fn add_player(&mut self, player_id : PlayerId, pos : Pos) {
-        self.state = self.state.add_player(player_id, pos);
-    }
-
     // The map is only generated here, between ticks (the simulation and everything else only read it): far enough
     // above the state's screen for anything to read until the next tick. See map::GENERATE_AHEAD_ROWS. Map rows depend
     // only on the seed, round and row, so going back to an earlier state (a rollback) needs nothing from the map.

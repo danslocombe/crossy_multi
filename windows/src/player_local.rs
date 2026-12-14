@@ -1,7 +1,6 @@
-use crossy_multi_core::{bot::{Bot, BotSearch}, crossy_ruleset::{AliveState, CrossyRulesetFST}, map::RowType, math::V2, player::{PlayerStatePublic, MOVE_TICKS}, CoordPos, GameState, Input, PlayerId, PlayerInputs, Pos};
+use crossy_multi_core::{bot::{Bot, BotSearch}, crossy_ruleset::{AliveState, CrossyRulesetFST}, map::RowType, math::V2, player::{PlayerStatePublic, MOVE_TICKS}, player_id_map::MAX_PLAYERS, skin::{PlayerSkin, ALL_SKINS}, GameState, Input, Join, PlayerId, PlayerInputs, Pos};
 use crossy_rollback::Timeline;
 use froggy_rand::FroggyRand;
-use strum_macros::EnumString;
 
 use crate::{audio, bigtext::BigTextController, client::VisualEffects, console, diff, entities::{Bubble, Corpse, Crown, Entity, EntityContainer, EntityType, IsEntity, OutfitSwitcher}, hop_drawing::{ConstantHop, HopDrawing}, input::InputDevice, lerp_snap, sprites};
 
@@ -42,20 +41,11 @@ pub struct PlayerLocal {
 
 const PLAYER_FRAME_COUNT: i32 = 5;
 
-// A local game's next player: this machine's first slot without one (ids are owners: peer 0's slots).
-fn first_free_local_player(state: &GameState) -> Option<PlayerId> {
-    if state.player_states.is_full() {
-        return None;
-    }
-    for slot in 0..crossy_rollback::MAX_LOCAL_PLAYERS {
-        let id = crossy_rollback::player_id(crossy_rollback::COORDINATOR, slot);
-        if !state.player_states.contains(id) {
-            return Some(id);
-        }
-    }
-    None
-}
-
+// Which players this machine drives, and with what: each device (keys or a pad) or bot bound to one of its slots.
+// A player's id is its owner (peer 0's slots in a local game: crossy_rollback::player_id). Joining is an input: a
+// press on a device with no player (or add_bot, add_player, start_round) binds a free slot and asks the simulation
+// to join it (PlayerInputs::joins). The simulation decides (it may be full), and picks the skin and where they
+// appear; the client makes the player's entity once the player's in the state (Client::create_player_entities).
 #[derive(Default)]
 pub struct PlayerInputController {
     arrow_key_player: Option<PlayerId>,
@@ -70,33 +60,69 @@ pub struct PlayerInputController {
     bots: Vec<Bot>,
     bot_search: Option<Box<BotSearch>>,
 
+    // Joins asked for between ticks (console commands, bots): they go in the next tick's inputs.
+    pending_joins: Vec<Join>,
+
     // A networked game (net_game.rs) has its players from the start: pressing a button on another device doesn't
     // join a new one.
     pub joins_disabled: bool,
 }
 
 impl PlayerInputController {
-    // Joins a player driven by a bot. None if the game is full.
-    pub fn add_bot(&mut self,
-            timeline: &mut Timeline,
-            players_local: &mut EntityContainer<PlayerLocal>,
-            outfit_switchers: &EntityContainer<OutfitSwitcher>) -> Option<PlayerId>
-    {
-        let mut registration = None;
-        let mut player_inputs = PlayerInputs::default();
-        let mut new_players = Vec::new();
-        let player_id = Self::create_player(&mut registration, Input::None, &mut player_inputs, timeline, players_local, outfit_switchers, &mut new_players, None, None)?;
+    // A slot for a new player: this machine's first without one in the game, bound, or about to join. None if the
+    // game's full.
+    fn free_player(&self, state: &GameState) -> Option<PlayerId> {
+        if state.player_states.count_populated() + self.pending_joins.len() >= MAX_PLAYERS {
+            return None;
+        }
+        for slot in 0..crossy_rollback::MAX_LOCAL_PLAYERS {
+            let id = crossy_rollback::player_id(crossy_rollback::COORDINATOR, slot);
+            if !state.player_states.contains(id) && !self.is_bound(id) {
+                return Some(id);
+            }
+        }
+        None
+    }
 
+    fn is_bound(&self, id: PlayerId) -> bool {
+        if self.arrow_key_player == Some(id) || self.wasd_player == Some(id) {
+            return true;
+        }
+        for i in 0..4 {
+            if self.controller_a_players[i] == Some(id) || self.controller_b_players[i] == Some(id) {
+                return true;
+            }
+        }
+        #[cfg(feature = "steam")]
+        if self.steam_input_players.find_value(id).is_some() {
+            return true;
+        }
+        if self.has_bot(id) {
+            return true;
+        }
+        for join in self.pending_joins.iter() {
+            if join.player == id {
+                return true;
+            }
+        }
+        false
+    }
+
+    // Joins a player driven by a bot (in the next tick). None if the game is full.
+    pub fn add_bot(&mut self, state: &GameState) -> Option<PlayerId> {
+        let player_id = self.free_player(state)?;
+        self.pending_joins.push(Join { player: player_id, bot: true });
         if self.bot_search.is_none() {
             self.bot_search = Some(Box::new(BotSearch::new()));
         }
-
-        for player in players_local.inner.iter_mut() {
-            if player.player_id == player_id {
-                player.antenna = Some(crate::antenna::Antenna::new(player.antenna_root(), player.x_flip));
-            }
-        }
         self.bots.push(Bot::new(player_id, crate::bot_config::bot_config().to_params()));
+        Some(player_id)
+    }
+
+    // Joins a player nothing drives (in the next tick). None if the game is full.
+    pub fn add_player(&mut self, state: &GameState) -> Option<PlayerId> {
+        let player_id = self.free_player(state)?;
+        self.pending_joins.push(Join { player: player_id, bot: false });
         Some(player_id)
     }
 
@@ -158,14 +184,11 @@ impl PlayerInputController {
         }
     }
 
-    pub fn bot_count(&self) -> usize {
-        self.bots.len()
-    }
-
     pub fn bots(&self) -> &[Bot] {
         &self.bots
     }
 
+    // Whatever drives a player stops: it's gone from the game.
     pub fn remove(&mut self, remove_player_id: PlayerId) {
         for i in 0..self.bots.len() {
             if self.bots[i].player_id == remove_player_id {
@@ -206,6 +229,32 @@ impl PlayerInputController {
         }
     }
 
+    // After a tick: whatever was driving a player that isn't in the game (they left or drowned in the lobby, or
+    // their join was turned away) stops, so its device can join again.
+    pub fn unbind_missing(&mut self, state: &GameState) {
+        let mut bound = Vec::new();
+        bound.push(self.arrow_key_player);
+        bound.push(self.wasd_player);
+        for i in 0..4 {
+            bound.push(self.controller_a_players[i]);
+            bound.push(self.controller_b_players[i]);
+        }
+        #[cfg(feature = "steam")]
+        for i in 0..self.steam_input_players.inner.len() {
+            bound.push(self.steam_input_players.inner[i].1);
+        }
+        for bot in self.bots.iter() {
+            bound.push(Some(bot.player_id));
+        }
+        for id in bound {
+            if let Some(id) = id {
+                if !state.player_states.contains(id) {
+                    self.remove(id);
+                }
+            }
+        }
+    }
+
     // The player bound to this device, if any.
     pub fn player_for_device(&self, device: InputDevice) -> Option<PlayerId> {
         match device {
@@ -215,49 +264,70 @@ impl PlayerInputController {
         }
     }
 
-    // Creates a player bound to this device, None if the device already has one or the game is full.
-    pub fn join(&mut self,
-            device: InputDevice,
-            timeline: &mut Timeline,
-            players_local: &mut EntityContainer<PlayerLocal>,
-            outfit_switchers: &EntityContainer<OutfitSwitcher>) -> Option<PlayerId>
-    {
-        let (registration, controller_id) = match device {
-            InputDevice::Arrows => (&mut self.arrow_key_player, None),
-            InputDevice::Wasd => (&mut self.wasd_player, None),
-            InputDevice::Pad(i) => (&mut self.controller_a_players[i as usize], Some(i)),
-        };
+    // The pad (raylib's, or Steam Input's) driving a player, for rumble.
+    pub fn controller_ids(&self, player_id: PlayerId) -> (Option<i32>, Option<u64>) {
+        for i in 0..4 {
+            if self.controller_a_players[i] == Some(player_id) {
+                return (Some(i as i32), None);
+            }
+        }
+        #[cfg(feature = "steam")]
+        if let Some(i) = self.steam_input_players.find_value(player_id) {
+            return (None, Some(self.steam_input_players.inner[i].0));
+        }
+        (None, None)
+    }
 
-        if registration.is_some() {
+    // Binds a device with no player to a free slot and asks for it to join (in the next tick). None if the device
+    // already has one or the game is full.
+    pub fn join(&mut self, device: InputDevice, state: &GameState) -> Option<PlayerId> {
+        if self.player_for_device(device).is_some() {
             return None;
         }
+        let player_id = self.free_player(state)?;
+        self.bind(device, player_id);
+        self.pending_joins.push(Join { player: player_id, bot: false });
+        Some(player_id)
+    }
 
-        let mut player_inputs = PlayerInputs::default();
-        let mut new_players = Vec::new();
-        Self::create_player(registration, Input::None, &mut player_inputs, timeline, players_local, outfit_switchers, &mut new_players, controller_id, None)
+    pub fn pending_join_count(&self) -> usize {
+        self.pending_joins.len()
+    }
+
+    // Puts the joins asked for since the last tick in a tick's inputs.
+    pub fn take_pending_joins(&mut self, player_inputs: &mut PlayerInputs) {
+        player_inputs.joins.append(&mut self.pending_joins);
+    }
+
+    // A device's press this tick: its player's input, or, with no player, a join (the joining press moves the new
+    // player on the same tick).
+    fn press(&mut self, device: InputDevice, input: Input, player_inputs: &mut PlayerInputs, timeline: &Timeline, players_local: &mut EntityContainer<PlayerLocal>) {
+        if let Some(player_id) = self.player_for_device(device) {
+            press_player(player_id, input, player_inputs, timeline, players_local);
+            return;
+        }
+        if input == Input::None || self.joins_disabled {
+            return;
+        }
+        if let Some(player_id) = self.free_player(timeline.top_state()) {
+            self.bind(device, player_id);
+            player_inputs.joins.push(Join { player: player_id, bot: false });
+            player_inputs.set(player_id, input);
+        }
+        else {
+            console::info("Unable to create another player");
+        }
     }
 
     pub fn tick(&mut self,
             timeline: &mut Timeline,
-            players_local: &mut EntityContainer<PlayerLocal>,
-            outfit_switchers: &EntityContainer<OutfitSwitcher>) -> (PlayerInputs, Vec<PlayerId>)
+            players_local: &mut EntityContainer<PlayerLocal>) -> PlayerInputs
     {
         let mut player_inputs = PlayerInputs::default();
-        let mut new_players = Vec::new();
+        self.take_pending_joins(&mut player_inputs);
 
-        {
-            let arrow_input = crate::input::arrow_game_input();
-            if !self.joins_disabled || self.arrow_key_player.is_some() {
-                Self::process_input(&mut self.arrow_key_player, arrow_input, &mut player_inputs, timeline, players_local, outfit_switchers, &mut new_players, None, None);
-            }
-        }
-
-        {
-            let wasd_input = crate::input::wasd_game_input();
-            if !self.joins_disabled || self.wasd_player.is_some() {
-                Self::process_input(&mut self.wasd_player, wasd_input, &mut player_inputs, timeline, players_local, outfit_switchers, &mut new_players, None, None);
-            }
-        }
+        self.press(InputDevice::Arrows, crate::input::arrow_game_input(), &mut player_inputs, timeline, players_local);
+        self.press(InputDevice::Wasd, crate::input::wasd_game_input(), &mut player_inputs, timeline, players_local);
 
         if (crate::input::using_steam_input()) {
             #[cfg(feature = "steam")]
@@ -268,21 +338,21 @@ impl PlayerInputController {
 
                     if let Some(i) = self.steam_input_players.find(controller_id) {
                         let pid = self.steam_input_players.inner[i].1.unwrap();
-                        if let Some(player) = players_local.inner.iter_mut().find(|x| x.player_id == pid) {
-                            player.update_inputs(&*timeline, &mut player_inputs, input);
-                        }
+                        press_player(pid, input, &mut player_inputs, timeline, players_local);
                     }
-                    else {
-                        if input != Input::None && !self.joins_disabled {
-                            if let Some(i) = self.steam_input_players.find_next_free() {
-                                let mut registration = None;
-                                if let Some(pid) = Self::create_player(&mut registration, input, &mut player_inputs, timeline, players_local, outfit_switchers, &mut new_players, None, Some(controller_id)) {
-                                    self.steam_input_players.inner[i] = (controller_id, Some(pid));
-                                }
+                    else if input != Input::None && !self.joins_disabled {
+                        match (self.steam_input_players.find_next_free(), self.free_player(timeline.top_state())) {
+                            (Some(i), Some(player_id)) => {
+                                self.steam_input_players.inner[i] = (controller_id, Some(player_id));
+                                player_inputs.joins.push(Join { player: player_id, bot: false });
+                                player_inputs.set(player_id, input);
                             }
-                            else {
+                            (None, _) => {
                                 crate::console::err("Too many steam controllers, could not register");
                                 debug_assert!(false);
+                            }
+                            (_, None) => {
+                                console::info("Unable to create another player");
                             }
                         }
                     }
@@ -290,12 +360,9 @@ impl PlayerInputController {
             }
         }
         else {
-            for gamepad_id in 0..4
-            {
+            for gamepad_id in 0..4 {
                 let gamepad_input = crate::input::game_input_controller_raylib(gamepad_id);
-                if !self.joins_disabled || self.controller_a_players[gamepad_id as usize].is_some() {
-                    Self::process_input(&mut self.controller_a_players[gamepad_id as usize], gamepad_input, &mut player_inputs, timeline, players_local, outfit_switchers, &mut new_players, Some(gamepad_id), None);
-                }
+                self.press(InputDevice::Pad(gamepad_id), gamepad_input, &mut player_inputs, timeline, players_local);
             }
         }
 
@@ -305,73 +372,19 @@ impl PlayerInputController {
             for bot in self.bots.iter_mut() {
                 bot.params = params;
                 let input = search.think(bot, timeline.top_state(), timeline.map());
-                let mut registration = Some(bot.player_id);
-                Self::process_input(&mut registration, input, &mut player_inputs, timeline, players_local, outfit_switchers, &mut new_players, None, None);
+                press_player(bot.player_id, input, &mut player_inputs, timeline, players_local);
             }
         }
 
-        (player_inputs, new_players)
+        player_inputs
     }
+}
 
-    pub fn process_input(
-        id_registration: &mut Option<PlayerId>,
-        input: Input,
-        player_inputs: &mut PlayerInputs,
-        timeline: &mut Timeline,
-        players_local: &mut EntityContainer<PlayerLocal>,
-        outfit_switchers: &EntityContainer<OutfitSwitcher>,
-        new_players: &mut Vec<PlayerId>,
-        controller_id: Option<i32>,
-        steam_controller_id: Option<u64>) {
-        if let Some(pid) = *id_registration {
-            if let Some(player) = players_local.inner.iter_mut().find(|x| x.player_id == pid) {
-                player.update_inputs(&*timeline, player_inputs, input);
-            }
-        }
-        else if input != Input::None{
-            Self::create_player(id_registration, input, player_inputs, timeline, players_local, outfit_switchers, new_players, controller_id, steam_controller_id);
-        }
-    }
-
-    pub fn create_player(
-        id_registration: &mut Option<PlayerId>,
-        input: Input,
-        player_inputs: &mut PlayerInputs,
-        timeline: &mut Timeline,
-        players_local: &mut EntityContainer<PlayerLocal>,
-        outfit_switchers: &EntityContainer<OutfitSwitcher>,
-        new_players: &mut Vec<PlayerId>,
-        controller_id: Option<i32>,
-        steam_controller_id: Option<u64>) -> Option<PlayerId> {
-
-        if let Some(new_id) = first_free_local_player(timeline.top_state()) {
-            *id_registration = Some(new_id);
-
-            // @Hack The old Timeline's history length (it kept 512 states), so joins spawn where they always have.
-            let history_len = (timeline.top_frame() as u64 + 1).min(512);
-            let rand = FroggyRand::new(history_len);
-            let new_skin = Skin::rand_not_overlapping(rand, &players_local.inner, &outfit_switchers.inner);
-            let pos = lobby_spawn_pos_no_overlapping(rand, &players_local.inner);
-
-            timeline.add_player(new_id, Pos::Coord(pos));
-
-
-            let top = timeline.top_state();
-            let player_state = top.player_states.get(new_id).unwrap().to_public(top.get_round_id(), top.frame_id, timeline.map(), &top.rules_state.fst);
-            let player_local = players_local.create(Pos::Absolute(V2::default()));
-            player_local.set_from(&player_state);
-            player_local.update_inputs(&*timeline, player_inputs, input);
-            player_local.skin = new_skin;
-            player_local.controller_id = controller_id;
-            player_local.steam_controller_id = steam_controller_id;
-
-            new_players.push(new_id);
-
-            Some(player_local.player_id)
-        }
-        else {
-            console::info("Unable to create another player");
-            None
+// A press for a player this machine drives: buffered on its entity until it can move.
+fn press_player(player_id: PlayerId, input: Input, player_inputs: &mut PlayerInputs, timeline: &Timeline, players_local: &mut EntityContainer<PlayerLocal>) {
+    for player in players_local.inner.iter_mut() {
+        if player.player_id == player_id {
+            player.update_inputs(timeline, player_inputs, input);
         }
     }
 }
@@ -385,31 +398,15 @@ pub struct Skin {
     pub color : raylib_sys::Color,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, EnumString)]
-#[strum(ascii_case_insensitive)]
-pub enum PlayerSkin {
-    Frog,
-    Bird,
-    Snake,
-    Duck,
-    Mouse,
-    Wosh,
-    FrogAlt,
-    Frog3,
-    Sausage,
+// A skin by name, any case (the console's skin command).
+pub fn parse_skin(name: &str) -> Option<PlayerSkin> {
+    for skin in ALL_SKINS {
+        if format!("{:?}", skin).eq_ignore_ascii_case(name) {
+            return Some(skin);
+        }
+    }
+    None
 }
-
-pub const g_all_skins: [PlayerSkin; 9] = [
-    PlayerSkin::Frog,
-    PlayerSkin::Bird,
-    PlayerSkin::Snake,
-    PlayerSkin::Duck,
-    PlayerSkin::Mouse,
-    PlayerSkin::Wosh,
-    PlayerSkin::FrogAlt,
-    PlayerSkin::Frog3,
-    PlayerSkin::Sausage,
-];
 
 impl Default for Skin {
     fn default() -> Self {
@@ -417,31 +414,11 @@ impl Default for Skin {
     }
 }
 
-fn lobby_spawn_pos_no_overlapping(rand: FroggyRand, existing: &[PlayerLocal]) -> CoordPos {
-    let mut options = Vec::new();
-    // Not very efficient but doesnt need to be.
-    for x in 7..12 {
-        for y in 7..12 {
-            options.push(CoordPos::new(x, y))
-        }
-    }
-
-    for player in existing {
-        // @Buggy
-        // Rough conversion to coordpos, may occcaassionally put someone on top of another, but should usually be fine
-        if let Some((idx, _)) = options.iter().enumerate().find(|(_, pos)| **pos == CoordPos::new(player.pos.x.round() as i32, player.pos.y.round() as i32)) {
-            options.remove(idx);
-        }
-    }
-
-    *rand.choose("pos", &options)
-}
-
 impl Skin {
     pub fn rand_not_overlapping(rand: FroggyRand, existing: &[PlayerLocal], switchers: &[OutfitSwitcher]) -> Skin {
         //return Self::from_enum(PlayerSkin::Sausage);
 
-        let mut options: Vec<PlayerSkin> = g_all_skins.iter().cloned().collect();
+        let mut options: Vec<PlayerSkin> = ALL_SKINS.iter().cloned().collect();
         for player in existing {
             if let Some((idx, _)) = options.iter().enumerate().find(|(_, skin)| **skin == player.skin.player_skin) {
                 options.remove(idx);

@@ -1,0 +1,10 @@
+# A whole game, played by a bot: p1 stands still and falls off the screen every round, the bot wins three rounds
+# and the game, and everyone's back in the lobby. Stands in for recorded_3_0 (a recording of real play, broken by
+# joining through core moving where players appear) until it's re-recorded: docs/todo.md.
+seed rt20
+ticks 3000
+controllers 1
+start lobby
+command add_bot 1
+command start_round 2
+p1

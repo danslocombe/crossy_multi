@@ -12,7 +12,7 @@ use fields_iter::FieldsInspect;
 
 use crate::config_types::ConfigColor;
 use crate::grass::GrassStalk;
-use crate::player_local::PlayerSkin;
+use crossy_multi_core::skin::PlayerSkin;
 use crate::rope::RopeWorld;
 
 #[derive(Debug, Default, FieldsInspect)]

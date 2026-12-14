@@ -17,6 +17,10 @@ pub enum Event {
     // A player is pushed towards `to` by another's hop.
     Pushed { player : PlayerId, by : PlayerId, from : Pos, to : Pos },
     Death { player : PlayerId, cause : DeathCause },
+    // A player joins the game (in a round they're out of it until the next).
+    Joined { player : PlayerId },
+    // A player is gone from the game: they left, their machine did, or they drowned in the lobby.
+    Left { player : PlayerId },
     // A round's countdown starts (rounds from 1), from the lobby or after the last round.
     RoundCountdown { round_id : u8 },
     // The countdown's over: go.

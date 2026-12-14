@@ -567,12 +567,7 @@ impl Bot {
     pub fn new(player_id : PlayerId, params : BotParams) -> Self {
         let empty = PlanStep {
             t : 0,
-            expected : PlayerState {
-                id : player_id,
-                move_state : MoveState::Stationary,
-                move_cooldown : 0,
-                pos : Pos::new_coord(0, 0),
-            },
+            expected : PlayerState::new(player_id, Pos::new_coord(0, 0)),
             screen_y : 0,
             input : Input::None,
         };
