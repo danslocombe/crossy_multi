@@ -189,7 +189,8 @@ impl Default for Scenario {
             max_prediction : 8,
             input_delay : 0,
             time_sync : true,
-            disconnect_timeout_ms : 3000,
+            // The game's (SessionConfig::new).
+            disconnect_timeout_ms : 5000,
             inputs : InputMode::Mixed,
             press_rate : 0.1,
             lobby : false,
@@ -280,7 +281,7 @@ impl Scenario {
     }
 
     pub fn validate(&self) -> Result<(), String> {
-        let players = (self.peers - self.joins.len()) * self.players_per_peer;
+        let players = self.peers * self.players_per_peer;
         if self.peers < 1 || self.peers > crossy_rollback::MAX_PEERS {
             return Err(format!("peers must be 1 to {}", crossy_rollback::MAX_PEERS));
         }
@@ -292,7 +293,7 @@ impl Scenario {
             return Err("wins must be at least 1".to_owned());
         }
         if players < 2 {
-            return Err("needs at least 2 players in the start state for rounds to be won".to_owned());
+            return Err("needs at least 2 players for rounds to be won".to_owned());
         }
         for i in 0..self.joins.len() {
             let join = self.joins[i];

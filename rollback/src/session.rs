@@ -44,10 +44,10 @@ pub struct SessionConfig {
     pub checksum_interval : u32,
     // Whether to wait now and then when ahead of the other peers. See SYNC_INTERVAL.
     pub time_sync : bool,
-    // Keep what's confirmed for drain_confirmed (each checksummed frame's checksum) and drain_confirmed_inputs
-    // (every frame's inputs: a recording of the game, which never changes). Off, nothing's kept: a session nobody
-    // drains (the game's) doesn't grow.
-    pub record_confirmed : bool,
+    // Tests and the rollback harness only: keep what's confirmed for drain_confirmed_for_tests (each checksummed
+    // frame's checksum) and drain_confirmed_inputs_for_tests (every frame's inputs), to check against a reference
+    // run. Off in the game (nothing's kept, so a session nobody drains doesn't grow).
+    pub record_for_tests : bool,
     // Frames the timeline keeps: confirmation (which waits for the coordinator to hear that every peer has every
     // input) can trail the current frame by this much before the session stalls. More than max_prediction.
     pub history : u32,
@@ -64,9 +64,10 @@ impl SessionConfig {
             input_delay : 0,
             checksum_interval : 16,
             time_sync : true,
-            record_confirmed : false,
+            record_for_tests : false,
             history : 72,
-            disconnect_timeout : 180,
+            // The game's: 5 seconds without hearing from a machine and it's gone (the others stall meanwhile).
+            disconnect_timeout : 5 * 60,
         }
     }
 }
@@ -359,13 +360,14 @@ impl Session {
         out.append(&mut self.outgoing);
     }
 
-    // The (frame, checksum) of each frame confirmed and checksummed since the last call, if config.record_confirmed.
-    pub fn drain_confirmed(&mut self, out : &mut Vec<(u32, u64)>) {
+    // Tests and the harness: the (frame, checksum) of each frame confirmed and checksummed since the last call, with
+    // config.record_for_tests.
+    pub fn drain_confirmed_for_tests(&mut self, out : &mut Vec<(u32, u64)>) {
         out.append(&mut self.newly_confirmed);
     }
 
-    // Every frame confirmed since the last call, with its inputs, if config.record_confirmed.
-    pub fn drain_confirmed_inputs(&mut self, out : &mut Vec<ConfirmedInputs>) {
+    // Tests and the harness: every frame confirmed since the last call, with its inputs, with config.record_for_tests.
+    pub fn drain_confirmed_inputs_for_tests(&mut self, out : &mut Vec<ConfirmedInputs>) {
         out.append(&mut self.confirmed_inputs);
     }
 
@@ -441,7 +443,8 @@ impl Session {
             None => return,
         };
         let my_from = welcome.lives[local].from;
-        if my_from == NEVER {
+        // A welcome that doesn't make sense (not from a coordinator of this version's protocol) is dropped.
+        if my_from == NEVER || my_from == 0 {
             return;
         }
         for p in 0..peer_count {
@@ -489,6 +492,7 @@ impl Session {
 
         let now = self.now;
         let frame = self.frame();
+        let local_last = self.local_last;
 
         // Inputs are kept from the oldest frame anything still needs: storing one a whole ring past that would
         // overwrite it. Only a broken peer sends that far ahead.
@@ -533,6 +537,10 @@ impl Session {
             Some(acked) => Some(acked.max(message.ack_frame)),
             None => Some(message.ack_frame),
         };
+        // They can't have more of ours than we've sent (a broken message would stop us resending).
+        if let Some(acked) = remote.acked {
+            remote.acked = Some(acked.min(local_last));
+        }
         for q in 0..MAX_PEERS {
             remote.reported[q] = remote.reported[q].max(message.received[q]);
         }
@@ -540,7 +548,9 @@ impl Session {
         // Take inputs in order from the first we don't have. After a gap, wait for the resend.
         let last_received_before = remote.last_received;
         for i in 0..message.inputs.len() {
-            let f = message.first_frame + i as u32;
+            let Some(f) = message.first_frame.checked_add(i as u32) else {
+                break;
+            };
             if f <= remote.last_received {
                 continue;
             }
@@ -599,7 +609,7 @@ impl Session {
         match event {
             RosterEvent::AddPeer { peer, from_frame } => {
                 let p = peer.0 as usize;
-                if p >= peer_count || self.lives[p].is_present() {
+                if p >= peer_count || self.lives[p].is_present() || from_frame == 0 {
                     return;
                 }
                 debug_assert!(from_frame > self.frame(), "AddPeer for frame {} at frame {}", from_frame, self.frame());
@@ -635,7 +645,7 @@ impl Session {
 
                 // Frames after last_frame were simulated with their inputs or a prediction of them: now they have none.
                 let top = self.frame();
-                let mut f = last_frame + 1;
+                let mut f = last_frame.saturating_add(1);
                 while f <= top {
                     let inputs = self.frame_inputs(f);
                     self.timeline.correct_inputs(f, &inputs);
@@ -929,7 +939,7 @@ impl Session {
         }
 
         for f in (self.confirmed + 1)..=confirmed {
-            if self.config.record_confirmed {
+            if self.config.record_for_tests {
                 let inputs = match self.timeline.inputs_at(f) {
                     Some(inputs) => inputs.clone(),
                     None => panic!("confirmed frame {}'s inputs aren't kept (top {})", f, top),
@@ -948,7 +958,7 @@ impl Session {
             let sum = checksum(state);
             self.checksums[f as usize % CHECKSUM_RING] = (f, sum);
             self.latest_checksum = (f, sum);
-            if self.config.record_confirmed {
+            if self.config.record_for_tests {
                 self.newly_confirmed.push((f, sum));
             }
 

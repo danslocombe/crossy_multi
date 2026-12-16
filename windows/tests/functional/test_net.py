@@ -2,7 +2,8 @@
 
 NetLoopback: the net_loopback scene (start net): this window's session against a bot's session in the same process,
 linked by queues through the fake lag (net_loopback.rs). Test mode like any other test: hidden, 16 ticks a frame,
-deterministic, so the numbers it checks are the same every run.
+deterministic, so the numbers it checks are the same every run. Peer 0 starts the session and the others join it
+(hello, welcome), as in a real game: the bot joins this window's session, or (--net 1) this window joins the bot's.
 
 NetWindows: two game processes on this machine, bots in both, talking over UDP on localhost, in real time with their
 windows showing (about 35 seconds). Only with RT_NET=1: they cover the socket, which the loopback doesn't."""
@@ -66,7 +67,9 @@ class NetLoopback(unittest.TestCase):
         self.assertTrue(net["connected"], net)
         self.assertEqual(net["desyncs"], 0, net)
         self.assertFalse(net["removed"], net)
-        self.assertEqual(net["frame"], run.ticks, net)
+        self.assertTrue(net["joined"], net)
+        # Close behind: the session waits a few frames for a machine joining it.
+        self.assertGreater(net["frame"], run.ticks - 30, net)
         # Two rounds, each ending with this window's player dying (its inputs go through the session).
         self.assertEqual(len(run.events("state", state="RoundCooldown")), 2)
         self.assertEqual(len(run.events("death", controller=1)), 2)
@@ -100,7 +103,43 @@ class NetLoopback(unittest.TestCase):
         self.assertGreater(net["max_rollback"], 1, net)
         # Losing messages doesn't stop the game: confirmed close behind.
         self.assertGreater(net["confirmed"], net["frame"] - 30, net)
-        self.assertEqual(net["stalled"], 0, net)
+        self.assertLess(net["stalled"], 30, net)
+
+    def test_joins_a_session_under_way(self):
+        # This window is peer 1: the bot's peer 0 starts the session and this window joins it (hello, welcome with
+        # the state, catching up). Nothing gets through for its first 6 seconds, so the welcome comes with the game
+        # 6 seconds in; its player's press at tick 20, before the welcome, joins once it's in.
+        run = rt.run("net_loopback.rtt", extra_args=["--net", "1", "-c", "net_outage 6"], tag="joiner")
+        net = run.data["net"]
+        self.assertTrue(net["joined"], net)
+        self.assertEqual(net["desyncs"], 0, net)
+        self.assertFalse(net["removed"], net)
+        self.assertEqual(net["peers_removed"], [False, False, False, False], net)
+        self.assertGreater(net["frame"], run.ticks - 30, net)
+        with open(os.path.join(run.out_dir, "output.txt"), encoding="utf-8") as f:
+            self.assertIn("net: joined the session at frame 361", f.read())
+        joins = run.events("join")
+        self.assertEqual([(j["controller"], j["player_id"]) for j in joins], [(1, 8)])
+        self.assertLess(joins[0]["tick"], 6 * 60 + 60, joins)
+        self.assertGreater(len(run.events("hop", controller=1)), 20)
+        self.assertEqual(len(run.events("state", state="RoundCooldown")), 1)
+
+    def test_a_machine_that_stops_is_removed_after_5_seconds(self):
+        # Three peers: this window and two bots; one bot's machine stops dead 8 seconds in. Everyone waits for it for
+        # the disconnect timeout (5s: SessionConfig), then it's removed and the game goes on without it.
+        peers = "127.0.0.1:7140,127.0.0.1:7141,127.0.0.1:7142"
+        run = rt.run("net_loopback.rtt", extra_args=["--net-peers", peers, "-c", "net_stop 2 8"], tag="stop")
+        net = run.data["net"]
+        self.assertEqual(net["desyncs"], 0, net)
+        self.assertFalse(net["removed"], net)
+        self.assertEqual(net["peers_removed"], [False, False, True, False], net)
+        # Stalled about the 5s (300 ticks) it took to give up on it, and no longer.
+        self.assertGreater(net["stalled"], 250, net)
+        self.assertLess(net["stalled"], 360, net)
+        # Then played on: this window's player still hopping at the end.
+        self.assertGreater(net["frame"], run.ticks - 400, net)
+        last_hop = run.last("hop", controller=1)
+        self.assertGreater(last_hop["tick"], 8 * 60 + 360, last_hop)
 
 
 @unittest.skipUnless(os.environ.get("RT_NET") == "1", "two real windows over UDP: set RT_NET=1")

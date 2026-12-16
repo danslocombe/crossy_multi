@@ -11,6 +11,7 @@
 pub mod rng;
 pub mod scenario;
 pub mod net;
+pub mod driver;
 pub mod run;
 
 pub use scenario::{Scenario, InputMode, Freeze, Outage, Cut, PeerEvent, Phase};

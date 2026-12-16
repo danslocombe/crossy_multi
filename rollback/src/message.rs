@@ -349,7 +349,7 @@ impl<'a> Reader<'a> {
 
     // A frame sent as a difference from `base`.
     fn frame_from(&mut self, base : u32) -> Option<u32> {
-        u32::try_from(base as i64 + self.signed()?).ok()
+        u32::try_from((base as i64).checked_add(self.signed()?)?).ok()
     }
 
     // A frame sent with NEVER as 0.

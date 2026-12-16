@@ -41,7 +41,9 @@ people). In the game, backtick opens the console; `net_lag 50` sets 50ms each wa
   found and fixed: outcomes now wait for the committed frame (about one one-way trip, 3 frames at 50ms).
 - Remote hops are always seen late: two thirds through at 60ms, a whole hop at 100ms. Past about 100ms one way
   the 8 frame prediction window stalls the game.
-- A dropped peer freezes everyone until the coordinator's timeout (30s in `--net` windows, 3s by default).
+- A dropped peer freezes everyone until the coordinator's timeout (5s), then it's removed and the game goes on
+  (`test_net.py`, `net_stop`). Peer 0 starts the session and every other window joins it (hello, welcome), as
+  machines will join a Steam lobby; windows start in any order.
 
 ## Reactions (branch `reactions`)
 

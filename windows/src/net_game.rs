@@ -76,6 +76,9 @@ pub struct NetGame {
     tick: u64,
     rng: u64,
     heard: [bool; MAX_PEERS],
+    // Said on the console: this window's in the session (a joiner, welcomed), and which peers have been removed.
+    logged_joined: bool,
+    logged_removed: [bool; MAX_PEERS],
     lost_session: bool,
     last_desyncs: u32,
 
@@ -131,18 +134,21 @@ impl NetGame {
             return Err(format!("--net {} isn't one of the {} peers", args.local_peer, peer_count));
         }
 
-        let mut founders = Vec::new();
-        for p in 0..peer_count {
-            founders.push(PeerId(p as u8));
-        }
+        // Peer 0 (the coordinator) starts the session; every other window joins it (hello, welcome), as machines will
+        // join a Steam lobby. Windows can start in any order: a joiner says hello until the coordinator answers, and
+        // isn't in the session (so can't time out) until then.
+        let founders = [COORDINATOR];
         let start_state = Self::start_state(args.round);
 
         let mut config = SessionConfig::new(PeerId(args.local_peer as u8), peer_count);
-        // Windows started by hand can be a while apart: don't drop a peer that hasn't started yet.
-        config.disconnect_timeout = 60 * 30;
         config.input_delay = args.input_delay;
         let disconnect_timeout = config.disconnect_timeout;
-        let peer = NetPeer::new(config, start_state.clone(), map_seed, &founders);
+        let peer = if args.local_peer == COORDINATOR.0 as usize {
+            NetPeer::new(config, start_state.clone(), map_seed, &founders)
+        }
+        else {
+            NetPeer::join(config, map_seed)
+        };
 
         let link = if args.loopback {
             Link::Loopback(Box::new(Loopback::new(args.local_peer, peer_count, &start_state, map_seed, &founders, disconnect_timeout)))
@@ -169,6 +175,8 @@ impl NetGame {
             tick: 0,
             rng: 0x9e37_79b9_7f4a_7c15 ^ args.local_peer as u64,
             heard: [false; MAX_PEERS],
+            logged_joined: false,
+            logged_removed: [false; MAX_PEERS],
             lost_session: false,
             last_desyncs: 0,
             outgoing: Vec::new(),
@@ -316,11 +324,24 @@ impl NetGame {
         self.set_lag(next, next / 4, self.args.loss);
     }
 
-    // Everything lost both ways for a while: what a dropped connection looks like (past the disconnect timeout,
-    // 30 seconds here, the session's over).
+    // Everything lost both ways for a while: what a dropped connection looks like (past the disconnect timeout, the
+    // session's over).
     pub fn outage(&mut self, seconds: f32) {
         self.outage_until = self.tick + (seconds * 60.0) as u64;
         log_info(&format!("net: outage for {}s", seconds));
+    }
+
+    // With the loopback, one of its peers stops dead after this long (net_stop).
+    pub fn stop_loopback_peer(&mut self, peer: usize, seconds: f32) -> Result<(), String> {
+        let Link::Loopback(loopback) = &mut self.link else {
+            return Err("only the loopback's peers (--net-loopback, networked scenes) can be stopped".to_owned());
+        };
+        if loopback.stop(peer, (seconds * 60.0) as u64) {
+            Ok(())
+        }
+        else {
+            Err(format!("no peer {} in this process", peer))
+        }
     }
 
     pub fn conditions_text(&self) -> String {
@@ -397,6 +418,17 @@ impl NetGame {
             }
         }
 
+        if self.local_peer != COORDINATOR.0 as usize && !self.logged_joined && self.peer.session.is_joined() {
+            self.logged_joined = true;
+            log_info(&format!("net: joined the session at frame {}", self.peer.session.frame()));
+        }
+        for p in 0..self.args.peers.len() {
+            if p != self.local_peer && !self.logged_removed[p] && self.peer.session.lives()[p].is_removed() {
+                self.logged_removed[p] = true;
+                log_info(&format!("net: peer {} is gone (not heard from for {}s), its players left", p, self.peer.session.config.disconnect_timeout / 60));
+            }
+        }
+
         if self.peer.session.is_removed() && !self.lost_session {
             self.lost_session = true;
             if self.local_peer == COORDINATOR.0 as usize {
@@ -449,8 +481,15 @@ impl NetGame {
         if self.peer.session.is_removed() {
             line.push_str(" | SESSION OVER");
         }
+        else if !self.peer.session.is_joined() {
+            line.push_str(" | joining (hello to peer 0)");
+        }
         for p in 0..self.args.peers.len() {
             if p == self.local_peer {
+                continue;
+            }
+            if self.peer.session.lives()[p].is_removed() {
+                line.push_str(&format!(" | p{} gone", p));
                 continue;
             }
             if !self.heard[p] {

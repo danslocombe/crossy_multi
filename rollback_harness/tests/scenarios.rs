@@ -146,12 +146,40 @@ fn a_machine_leaves_during_a_partition() {
     assert_passes("name = partition_leave\n peers = 4\n inputs = random\n press_rate = 0.2\n cut = 3 1 9000 2000\n leave = 3 10500\n seconds = 25\n delay_ms = 30\n jitter_ms = 5\n loss = 0");
 }
 
-// Frozen for longer than the disconnect timeout: the others carry on without it, and it finds itself out.
+// Frozen for longer than the disconnect timeout (the game's: 5 seconds): the others carry on without it, and it finds
+// itself out.
 #[test]
 fn a_long_freeze_gets_a_machine_removed() {
-    let report = assert_passes("name = long_freeze\n peers = 3\n freeze = 2 5000 4500\n seconds = 25");
+    let report = assert_passes("name = long_freeze\n peers = 3\n freeze = 2 5000 6000\n seconds = 25");
     assert!(report.peers[2].removed, "\n{}", report.format());
     assert_eq!(report.leaves, 1);
+}
+
+// Frozen for a bit under the timeout (a 4 second hitch: loading, a window dragged): everyone waits, nobody's removed.
+#[test]
+fn a_hitch_under_the_timeout_is_waited_for() {
+    let report = assert_passes("name = hitch\n peers = 3\n freeze = 2 5000 4000\n seconds = 25\n delay_ms = 40\n jitter_ms = 10");
+    assert!(!report.peers[2].removed, "\n{}", report.format());
+    assert_eq!(report.leaves, 0);
+    assert!(report.peers[0].longest_stall > 200, "\n{}", report.format());
+}
+
+// As the game runs (NetGame): peer 0 starts the session and every other machine joins it, asking for its players
+// before its welcome comes (the NetPeer holds the joins).
+#[test]
+fn everyone_but_the_coordinator_joins() {
+    let report = assert_passes("name = all_join\n peers = 4\n players_per_peer = 2\n inputs = random\n join = 1 0\n join = 2 300\n join = 3 2000\n delay_ms = 60\n jitter_ms = 20");
+    assert_eq!(report.joins, 8, "\n{}", report.format());
+    for p in 1..4 {
+        assert!(report.peers[p].joined, "\n{}", report.format());
+    }
+}
+
+#[test]
+fn everyone_but_the_coordinator_joins_the_lobby() {
+    let report = assert_passes(&lobby_scenario("name = all_join_lobby\n seconds = 90\n peers = 3\n inputs = random\n join = 1 0\n join = 2 0\n delay_ms = 80\n jitter_ms = 20"));
+    assert_eq!(report.joins_in[Phase::Lobby.index()], 3, "\n{}", report.format());
+    assert!(report.games >= 1, "\n{}", report.format());
 }
 
 // Soak run 48: a random player hopped onto the lobby river after a game ended (no raft outside the lobby), which

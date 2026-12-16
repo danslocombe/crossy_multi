@@ -96,7 +96,7 @@ fn run(plan : &Plan) -> Run {
     for p in 0..plan.peers {
         let mut config = SessionConfig::new(PeerId(p as u8), plan.peers);
         config.checksum_interval = 1;
-        config.record_confirmed = true;
+        config.record_for_tests = true;
         config.time_sync = plan.time_sync;
         if p < plan.founders {
             sessions.push(Session::new(config, state.clone(), SEED, &founders));
@@ -146,7 +146,7 @@ fn run(plan : &Plan) -> Run {
                 message.encode(&mut bytes);
                 in_flight.push((step + plan.delay, to, bytes));
             }
-            sessions[p].drain_confirmed(&mut confirmed[p]);
+            sessions[p].drain_confirmed_for_tests(&mut confirmed[p]);
         }
     }
 
@@ -375,7 +375,9 @@ fn a_silent_machine_is_removed() {
         let session = &run.sessions[p];
         assert!(session.lives()[2].is_removed());
         assert_eq!(players_in(session), vec![player_id(PeerId(0), 0), player_id(PeerId(1), 0)]);
-        assert!(session.confirmed_frame() > 1200, "peer {} confirmed {}", p, session.confirmed_frame());
+        // Stalled for the disconnect timeout, then on.
+        let timeout = session.config.disconnect_timeout;
+        assert!(session.confirmed_frame() > 1400 - timeout, "peer {} confirmed {}", p, session.confirmed_frame());
     }
 }
 
@@ -386,4 +388,41 @@ fn losing_the_coordinator_ends_the_session() {
     plan.stops[0] = 300;
     let run = run(&plan);
     assert!(run.sessions[1].is_removed());
+}
+
+// Messages that decode but make no sense (frames near the top of the range, a welcome for frame 0) are taken or
+// dropped without overflowing: a stale or broken packet mustn't crash a peer.
+#[test]
+fn messages_with_frames_out_of_range_dont_panic() {
+    let mut founders = Vec::new();
+    founders.push(PeerId(0));
+    founders.push(PeerId(1));
+    let mut session = Session::new(SessionConfig::new(PeerId(0), 2), start_state(1, 2), SEED, &founders);
+    session.update(PeerInput::default());
+
+    let mut message = test_inputs(vec![PeerInput::default(); 4]);
+    message.first_frame = u32::MAX - 1;
+    message.ack_frame = u32::MAX;
+    message.frame = u32::MAX;
+    message.received = [u32::MAX; MAX_PEERS];
+    message.stable_frame = u32::MAX;
+    message.checksum_frame = u32::MAX;
+    session.receive(&Message::Inputs(message));
+    session.update(PeerInput::default());
+    let mut out = Vec::new();
+    session.drain_outgoing(&mut out);
+
+    let mut joiner = Session::join(SessionConfig::new(PeerId(1), 2), SEED);
+    let mut lives = [PeerLife::ABSENT; MAX_PEERS];
+    lives[0] = PeerLife::founder(0);
+    lives[1] = PeerLife { from : 0, until : NEVER, leave_frame : NEVER };
+    joiner.receive(&Message::Welcome(Welcome {
+        from : PeerId(0),
+        to : PeerId(1),
+        frame : 0,
+        lives,
+        state : encode_state(&start_state(1, 1)),
+        inputs : vec![Vec::new(), Vec::new()],
+    }));
+    assert!(!joiner.is_joined());
 }

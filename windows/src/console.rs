@@ -83,6 +83,7 @@ pub fn init_console() {
         Command::new("net", Box::new(do_net)),
         Command::new("net_lag", Box::new(do_net_lag)),
         Command::new("net_outage", Box::new(do_net_outage)),
+        Command::new("net_stop", Box::new(do_net_stop)),
         Command::new("net_bot", Box::new(do_net_bot)),
         Command::new("net_outcomes", Box::new(do_net_outcomes)),
         Command::new("net_hops", Box::new(do_net_hops)),
@@ -310,7 +311,7 @@ fn do_net(_args: &[&str], client: &mut Client) {
         if net.args.predicted_outcomes { "as predicted" } else { "once committed" },
         net.args.hops.name(),
         client.player_input_controller.bots().len());
-    info!("net: net_lag <ms> [jitter ms] [loss %] | net_lag off | net_outage [seconds] | net_bot on|off | net_outcomes committed|predicted | net_hops constant|smooth|raw | F2 status line | F3 lag presets");
+    info!("net: net_lag <ms> [jitter ms] [loss %] | net_lag off | net_outage [seconds] | net_stop <peer> [seconds] (loopback) | net_bot on|off | net_outcomes committed|predicted | net_hops constant|smooth|raw | F2 status line | F3 lag presets");
 }
 
 // net_lag <ms> [jitter ms] [loss %]: fake one-way delay on this window's link, both ways. net_lag off.
@@ -363,6 +364,45 @@ fn do_net_outage(args: &[&str], client: &mut Client) {
         }
     }
     net.outage(seconds);
+}
+
+// net_stop <peer> [seconds]: with --net-loopback (and in networked scenes), a bot's peer stops dead after this long
+// (default at once), as if its machine had crashed: the coordinator removes it after the disconnect timeout.
+fn do_net_stop(args: &[&str], client: &mut Client) {
+    let Some(net) = client.net.as_mut() else {
+        not_networked();
+        return;
+    };
+    let usage = "Usage: net_stop <peer> [seconds]";
+    if args.is_empty() || args.len() > 2 {
+        err!("{}", usage);
+        return;
+    }
+    let peer = match args[0].parse::<usize>() {
+        Ok(peer) => peer,
+        Err(_) => {
+            err!("{}", usage);
+            return;
+        }
+    };
+    let mut seconds = 0.0;
+    if args.len() == 2 {
+        match args[1].parse::<f32>() {
+            Ok(x) if x >= 0.0 => seconds = x,
+            _ => {
+                err!("{}", usage);
+                return;
+            }
+        }
+    }
+    match net.stop_loopback_peer(peer, seconds) {
+        Ok(()) => {
+            info!("net: peer {} stops in {}s", peer, seconds);
+        }
+        Err(e) => {
+            err!("net_stop: {}", e);
+        }
+    }
 }
 
 // net_bot on|off: a bot drives this window's first player (its device stays bound: don't press while watching), or

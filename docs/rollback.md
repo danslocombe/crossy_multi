@@ -67,8 +67,9 @@ draw(session.state(), session.map());     // the predicted present
   is kept for the next frame it does.
 - `SessionStats`: frames advanced (and caught up), stalls, waits, rollbacks and their depth, desyncs.
 - `lives()`, `is_joined()`, `is_removed()`: who's in the session, as this peer sees it.
-- `state_at(frame)`, and with `record_confirmed` (off in the game, so nothing grows) `drain_confirmed` (frames and
-  checksums as they're confirmed) and `drain_confirmed_inputs` (each confirmed frame's `PlayerInputs`, a recording
+- `state_at(frame)`, and for tests and the harness only, with `record_for_tests` (off in the game, so nothing grows)
+  `drain_confirmed_for_tests` (frames and checksums as they're confirmed) and `drain_confirmed_inputs_for_tests`
+  (each confirmed frame's `PlayerInputs`, a recording
   of the game), are for tests and replays.
 - `checksum(state)`: FNV-1a of `encode_state` (bincode). `encode_state`/`decode_state` are also for sending a
   joining peer the state to start from.
@@ -103,7 +104,7 @@ them against a reference simulation. Everything is deterministic, so a scenario'
   winner walks the lobby). `rejoin_ms`: a player out of the game (drowned, or turned away when it was full) asks to
   join again this long after it last asked. More players than the game takes (8) is allowed: the rest are turned
   away. `rollback_harness defaults` prints them.
-- **Checks** (`run.rs`): every peer records its confirmed inputs (`SessionConfig::record_confirmed`); they must be the
+- **Checks** (`run.rs`): every peer records its confirmed inputs (`SessionConfig::record_for_tests`); they must be the
   same on every peer, and every confirmed frame's checksum must match the reference (the start state simulated
   with them). Also: no desyncs between peers, no rollback past `history`, each founder confirms at least
   `min_progress` of the slowest founder's updates, joiners get welcomed and keep up, peers that stop (or freeze
@@ -171,7 +172,7 @@ session lasts the life of the lobby; machines come and go inside it.
 - **Joining**: the new machine (`Session::join`) sends `Hello` to the coordinator until it gets a `Welcome`: the
   roster, a confirmed state, and every peer's inputs since. It starts there and catches up (several frames an
   update while every other peer is ahead). Other peers start sending to it once it acknowledges them. Nobody stalls.
-- **Leaving**: the coordinator removes a peer it hasn't heard from for `disconnect_timeout` (180 updates, 3s); the
+- **Leaving**: the coordinator removes a peer it hasn't heard from for `disconnect_timeout` (300 updates, 5s: the game's, and the harness's default); the
   others stall meanwhile (their prediction limit). A non-coordinator that stops hearing from the coordinator for
   as long gives up (`is_removed`): the coordinator left, or removed it.
 - **Why "stable"**: removing X sets L, the last frame of X's that counts. Every peer must have X's inputs to L
@@ -184,8 +185,11 @@ session lasts the life of the lobby; machines come and go inside it.
 
 ## In the game (`--net`)
 
-`windows/src/net_game.rs`: a `Session` over a non-blocking UDP socket, one per window. Every window starts in
-the lobby with nobody in it; players join by pressing, as in a local game, up to 8 a window and 8 in all
+`windows/src/net_game.rs`: a `Session` over a non-blocking UDP socket, one per window. Peer 0 (the coordinator)
+starts the session and every other window joins it (`Session::join`: hello until welcomed, then catching up), as
+machines will join a Steam lobby, so windows can start in any order and a window isn't in the session (and can't
+time out) until it's said hello; a press before the welcome joins once it's come (`NetPeer` holds it). Every window
+starts in the lobby with nobody in it; players join by pressing, as in a local game, up to 8 a window and 8 in all
 (`--net-device` limits a window to one device: pads reach every window on the PC). `--net-round` (in every
 window) goes straight into a round once enough have joined instead: bots can't board the lobby's raft yet, so
 `--net-bot` and the loopback need it. `Client::tick` gives the session this window's players' inputs and joins
@@ -223,7 +227,9 @@ roadtoads --net 1 --net-device pad0    # window B, pad 0
   - `net_lag <ms> [jitter ms] [loss %]` (jitter defaults to a quarter of the delay), `net_lag off`; F3 steps
     through 0, 30, 60, 100 and 150ms.
   - `net_outage [seconds]`: lose everything both ways for a while (2s by default): stalls, and past the
-    disconnect timeout (30s in `--net` windows) the end of the session.
+    disconnect timeout (5s) the end of the session.
+  - `net_stop <peer> [seconds]` (loopback): one of the bots' machines stops dead after a while, as if it crashed;
+    the others wait the disconnect timeout, then it's removed.
   - `net_bot on|off`: a bot or this window's device drives its player (one person can watch, then play).
   - `net_outcomes committed|predicted`, `net_hops constant|smooth|raw`: the presentation choices below, live.
   - `--net-input-delay <frames>` (launch only): this window's presses apply that many frames later.
@@ -342,4 +348,5 @@ The decisions this leaves open are in `docs/next-steps.md`, "Online play (rollba
 - In the game: pausing (a paused window's players stand still), outfit switchers (client-only: step 4 of
   `docs/players-plan.md`), bots boarding the lobby's raft, and what effects do when a rollback undoes what they
   showed (a death that didn't happen still played its animation).
-- Feel: a disconnect stalls everyone for the timeout (3s); maybe shorter, or a "waiting for..." message.
+- Feel: a disconnect stalls everyone for the timeout (5s; the status line says `waiting for peer N`); a "waiting
+  for..." message on screen.

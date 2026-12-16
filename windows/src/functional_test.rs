@@ -182,6 +182,9 @@ struct NetSummary {
     waited: u32,
     desyncs: u32,
     removed: bool,
+    // In the session (a window joining it: welcomed), and which peers the session has removed.
+    joined: bool,
+    peers_removed: [bool; crossy_rollback::MAX_PEERS],
     // Every other peer heard from.
     connected: bool,
     // To the first other peer, in ms.
@@ -195,6 +198,10 @@ fn net_summary(net: &crate::net_game::NetGame) -> NetSummary {
     let stats = &session.stats;
     let mut connected = true;
     let mut rtt_ms = None;
+    let mut peers_removed = [false; crossy_rollback::MAX_PEERS];
+    for p in 0..net.args.peers.len() {
+        peers_removed[p] = session.lives()[p].is_removed();
+    }
     for p in 0..net.args.peers.len() {
         if p == net.local_peer {
             continue;
@@ -220,6 +227,8 @@ fn net_summary(net: &crate::net_game::NetGame) -> NetSummary {
         waited: stats.waited,
         desyncs: stats.desyncs,
         removed: session.is_removed(),
+        joined: session.is_joined(),
+        peers_removed,
         connected,
         rtt_ms,
         sent_messages: net.sent_messages,
@@ -239,6 +248,8 @@ fn net_summary_json(net: &NetSummary) -> Value {
         "waited": net.waited,
         "desyncs": net.desyncs,
         "removed": net.removed,
+        "joined": net.joined,
+        "peers_removed": net.peers_removed.to_vec(),
         "connected": net.connected,
         "rtt_ms": net.rtt_ms,
         "sent_messages": net.sent_messages,

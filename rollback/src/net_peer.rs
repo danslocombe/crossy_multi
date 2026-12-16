@@ -17,6 +17,9 @@ pub struct NetPeer {
     // from before, a join asked again while the session's stalled looked done at once: the player was reported gone
     // and their device freed, then joined with nothing driving them.)
     joining : [Option<u32>; MAX_LOCAL_PLAYERS],
+    // Joins asked for before the session's joined (a machine joining waits for its welcome), and whether as bots: they
+    // go in once it is. (Session::update takes nothing until then.)
+    held_joins : [Option<bool>; MAX_LOCAL_PLAYERS],
     outgoing : Vec<(PeerId, Message)>,
 }
 
@@ -35,6 +38,7 @@ impl NetPeer {
         Self {
             session,
             joining : [None; MAX_LOCAL_PLAYERS],
+            held_joins : [None; MAX_LOCAL_PLAYERS],
             outgoing : Vec::new(),
         }
     }
@@ -67,11 +71,13 @@ impl NetPeer {
     }
 
     // One update: this machine's players' presses and joins (by player id: its slots' players). A slot sends no
-    // presses until its player is in the committed state, so nothing moves a player nobody's drawing yet. Then `gone`
-    // is this machine's players with no player in the committed state and no join waiting (turned away when the game
-    // was full, left, drowned in the lobby, or never joined): whatever drives them can stop.
+    // presses until its player is in the committed state, so nothing moves a player nobody's drawing yet; a join asked
+    // for before the machine's in the session waits for it. Then `gone` is this machine's players with no player in
+    // the committed state and no join waiting (turned away when the game was full, left, drowned in the lobby, or
+    // never joined): whatever drives them can stop.
     pub fn update(&mut self, inputs : &PlayerInputs, gone : &mut Vec<PlayerId>) -> UpdateResult {
         let local = self.local_peer();
+        let joined = self.session.is_joined();
         let in_game = self.local_players_committed();
         let mut input = PeerInput::default();
         for slot in 0..MAX_LOCAL_PLAYERS {
@@ -80,7 +86,19 @@ impl NetPeer {
             for join in inputs.joins.iter() {
                 if join.player == player {
                     joins = true;
-                    input.join(slot, join.bot);
+                    if joined {
+                        input.join(slot, join.bot);
+                    }
+                    else {
+                        self.held_joins[slot] = Some(join.bot);
+                    }
+                }
+            }
+            if joined {
+                if let Some(bot) = self.held_joins[slot] {
+                    self.held_joins[slot] = None;
+                    joins = true;
+                    input.join(slot, bot);
                 }
             }
             if joins {
@@ -140,9 +158,11 @@ impl NetPeer {
     // as predicted, a toad in a car's path before we hear it hopped away dies and comes back, and the round it was
     // ending flashes up its winner and goes on.
     pub fn committed(&self) -> &GameState {
+        // Always kept: the session never runs more than its history past the confirmed frame, which is at most the
+        // committed one.
         match self.session.state_at(self.session.committed_frame()) {
             Some(state) => state,
-            None => self.predicted(),
+            None => panic!("committed frame {} isn't kept (top {})", self.session.committed_frame(), self.session.frame()),
         }
     }
 
@@ -170,3 +190,6 @@ impl NetPeer {
         in_game
     }
 }
+
+#[cfg(test)]
+mod tests;

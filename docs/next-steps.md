@@ -47,8 +47,8 @@ localhost UDP (`--net`, `scripts\net_local.bat`). To decide, mostly by playing `
    2 frames smaller (at 60ms: mean rollback 2.8 frames instead of about 4.8). Try 1-2, or rule it out.
 5. **The prediction window and stalls.** 8 frames: past about 100ms one way the game stalls (freezes) waiting for
    inputs rather than predict further. A longer window means fewer stalls and bigger corrections.
-6. **Disconnects.** The coordinator removes a peer it hasn't heard from in 3s (30s in `--net` windows, which you
-   start by hand); everyone freezes meanwhile. Shorter? A "waiting for <player>..." message? And when the
+6. **Disconnects.** The coordinator removes a peer it hasn't heard from in 5s (every window but peer 0 joins the
+   session, so there's no waiting for windows still being started); everyone freezes meanwhile. Shorter? A "waiting for <player>..." message? And when the
    coordinator (the lobby owner) leaves the session ends for everyone: host migration, or not?
 7. ~~**Online lobby.**~~ Mostly done (`docs/players-plan.md`): a networked game starts in the lobby, players join
    by pressing from any window (up to 8 a window, 8 in all), skins are game state, and lobby drowning removes a

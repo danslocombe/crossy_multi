@@ -18,6 +18,8 @@ struct LoopbackPeer {
     asked_to_join: bool,
     // Encoded messages to it, (from, bytes), taken in on its next update.
     inbox: Vec<(usize, Vec<u8>)>,
+    // The tick it stops dead (net_stop).
+    stop_at: Option<u64>,
 }
 
 pub struct Loopback {
@@ -29,11 +31,14 @@ pub struct Loopback {
     to_local: Vec<(usize, Vec<u8>)>,
     outgoing: Vec<(PeerId, Vec<u8>)>,
     gone: Vec<PlayerId>,
+    // Ticks since the start (for stop).
+    tick: u64,
 }
 
 impl Loopback {
     // Every peer of the session but local_peer, each with a bot on its first slot's player. Their sessions are set
-    // up like the window's (NetGame::start): the same peers, start state, map seed, founders and disconnect timeout.
+    // up like the window's (NetGame::start): the same peers, start state, map seed, founders and disconnect timeout;
+    // a founder starts the session, the others join it.
     pub fn new(local_peer: usize, peer_count: usize, start_state: &GameState, map_seed: u32, founders: &[PeerId], disconnect_timeout: u32) -> Self {
         let mut peers = Vec::new();
         for p in 0..peer_count {
@@ -42,7 +47,12 @@ impl Loopback {
             }
             let mut config = SessionConfig::new(PeerId(p as u8), peer_count);
             config.disconnect_timeout = disconnect_timeout;
-            let net = NetPeer::new(config, start_state.clone(), map_seed, founders);
+            let net = if founders.contains(&PeerId(p as u8)) {
+                NetPeer::new(config, start_state.clone(), map_seed, founders)
+            }
+            else {
+                NetPeer::join(config, map_seed)
+            };
             let player_id = player_id(PeerId(p as u8), 0);
             peers.push(LoopbackPeer {
                 peer: p,
@@ -50,6 +60,7 @@ impl Loopback {
                 bot: Bot::new(player_id, crate::bot_config::bot_config().to_params()),
                 asked_to_join: false,
                 inbox: Vec::new(),
+                stop_at: None,
             });
         }
 
@@ -60,7 +71,20 @@ impl Loopback {
             to_local: Vec::new(),
             outgoing: Vec::new(),
             gone: Vec::new(),
+            tick: 0,
         }
+    }
+
+    // Stops a peer dead after this many more ticks, as if its machine had crashed (net_stop): it takes nothing in
+    // and sends nothing after. False if there's no such peer here.
+    pub fn stop(&mut self, peer: usize, after_ticks: u64) -> bool {
+        for loopback_peer in self.peers.iter_mut() {
+            if loopback_peer.peer == peer {
+                loopback_peer.stop_at = Some(self.tick + after_ticks);
+                return true;
+            }
+        }
+        false
     }
 
     // A message from the window's peer (already through NetGame's fake conditions).
@@ -81,9 +105,16 @@ impl Loopback {
     // One update of every peer: take in what's arrived, let its bot choose from its own (predicted) state, update,
     // and send.
     pub fn tick(&mut self) {
+        self.tick += 1;
         let params = crate::bot_config::bot_config().to_params();
         let mut sent: Vec<(usize, usize, Vec<u8>)> = Vec::new();
         for peer in self.peers.iter_mut() {
+            if let Some(stop_at) = peer.stop_at {
+                if self.tick >= stop_at {
+                    peer.inbox.clear();
+                    continue;
+                }
+            }
             for (from, bytes) in peer.inbox.drain(..) {
                 peer.net.receive(PeerId(from as u8), &bytes);
             }
