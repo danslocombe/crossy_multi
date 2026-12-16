@@ -1,20 +1,23 @@
 // A networked game: this window is one peer of a rollback session (crossy_rollback, docs/rollback.md), talking
-// to the other windows over UDP. Dev only for now: launched with --net (see launch_args.rs), everyone in the
-// session from the start (no lobby joining yet), straight into a round.
+// to the other windows over UDP. Dev only for now: launched with --net (see launch_args.rs), every window in the
+// session from the start; players join by pressing, from the lobby (or with --net-round straight into a round).
 //
-// The session owns the real game state. Each tick, Client::tick gives it this window's player's input (the
-// usual devices and buffering, or a bot) and mirrors the session's present into the client's own timeline (for
-// input and bots). Everything else reads the game through Client::view and Client::committed (view and committed
-// below). A rollback just changes what's shown next.
+// What a machine of the game does with the session (its players' joins and presses, who's gone, which state to
+// read for what) is crossy_rollback's NetPeer, which the rollback harness soaks. This adds the socket (or the
+// loopback), fake network conditions, the presentation choice of showing outcomes as predicted, and the status
+// lines. Each tick, Client::tick gives it this window's players' inputs (the usual devices and buffering, or a
+// bot) and mirrors the session's present into the client's own timeline (for input and bots). Everything else
+// reads the game through Client::view and Client::committed (view and committed below). A rollback just changes
+// what's shown next.
 //
-// With --net-loopback (and in functional tests) the other peers aren't windows: they're sessions in this process
+// With --net-loopback (and in functional tests) the other peers aren't windows: they're NetPeers in this process
 // with bots playing, linked by queues instead of the socket (net_loopback.rs). Only receive and send_now know.
 
 use std::net::{SocketAddr, UdpSocket};
 
 use crossy_multi_core::crossy_ruleset::GameConfig;
 use crossy_multi_core::{GameState, PlayerId, PlayerInputs};
-use crossy_rollback::{peer_of, player_id, Message, PeerId, PeerInput, Session, SessionConfig, Timeline, COORDINATOR, MAX_LOCAL_PLAYERS, MAX_PEERS, NEVER};
+use crossy_rollback::{NetPeer, PeerId, SessionConfig, Timeline, COORDINATOR, MAX_PEERS};
 
 use crate::input::InputDevice;
 use crate::net_loopback::Loopback;
@@ -59,12 +62,10 @@ const MS_PER_TICK: f32 = 1000.0 / 60.0;
 const LAG_PRESETS_MS: [u32; 5] = [0, 30, 60, 100, 150];
 
 pub struct NetGame {
-    pub session: Session,
+    // The session and this window's players' joins (crossy_rollback's NetPeer).
+    pub peer: NetPeer,
     pub local_peer: usize,
     pub args: NetArgs,
-    // This window's slots with a join asked for that isn't committed yet: their presses aren't sent (they'd move a
-    // player nobody's drawing yet), and when the join's frame is committed it's in, or the game was full.
-    joining: [bool; MAX_LOCAL_PLAYERS],
 
     link: Link,
     // Messages held back to fake a slower network: going out (send on tick, to peer, bytes) and coming in
@@ -78,7 +79,8 @@ pub struct NetGame {
     lost_session: bool,
     last_desyncs: u32,
 
-    outgoing: Vec<(PeerId, Message)>,
+    outgoing: Vec<(PeerId, Vec<u8>)>,
+    gone: Vec<PlayerId>,
     receive_buffer: Vec<u8>,
     pub sent_bytes: u64,
     pub sent_messages: u64,
@@ -117,17 +119,7 @@ impl NetGame {
 
     // A player driven from this window.
     pub fn is_local(&self, player: PlayerId) -> bool {
-        peer_of(player).0 as usize == self.local_peer
-    }
-
-    // Which of this window's slots have a player in the committed state.
-    fn local_players_committed(&self) -> [bool; MAX_LOCAL_PLAYERS] {
-        let committed = self.committed();
-        let mut in_game = [false; MAX_LOCAL_PLAYERS];
-        for slot in 0..MAX_LOCAL_PLAYERS {
-            in_game[slot] = committed.player_states.contains(player_id(PeerId(self.local_peer as u8), slot));
-        }
-        in_game
+        self.peer.is_local(player)
     }
 
     pub fn start(args: &NetArgs, map_seed: u32) -> Result<Self, String> {
@@ -150,7 +142,7 @@ impl NetGame {
         config.disconnect_timeout = 60 * 30;
         config.input_delay = args.input_delay;
         let disconnect_timeout = config.disconnect_timeout;
-        let session = Session::new(config, start_state.clone(), map_seed, &founders);
+        let peer = NetPeer::new(config, start_state.clone(), map_seed, &founders);
 
         let link = if args.loopback {
             Link::Loopback(Box::new(Loopback::new(args.local_peer, peer_count, &start_state, map_seed, &founders, disconnect_timeout)))
@@ -167,9 +159,8 @@ impl NetGame {
         };
 
         Ok(Self {
-            session,
+            peer,
             local_peer: args.local_peer,
-            joining: [false; MAX_LOCAL_PLAYERS],
             args: args.clone(),
             link,
             held: Vec::new(),
@@ -181,6 +172,7 @@ impl NetGame {
             lost_session: false,
             last_desyncs: 0,
             outgoing: Vec::new(),
+            gone: Vec::new(),
             receive_buffer: vec![0; 64 * 1024],
             sent_bytes: 0,
             sent_messages: 0,
@@ -191,58 +183,17 @@ impl NetGame {
     // One tick: take in what's arrived, update the session with this window's players' inputs and joins (inputs:
     // the input controller's, by player id), send. Returns this window's players whose join was turned away (the
     // game was full) or who are gone (left, or drowned in the lobby): whatever drives them can stop.
-    pub fn tick(&mut self, inputs: &PlayerInputs) -> Vec<PlayerId> {
+    pub fn tick(&mut self, inputs: &PlayerInputs) -> &[PlayerId] {
         self.tick += 1;
 
         self.receive();
         self.deliver_held_in();
 
-        let local_peer = PeerId(self.local_peer as u8);
-        let in_game = self.local_players_committed();
-        let mut peer_input = PeerInput::default();
-        for slot in 0..MAX_LOCAL_PLAYERS {
-            let player = player_id(local_peer, slot);
-            let mut joins = false;
-            for join in inputs.joins.iter() {
-                if join.player == player {
-                    joins = true;
-                    peer_input.join(slot, join.bot);
-                }
-            }
-            if joins {
-                self.joining[slot] = true;
-            }
-            else if !self.joining[slot] && in_game[slot] {
-                peer_input.inputs[slot] = inputs.get(player);
-            }
-        }
-        self.session.update(peer_input);
+        self.peer.update(inputs, &mut self.gone);
 
-        // Joins whose frame is now committed: in, or turned away. And players gone from the committed state.
-        let mut gone = Vec::new();
-        let committed_frame = self.session.committed_frame();
-        let in_game = self.local_players_committed();
-        for slot in 0..MAX_LOCAL_PLAYERS {
-            let player = player_id(local_peer, slot);
-            if self.joining[slot] {
-                let join_frame = self.session.join_frame(slot);
-                if join_frame != NEVER && committed_frame >= join_frame {
-                    self.joining[slot] = false;
-                    if !in_game[slot] {
-                        gone.push(player);
-                    }
-                }
-            }
-            else if !in_game[slot] {
-                gone.push(player);
-            }
-        }
-
-        self.session.drain_outgoing(&mut self.outgoing);
+        self.peer.drain_outgoing(&mut self.outgoing);
         let mut outgoing = std::mem::take(&mut self.outgoing);
-        for (to, message) in outgoing.drain(..) {
-            let mut bytes = Vec::new();
-            message.encode(&mut bytes);
+        for (to, bytes) in outgoing.drain(..) {
             self.send(to.0 as usize, bytes);
         }
         self.outgoing = outgoing;
@@ -254,7 +205,7 @@ impl NetGame {
         }
 
         self.log_changes();
-        gone
+        &self.gone
     }
 
     fn receive(&mut self) {
@@ -332,11 +283,8 @@ impl NetGame {
     }
 
     fn deliver(&mut self, peer: usize, bytes: &[u8]) {
-        if let Some(message) = Message::decode(bytes) {
-            if message.from().0 as usize == peer {
-                self.received_messages += 1;
-                self.session.receive(&message);
-            }
+        if self.peer.receive(PeerId(peer as u8), bytes) {
+            self.received_messages += 1;
         }
     }
 
@@ -438,7 +386,7 @@ impl NetGame {
     // seconds how it's going.
     fn log_changes(&mut self) {
         for p in 0..self.args.peers.len() {
-            if p != self.local_peer && !self.heard[p] && self.session.heard_from(PeerId(p as u8)) {
+            if p != self.local_peer && !self.heard[p] && self.peer.session.heard_from(PeerId(p as u8)) {
                 self.heard[p] = true;
                 if self.args.loopback {
                     log_info(&format!("net: connected to peer {} (a bot in this process)", p));
@@ -449,7 +397,7 @@ impl NetGame {
             }
         }
 
-        if self.session.is_removed() && !self.lost_session {
+        if self.peer.session.is_removed() && !self.lost_session {
             self.lost_session = true;
             if self.local_peer == COORDINATOR.0 as usize {
                 log_err("net: removed from the session");
@@ -459,9 +407,9 @@ impl NetGame {
             }
         }
 
-        if self.session.stats.desyncs > self.last_desyncs {
-            self.last_desyncs = self.session.stats.desyncs;
-            log_err(&format!("net: DESYNC with a peer: {:?}", self.session.stats.first_desync));
+        if self.peer.session.stats.desyncs > self.last_desyncs {
+            self.last_desyncs = self.peer.session.stats.desyncs;
+            log_err(&format!("net: DESYNC with a peer: {:?}", self.peer.session.stats.first_desync));
         }
 
         if self.tick % STATUS_INTERVAL == 0 {
@@ -469,52 +417,36 @@ impl NetGame {
         }
     }
 
-    // The predicted present: the session's newest frame, with this window's own input at once and everyone
-    // else's guessed until it arrives. A rollback can rewrite it.
-    pub fn predicted(&self) -> &GameState {
-        self.session.state()
-    }
-
-    // The committed frame: the last one with every input, about one one-way trip behind the predicted present.
-    // It only moves forward, and its state can't change (but for a peer being removed). Outcomes come from here:
-    // shown as predicted, a toad in a car's path before we hear it hopped away dies and comes back, and the round
-    // it was ending flashes up its winner and goes on (bots at 50ms: about 5 a minute, the harness's "round ends
-    // undone"). predicted_outcomes (net_outcomes predicted) gives the predicted present instead, to compare.
+    // Outcomes (NetPeer::committed): the committed frame, or with predicted_outcomes (net_outcomes predicted) the
+    // predicted present, to compare (bots at 50ms: 2-3 round ends a minute flash up and go, the harness's "round
+    // ends undone").
     pub fn committed(&self) -> &GameState {
         if self.args.predicted_outcomes {
-            return self.predicted();
+            return self.peer.predicted();
         }
-        match self.session.state_at(self.session.committed_frame()) {
-            Some(state) => state,
-            None => self.predicted(),
-        }
+        self.peer.committed()
     }
 
-    // What's drawn moving: the predicted present, except while it's in another round than the committed frame
-    // (the next round, or back at the lobby, before that's committed), when it's the committed frame, so the scene
-    // only changes once it's sure to. Nobody's input matters across the boundary. (The lobby and the end screens
-    // are all round 0, so going back to the lobby is told apart by the state.)
+    // What's drawn moving (NetPeer::view): the predicted present but across a round changeover. With predicted
+    // outcomes, always the predicted present.
     pub fn view(&self) -> &GameState {
-        let committed = self.committed();
-        let predicted = self.predicted();
-        if committed.get_round_id() != predicted.get_round_id()
-            || committed.rules_state.fst.in_lobby() != predicted.rules_state.fst.in_lobby() {
-            return committed;
+        if self.args.predicted_outcomes {
+            return self.peer.predicted();
         }
-        predicted
+        self.peer.view()
     }
 
     // Keeps the client's timeline at the predicted present, for what reads it as it would a local game's (input
     // and bots, which act on the present, and the map, which it generates ahead).
     pub fn mirror(&self, timeline: &mut Timeline) {
-        timeline.show_state(self.session.state());
+        timeline.show_state(self.peer.predicted());
     }
 
     // A short line for the top of the window (main.rs, F2).
     pub fn overlay_line(&self) -> String {
-        let s = &self.session.stats;
+        let s = &self.peer.session.stats;
         let mut line = format!("net peer {}", self.local_peer);
-        if self.session.is_removed() {
+        if self.peer.session.is_removed() {
             line.push_str(" | SESSION OVER");
         }
         for p in 0..self.args.peers.len() {
@@ -525,7 +457,7 @@ impl NetGame {
                 line.push_str(&format!(" | waiting for peer {}", p));
                 continue;
             }
-            match self.session.rtt(PeerId(p as u8)) {
+            match self.peer.session.rtt(PeerId(p as u8)) {
                 Some(rtt) => line.push_str(&format!(" | p{} {:.0}ms", p, rtt * MS_PER_TICK)),
                 None => line.push_str(&format!(" | p{} -", p)),
             }
@@ -548,13 +480,13 @@ impl NetGame {
     }
 
     pub fn status_line(&self) -> String {
-        let s = &self.session.stats;
+        let s = &self.peer.session.stats;
         let mut rtts = String::new();
         for p in 0..self.args.peers.len() {
             if p == self.local_peer {
                 continue;
             }
-            match self.session.rtt(PeerId(p as u8)) {
+            match self.peer.session.rtt(PeerId(p as u8)) {
                 Some(rtt) => rtts.push_str(&format!(" p{} {:.0}ms", p, rtt * MS_PER_TICK)),
                 None => rtts.push_str(&format!(" p{} -", p)),
             }
@@ -562,7 +494,7 @@ impl NetGame {
         let mean_rollback = if s.rollbacks > 0 { s.rolled_back_frames as f32 / s.rollbacks as f32 } else { 0.0 };
         format!(
             "net: peer {} frame {} confirmed {} | rtt{} | rollbacks {} (mean {:.1}, max {}) | stalled {} waited {} | sent {} msgs {:.0} B avg, received {} | {}",
-            self.local_peer, self.session.frame(), self.session.confirmed_frame(), rtts, s.rollbacks, mean_rollback,
+            self.local_peer, self.peer.session.frame(), self.peer.session.confirmed_frame(), rtts, s.rollbacks, mean_rollback,
             s.max_rollback, s.stalled, s.waited, self.sent_messages,
             if self.sent_messages > 0 { self.sent_bytes as f32 / self.sent_messages as f32 } else { 0.0 },
             self.received_messages, self.conditions_text())

@@ -295,7 +295,11 @@ impl CrossyRulesetFST
             Round(state) => {
                 if (player_states.count_populated() < game_config.minimum_players as usize)
                 {
-                    // No longer enough players in the game, because people left.
+                    // No longer enough players in the game, because people left. Back on the lobby's map (round 0),
+                    // so whoever's left goes back to the lobby's line, as for the winner screen: left where they
+                    // were, they'd stand (or float on a log) in the round's rows, which a machine joining now has never
+                    // generated.
+                    reset_positions(player_states, ResetPositionTarget::LobbyPositions);
                     return EndAllLeft(EndAllLeftState::default());
                 }
 
@@ -414,12 +418,22 @@ impl CrossyRulesetFST
         }
     }
 
-    // A player has left the game: they no longer count as alive (or anything) in the round.
+    // A player has left the game: they no longer count as alive (or anything) in the round, and their wins go (or the
+    // game's maps would keep them: a full game's next joiner would find no room, a panic in seed_missing).
     pub fn remove_player(&mut self, player_id : PlayerId) {
         match self {
-            RoundWarmup(state) => state.alive_states.remove(player_id),
-            Round(state) => state.alive_states.remove(player_id),
-            RoundCooldown(state) => state.round_state.alive_states.remove(player_id),
+            RoundWarmup(state) => {
+                state.alive_states.remove(player_id);
+                state.win_counts.remove(player_id);
+            }
+            Round(state) => {
+                state.alive_states.remove(player_id);
+                state.win_counts.remove(player_id);
+            }
+            RoundCooldown(state) => {
+                state.round_state.alive_states.remove(player_id);
+                state.round_state.win_counts.remove(player_id);
+            }
             _ => {},
         }
     }
@@ -768,3 +782,6 @@ fn first_alive(alive_states : &PlayerIdMap<AliveState>) -> Option<PlayerId> {
 fn dan_lerp(x0 : f32, x : f32, k : f32) -> f32 {
     (x0 * (k-1.0) + x) / k
 }
+
+#[cfg(test)]
+mod tests;

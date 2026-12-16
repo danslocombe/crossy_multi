@@ -7,7 +7,8 @@ const USAGE : &str = "rollback_harness: rollback sessions over a fake network, c
   rollback_harness soak [runs=N] [FILE] [key=value | key=LO..HI ...]
       N scenarios (default 50), each with its own net_seed and map_seed (unless set), and each LO..HI drawn from
       its range (whole numbers if both ends are, else decimals; also inside values: \"join=2 3000..20000\").
-      Prints a line per run.
+      Prints a line per run. Runs are named soak_N, or NAME_N with name=NAME.
+      Joins and leaves can wait for a phase of the game: \"join=2 winner 500\" (500ms into the first winner screen).
   rollback_harness defaults
       The default scenario, as a file.
 
@@ -143,7 +144,8 @@ fn command_soak(args : &[String]) -> i32 {
     let mut failures = 0;
     for i in 0..runs {
         let mut scenario = base.clone();
-        scenario.name = format!("soak_{}", i);
+        // Runs are soak_N, or NAME_N given a name (so soaks run side by side don't overwrite each other's repros).
+        scenario.name = if base.name == "default" { format!("soak_{}", i) } else { format!("{}_{}", base.name, i) };
         if !seeds_given.0 {
             scenario.net_seed = i as u64 + 1;
         }
@@ -176,7 +178,10 @@ fn command_soak(args : &[String]) -> i32 {
             stalls += peer.stats.stalled;
             rollbacks += peer.stats.rollbacks;
         }
-        println!("{}  [frames {}, rollbacks {}, stalls {}, deaths {}, pushes {}]", first_line, report.checked_frames, rollbacks, stalls, report.deaths, report.pushes);
+        println!("{}  [frames {}, rollbacks {}, stalls {}, deaths {}, pushes {}, games {}, joins {}, refused {}, drowned {}, left {}; joined in {}; left in {}{}]", first_line, report.checked_frames, rollbacks, stalls, report.deaths, report.pushes,
+            report.games, report.joins, report.refused, report.drowned, report.leaves,
+            rollback_harness::run::phase_counts(&report.joins_in), rollback_harness::run::phase_counts(&report.leaves_in),
+            if report.missed.is_empty() { String::new() } else { format!("; never happened: {}", report.missed.join(", ")) });
         if !report.passed() {
             failures += 1;
             println!("{}", text);

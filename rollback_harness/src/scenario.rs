@@ -19,12 +19,79 @@ pub struct Freeze {
     pub len_ms : u32,
 }
 
+// A part of the game, as the coordinator's committed state goes through it: a join or leave can wait for one.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Phase {
+    // Back in the lobby after a game (the start state's lobby doesn't count: time from the start for that).
+    Lobby,
+    Warmup,
+    Round,
+    Cooldown,
+    // The winner screen (EndWinner): the winner walks the lobby, the others wait.
+    Winner,
+    // Everyone else left mid-round (EndAllLeft).
+    AllLeft,
+}
+
+pub const PHASE_COUNT : usize = 6;
+pub const PHASES : [Phase; PHASE_COUNT] = [Phase::Lobby, Phase::Warmup, Phase::Round, Phase::Cooldown, Phase::Winner, Phase::AllLeft];
+
+impl Phase {
+    pub fn name(self) -> &'static str {
+        match self {
+            Phase::Lobby => "lobby",
+            Phase::Warmup => "warmup",
+            Phase::Round => "round",
+            Phase::Cooldown => "cooldown",
+            Phase::Winner => "winner",
+            Phase::AllLeft => "all_left",
+        }
+    }
+
+    pub fn parse(word : &str) -> Option<Phase> {
+        for phase in PHASES {
+            if phase.name() == word {
+                return Some(phase);
+            }
+        }
+        None
+    }
+
+    pub fn index(self) -> usize {
+        self as usize
+    }
+}
+
 // A machine joining the session part way through (it isn't in the start state), or stopping dead (its game crashed,
-// or it left without saying): the coordinator removes it after its disconnect timeout.
+// or it left without saying): the coordinator removes it after its disconnect timeout. At at_ms from the start, or
+// with `after`, at_ms after the coordinator's committed state first gets to that phase (if it never does, it never
+// happens: Report::missed).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct PeerEvent {
     pub peer : usize,
     pub at_ms : u32,
+    pub after : Option<Phase>,
+}
+
+impl PeerEvent {
+    fn parse(key : &str, value : &str) -> Result<Self, String> {
+        let words : Vec<&str> = value.split_whitespace().collect();
+        match words.len() {
+            2 => Ok(Self { peer : parse(key, words[0])?, at_ms : parse(key, words[1])?, after : None }),
+            3 => match Phase::parse(words[1]) {
+                Some(phase) => Ok(Self { peer : parse(key, words[0])?, at_ms : parse(key, words[2])?, after : Some(phase) }),
+                None => Err(format!("{}: expected a phase (lobby, warmup, round, cooldown, winner, all_left), got '{}'", key, words[1])),
+            },
+            _ => Err(format!("{}: expected 'peer at_ms' or 'peer phase ms_after', got '{}'", key, value)),
+        }
+    }
+
+    fn to_text(&self) -> String {
+        match self.after {
+            Some(phase) => format!("{} {} {}", self.peer, phase.name(), self.at_ms),
+            None => format!("{} {}", self.peer, self.at_ms),
+        }
+    }
 }
 
 // Every message sent in this time is lost.
@@ -83,6 +150,18 @@ pub struct Scenario {
     pub inputs : InputMode,
     pub press_rate : f64,
 
+    // The game: start in the lobby, where every player has to board the raft (lobby_press in run.rs), instead of
+    // going straight into a round; round wins to win the game (then the winner screen, then the lobby).
+    pub lobby : bool,
+    pub wins : u8,
+    // In the lobby a press is a random direction this often instead of towards the raft (so players drown, and are
+    // out of the game until they join again); a player on the raft presses a random direction this often a tick.
+    pub lobby_wander : f64,
+    pub raft_wander : f64,
+    // A player not in the game (drowned, or turned away when it was full) asks to join again this long after it
+    // last asked (0: never).
+    pub rejoin_ms : u32,
+
     // Fails if a peer confirms fewer frames than this fraction of the updates the slowest peer ran.
     pub min_progress : f64,
 }
@@ -113,6 +192,11 @@ impl Default for Scenario {
             disconnect_timeout_ms : 3000,
             inputs : InputMode::Mixed,
             press_rate : 0.1,
+            lobby : false,
+            wins : 3,
+            lobby_wander : 0.1,
+            raft_wander : 0.0005,
+            rejoin_ms : 0,
             min_progress : 0.5,
         }
     }
@@ -169,14 +253,8 @@ impl Scenario {
                 let numbers = parse_list(key, value, 3)?;
                 self.freezes.push(Freeze { peer : numbers[0] as usize, at_ms : numbers[1], len_ms : numbers[2] });
             }
-            "join" => {
-                let numbers = parse_list(key, value, 2)?;
-                self.joins.push(PeerEvent { peer : numbers[0] as usize, at_ms : numbers[1] });
-            }
-            "leave" => {
-                let numbers = parse_list(key, value, 2)?;
-                self.leaves.push(PeerEvent { peer : numbers[0] as usize, at_ms : numbers[1] });
-            }
+            "join" => self.joins.push(PeerEvent::parse(key, value)?),
+            "leave" => self.leaves.push(PeerEvent::parse(key, value)?),
             "disconnect_timeout_ms" => self.disconnect_timeout_ms = parse(key, value)?,
             "max_prediction" => self.max_prediction = parse(key, value)?,
             "input_delay" => self.input_delay = parse(key, value)?,
@@ -190,6 +268,11 @@ impl Scenario {
                 };
             }
             "press_rate" => self.press_rate = parse(key, value)?,
+            "lobby" => self.lobby = parse(key, value)?,
+            "wins" => self.wins = parse(key, value)?,
+            "lobby_wander" => self.lobby_wander = parse(key, value)?,
+            "raft_wander" => self.raft_wander = parse(key, value)?,
+            "rejoin_ms" => self.rejoin_ms = parse(key, value)?,
             "min_progress" => self.min_progress = parse(key, value)?,
             _ => return Err(format!("unknown key '{}'", key)),
         }
@@ -204,8 +287,9 @@ impl Scenario {
         if self.players_per_peer < 1 || self.players_per_peer > crossy_rollback::MAX_LOCAL_PLAYERS {
             return Err(format!("players_per_peer must be 1 to {}", crossy_rollback::MAX_LOCAL_PLAYERS));
         }
-        if self.peers * self.players_per_peer > crossy_rollback::crossy_multi_core::player_id_map::MAX_PLAYERS {
-            return Err(format!("at most {} players in all", crossy_rollback::crossy_multi_core::player_id_map::MAX_PLAYERS));
+        // More players than the game takes (MAX_PLAYERS) is allowed: the joins past it are turned away.
+        if self.wins < 1 {
+            return Err("wins must be at least 1".to_owned());
         }
         if players < 2 {
             return Err("needs at least 2 players in the start state for rounds to be won".to_owned());
@@ -231,8 +315,8 @@ impl Scenario {
                     return Err(format!("leave: peer {} leaves twice", leave.peer));
                 }
             }
-            if let Some(join_ms) = self.join_ms(leave.peer) {
-                if leave.at_ms <= join_ms {
+            if let Some(join) = self.join_event(leave.peer) {
+                if join.after.is_none() && leave.after.is_none() && leave.at_ms <= join.at_ms {
                     return Err(format!("leave: peer {} leaves before it joins", leave.peer));
                 }
             }
@@ -284,10 +368,10 @@ impl Scenario {
             text.push_str(&format!("freeze = {} {} {}\n", freeze.peer, freeze.at_ms, freeze.len_ms));
         }
         for join in self.joins.iter() {
-            text.push_str(&format!("join = {} {}\n", join.peer, join.at_ms));
+            text.push_str(&format!("join = {}\n", join.to_text()));
         }
         for leave in self.leaves.iter() {
-            text.push_str(&format!("leave = {} {}\n", leave.peer, leave.at_ms));
+            text.push_str(&format!("leave = {}\n", leave.to_text()));
         }
         text.push_str(&format!("max_prediction = {}\n", self.max_prediction));
         text.push_str(&format!("input_delay = {}\n", self.input_delay));
@@ -295,23 +379,29 @@ impl Scenario {
         text.push_str(&format!("disconnect_timeout_ms = {}\n", self.disconnect_timeout_ms));
         text.push_str(&format!("inputs = {}\n", inputs));
         text.push_str(&format!("press_rate = {}\n", self.press_rate));
+        text.push_str(&format!("lobby = {}\n", self.lobby));
+        text.push_str(&format!("wins = {}\n", self.wins));
+        text.push_str(&format!("lobby_wander = {}\n", self.lobby_wander));
+        text.push_str(&format!("raft_wander = {}\n", self.raft_wander));
+        text.push_str(&format!("rejoin_ms = {}\n", self.rejoin_ms));
         text.push_str(&format!("min_progress = {}\n", self.min_progress));
         text
     }
 
-    pub fn join_ms(&self, peer : usize) -> Option<u32> {
+    // A machine not in the start state: it joins (at some point, maybe never).
+    pub fn join_event(&self, peer : usize) -> Option<PeerEvent> {
         for join in self.joins.iter() {
             if join.peer == peer {
-                return Some(join.at_ms);
+                return Some(*join);
             }
         }
         None
     }
 
-    pub fn leave_ms(&self, peer : usize) -> Option<u32> {
+    pub fn leave_event(&self, peer : usize) -> Option<PeerEvent> {
         for leave in self.leaves.iter() {
             if leave.peer == peer {
-                return Some(leave.at_ms);
+                return Some(*leave);
             }
         }
         None

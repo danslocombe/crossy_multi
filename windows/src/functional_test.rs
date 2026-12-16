@@ -191,7 +191,7 @@ struct NetSummary {
 }
 
 fn net_summary(net: &crate::net_game::NetGame) -> NetSummary {
-    let session = &net.session;
+    let session = &net.peer.session;
     let stats = &session.stats;
     let mut connected = true;
     let mut rtt_ms = None;

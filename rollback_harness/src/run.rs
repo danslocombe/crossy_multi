@@ -1,15 +1,16 @@
 use crossy_rollback::crossy_multi_core::bot::{Bot, BotParams, BotSearch};
 use crossy_rollback::crossy_multi_core::crossy_ruleset::{AliveState, CrossyRulesetFST, GameConfig};
 use crossy_rollback::crossy_multi_core::map::Map;
+use crossy_rollback::crossy_multi_core::map::river::lobby_raft_x;
 use crossy_rollback::crossy_multi_core::player::MoveState;
 use crossy_rollback::crossy_multi_core::sim::Sim;
 use crossy_rollback::crossy_multi_core::events::Event;
-use crossy_rollback::crossy_multi_core::{GameState, Input, PlayerId, PlayerInputs, Pos};
-use crossy_rollback::{checksum, player_id, ConfirmedInputs, Message, PeerId, PeerInput, ReactionCursor, Session, SessionConfig, SessionStats, COORDINATOR, MAX_LOCAL_PLAYERS};
+use crossy_rollback::crossy_multi_core::{GameState, Input, Join, PlayerId, PlayerInputs, Pos, CoordPos, ALL_INPUTS};
+use crossy_rollback::{checksum, player_id, ConfirmedInputs, NetPeer, PeerId, ReactionCursor, Session, SessionConfig, SessionStats, COORDINATOR, MAX_LOCAL_PLAYERS};
 
 use crate::net::{FakeNet, NetStats, Packet, NS_PER_MS};
 use crate::rng;
-use crate::scenario::{InputMode, Scenario};
+use crate::scenario::{InputMode, Phase, Scenario, PHASES, PHASE_COUNT};
 
 // A peer's game loop runs at 60 a second (by its own clock: see Scenario::drift_ppm).
 const UPDATE_NS : u64 = 16_666_667;
@@ -35,6 +36,9 @@ pub struct PeerReport {
     pub joined : bool,
     pub removed : bool,
     pub stopped : bool,
+    // When a joining peer started, and when the scenario stopped it (ms from the start; None: not yet).
+    pub join_ms : Option<u32>,
+    pub stop_ms : Option<u32>,
     // The last frame whose checksum matched the reference.
     pub checked_to : u32,
     // Frames that had every input (the session's committed frame, which a client shows outcomes from) whose state
@@ -61,7 +65,7 @@ pub struct SeenCorrections {
     pub round_ends_appeared : u32,
 }
 
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, Default)]
 pub struct Report {
     pub scenario : Scenario,
     pub failure : Option<String>,
@@ -75,7 +79,20 @@ pub struct Report {
     pub deaths : u32,
     pub pushes : u32,
     pub joins : u32,
+    // Players gone with their machine (the session removing it).
     pub leaves : u32,
+    // Games won, returns to the lobby, players drowned in the lobby (out of the game until they join again), skins
+    // taken from outfit switchers, joins turned away (the game was full).
+    pub games : u32,
+    pub back_to_lobby : u32,
+    pub drowned : u32,
+    pub skins : u32,
+    pub refused : u32,
+    // Players joining, and leaving with their machine, by the phase the game was in (Phase::index; Lobby is any lobby).
+    pub joins_in : [u32; PHASE_COUNT],
+    pub leaves_in : [u32; PHASE_COUNT],
+    // Joins and leaves that waited for a phase that never came.
+    pub missed : Vec<String>,
 }
 
 impl Report {
@@ -88,15 +105,7 @@ impl Report {
         Self {
             scenario : scenario.clone(),
             failure : Some(format!("panicked: {}", message)),
-            peers : Vec::new(),
-            net : NetStats::default(),
-            reference_frames : 0,
-            checked_frames : 0,
-            rounds : 0,
-            deaths : 0,
-            pushes : 0,
-            joins : 0,
-            leaves : 0,
+            ..Default::default()
         }
     }
 
@@ -106,16 +115,29 @@ impl Report {
         text.push_str(&format!("{} {}  {}\n", result, self.scenario.name, self.scenario.summary()));
         text.push_str(&format!("  frames: reference {}, matched on every peer still in {}; rounds {}, deaths {}, pushes {}, players joined {}, left {}\n",
             self.reference_frames, self.checked_frames, self.rounds, self.deaths, self.pushes, self.joins, self.leaves));
+        text.push_str(&format!("  game: games won {}, back to the lobby {}, drowned in the lobby {}, skins switched {}, joins turned away {}\n",
+            self.games, self.back_to_lobby, self.drowned, self.skins, self.refused));
+        text.push_str(&format!("  by phase: joined {}; left {}\n", phase_counts(&self.joins_in), phase_counts(&self.leaves_in)));
+        if !self.missed.is_empty() {
+            text.push_str(&format!("  never happened: {}\n", self.missed.join(", ")));
+        }
         for (i, peer) in self.peers.iter().enumerate() {
             let s = &peer.stats;
             let mean_rollback = if s.rollbacks > 0 { s.rolled_back_frames as f32 / s.rollbacks as f32 } else { 0.0 };
             let mean_bytes = if peer.messages > 0 { peer.bytes as f32 / peer.messages as f32 } else { 0.0 };
             let mut status = String::new();
-            if self.scenario.join_ms(i).is_some() {
-                status.push_str(if peer.joined { " joined" } else { " never joined" });
+            if self.scenario.join_event(i).is_some() {
+                match (peer.joined, peer.join_ms) {
+                    (true, Some(ms)) => status.push_str(&format!(" joined (from {}ms)", ms)),
+                    (false, Some(ms)) => status.push_str(&format!(" never joined (from {}ms)", ms)),
+                    _ => status.push_str(" never started"),
+                }
             }
             if peer.stopped {
-                status.push_str(" stopped");
+                match peer.stop_ms {
+                    Some(ms) => status.push_str(&format!(" stopped at {}ms", ms)),
+                    None => status.push_str(" stopped"),
+                }
             }
             if peer.removed {
                 status.push_str(" out");
@@ -140,11 +162,37 @@ impl Report {
     }
 }
 
-// The lobby, empty: every peer's players join by asking (Driver), and with bypass_lobby the round's countdown
-// starts once there are enough.
-pub fn start_state() -> GameState {
+// The counts for each phase that has any, on one line: "lobby 3 winner 1".
+pub fn phase_counts(counts : &[u32; PHASE_COUNT]) -> String {
+    let mut parts = Vec::new();
+    for phase in PHASES {
+        if counts[phase.index()] > 0 {
+            parts.push(format!("{} {}", phase.name(), counts[phase.index()]));
+        }
+    }
+    if parts.is_empty() {
+        return "none".to_owned();
+    }
+    parts.join(" ")
+}
+
+pub fn phase_of(fst : &CrossyRulesetFST) -> Phase {
+    match fst {
+        CrossyRulesetFST::Lobby { .. } => Phase::Lobby,
+        CrossyRulesetFST::RoundWarmup(_) => Phase::Warmup,
+        CrossyRulesetFST::Round(_) => Phase::Round,
+        CrossyRulesetFST::RoundCooldown(_) => Phase::Cooldown,
+        CrossyRulesetFST::EndWinner(_) => Phase::Winner,
+        CrossyRulesetFST::EndAllLeft(_) => Phase::AllLeft,
+    }
+}
+
+// The lobby, empty: every peer's players join by asking (Driver). With `lobby` they have to board the raft to start
+// the game; without, the round's countdown starts once there are enough (bypass_lobby).
+pub fn start_state(scenario : &Scenario) -> GameState {
     let mut config = GameConfig::default();
-    config.bypass_lobby = true;
+    config.bypass_lobby = !scenario.lobby;
+    config.required_win_count = scenario.wins;
     GameState::new(config)
 }
 
@@ -165,13 +213,13 @@ pub fn run(scenario : &Scenario) -> Report {
     let peer_count = scenario.peers;
     let mut founders = Vec::new();
     for p in 0..peer_count {
-        if scenario.join_ms(p).is_none() {
+        if scenario.join_event(p).is_none() {
             founders.push(PeerId(p as u8));
         }
     }
-    let start = start_state();
+    let start = start_state(scenario);
 
-    let mut sessions = Vec::with_capacity(peer_count);
+    let mut peers = Vec::with_capacity(peer_count);
     let mut drivers = Vec::with_capacity(peer_count);
     for p in 0..peer_count {
         let mut config = SessionConfig::new(PeerId(p as u8), peer_count);
@@ -181,11 +229,11 @@ pub fn run(scenario : &Scenario) -> Report {
         config.checksum_interval = 1;
         config.record_confirmed = true;
         config.disconnect_timeout = (scenario.disconnect_timeout_ms as u64 * 60 / 1000) as u32;
-        if scenario.join_ms(p).is_some() {
-            sessions.push(Session::join(config, scenario.map_seed));
+        if scenario.join_event(p).is_some() {
+            peers.push(NetPeer::join(config, scenario.map_seed));
         }
         else {
-            sessions.push(Session::new(config, start.clone(), scenario.map_seed, &founders));
+            peers.push(NetPeer::new(config, start.clone(), scenario.map_seed, &founders));
         }
         drivers.push(Driver::new(scenario, p));
     }
@@ -201,29 +249,42 @@ pub fn run(scenario : &Scenario) -> Report {
     let mut cursors : Vec<Option<ReactionCursor>> = vec![None; peer_count];
     let mut reacted : Vec<Vec<(u32, Event)>> = vec![Vec::new(); peer_count];
 
+    // When each peer starts (a joiner: when it joins) and stops for good, in ns. u64::MAX: never, or waiting for a
+    // phase (trigger_phase).
     let mut started_at = Vec::with_capacity(peer_count);
     let mut stops_at = Vec::with_capacity(peer_count);
     let mut next_update = Vec::with_capacity(peer_count);
     let mut interval = Vec::with_capacity(peer_count);
     for p in 0..peer_count {
-        let start_ns = match scenario.join_ms(p) {
-            Some(ms) => ms_to_ns(ms),
+        let start_ns = match scenario.join_event(p) {
+            Some(join) => match join.after {
+                Some(_) => u64::MAX,
+                None => ms_to_ns(join.at_ms),
+            },
             None => p as u64 * ms_to_ns(scenario.start_spread_ms),
         };
         started_at.push(start_ns);
         next_update.push(start_ns);
-        stops_at.push(match scenario.leave_ms(p) {
-            Some(ms) => ms_to_ns(ms),
-            None => u64::MAX,
-        });
+        let mut stop_ns = u64::MAX;
+        if let Some(leave) = scenario.leave_event(p) {
+            if leave.after.is_none() {
+                stop_ns = ms_to_ns(leave.at_ms);
+            }
+        }
+        stops_at.push(stop_ns);
         // A fast clock (positive drift) runs its updates closer together.
         let drift = if p % 2 == 0 { scenario.drift_ppm as i64 } else { -(scenario.drift_ppm as i64) };
         interval.push((UPDATE_NS as i64 * (1_000_000 - drift) / 1_000_000) as u64);
     }
     let end = scenario.seconds as u64 * 1_000_000_000;
 
+    // The coordinator's committed phase, and the phases it's been to (joins and leaves can wait for one).
+    let mut phase = phase_of(&start.rules_state.fst);
+    let mut reached = [false; PHASE_COUNT];
+
     let mut packets : Vec<Packet> = Vec::new();
     let mut outgoing = Vec::new();
+    let mut gone = Vec::new();
     let mut confirmed_inputs = Vec::new();
     let mut confirmed_sums = Vec::new();
 
@@ -254,17 +315,19 @@ pub fn run(scenario : &Scenario) -> Report {
 
         net.take_arrived(p, now, started_at[p], &mut packets);
         for packet in packets.drain(..) {
-            match Message::decode(&packet.bytes) {
-                Some(message) => sessions[p].receive(&message),
-                None => checker.fail(format!("peer {} couldn't decode a message from peer {}", p, packet.from)),
+            if !peers[p].receive(PeerId(packet.from as u8), &packet.bytes) {
+                checker.fail(format!("peer {} couldn't take a message from peer {}", p, packet.from));
             }
         }
 
-        let input = drivers[p].input(scenario, reports[p].updates, &sessions[p]);
-        let shown = sessions[p].state().clone();
-        let result = sessions[p].update(input);
+        let inputs = drivers[p].input(scenario, reports[p].updates, &peers[p]);
+        let shown = peers[p].session.state().clone();
+        let result = peers[p].update(&inputs, &mut gone);
+        if let Some(failure) = drivers[p].check(&peers[p], &gone) {
+            checker.fail(format!("peer {}: {}", p, failure));
+        }
         if result.rolled_back > 0 {
-            if let Some(corrected) = sessions[p].state_at(shown.frame_id) {
+            if let Some(corrected) = peers[p].session.state_at(shown.frame_id) {
                 count_seen(&shown, corrected, &peer_players(scenario, p), &mut reports[p].seen);
             }
         }
@@ -272,33 +335,31 @@ pub fn run(scenario : &Scenario) -> Report {
         if result.advanced {
             stall_runs[p] = 0;
         }
-        else if sessions[p].is_joined() && !sessions[p].is_removed() {
+        else if peers[p].session.is_joined() && !peers[p].session.is_removed() {
             stall_runs[p] += 1;
             reports[p].longest_stall = reports[p].longest_stall.max(stall_runs[p]);
         }
 
-        sessions[p].drain_outgoing(&mut outgoing);
-        for (to, message) in outgoing.drain(..) {
-            let mut bytes = Vec::new();
-            message.encode(&mut bytes);
+        peers[p].drain_outgoing(&mut outgoing);
+        for (to, bytes) in outgoing.drain(..) {
             reports[p].messages += 1;
             reports[p].bytes += bytes.len() as u64;
             net.send(scenario, now, p, to.0 as usize, bytes);
         }
 
-        sessions[p].drain_confirmed_inputs(&mut confirmed_inputs);
+        peers[p].session.drain_confirmed_inputs(&mut confirmed_inputs);
         for confirmed in confirmed_inputs.drain(..) {
             checker.add_inputs(p, &confirmed);
         }
-        sessions[p].drain_confirmed(&mut confirmed_sums);
-        let committed = sessions[p].committed_frame();
-        if sessions[p].is_joined() && !sessions[p].is_removed() {
+        peers[p].session.drain_confirmed(&mut confirmed_sums);
+        let committed = peers[p].session.committed_frame();
+        if peers[p].session.is_joined() && !peers[p].session.is_removed() {
             if cursors[p].is_none() {
                 cursors[p] = Some(ReactionCursor::new(committed));
             }
             if let Some(cursor) = cursors[p].as_mut() {
                 for f in cursor.committed_frames(committed) {
-                    if let Some(events) = sessions[p].events_at(f) {
+                    if let Some(events) = peers[p].session.events_at(f) {
                         for event in events.iter() {
                             reacted[p].push((f, *event));
                         }
@@ -309,10 +370,10 @@ pub fn run(scenario : &Scenario) -> Report {
 
         let newest_seen = match committed_seen[p].last() {
             Some(&(frame, _)) => frame,
-            None => sessions[p].confirmed_frame(),
+            None => peers[p].session.confirmed_frame(),
         };
         if committed > newest_seen {
-            if let Some(state) = sessions[p].state_at(committed) {
+            if let Some(state) = peers[p].session.state_at(committed) {
                 committed_seen[p].push((committed, checksum(state)));
             }
         }
@@ -325,8 +386,22 @@ pub fn run(scenario : &Scenario) -> Report {
             }
         }
         for (frame, sum) in confirmed_sums.drain(..) {
-            if checker.check(p, frame, sum, &sessions[p]) {
+            if checker.check(p, frame, sum, &peers[p].session) {
                 reports[p].checked_to = frame;
+            }
+        }
+
+        // Joins and leaves waiting for a phase: watched in the coordinator's committed state.
+        if p == COORDINATOR.0 as usize && !peers[p].session.is_removed() {
+            if let Some(state) = peers[p].session.state_at(committed) {
+                let now_phase = phase_of(&state.rules_state.fst);
+                if now_phase != phase {
+                    phase = now_phase;
+                    if !reached[phase.index()] {
+                        reached[phase.index()] = true;
+                        trigger_phase(scenario, phase, now, &mut started_at, &mut next_update, &mut stops_at);
+                    }
+                }
             }
         }
 
@@ -336,15 +411,31 @@ pub fn run(scenario : &Scenario) -> Report {
     }
 
     for p in 0..peer_count {
-        reports[p].stats = sessions[p].stats.clone();
-        reports[p].frame = sessions[p].frame();
-        reports[p].confirmed = sessions[p].confirmed_frame();
-        reports[p].joined = sessions[p].is_joined();
-        reports[p].removed = sessions[p].is_removed();
+        reports[p].stats = peers[p].session.stats.clone();
+        reports[p].frame = peers[p].session.frame();
+        reports[p].confirmed = peers[p].session.confirmed_frame();
+        reports[p].joined = peers[p].session.is_joined();
+        reports[p].removed = peers[p].session.is_removed();
+        if started_at[p] != u64::MAX && scenario.join_event(p).is_some() {
+            reports[p].join_ms = Some((started_at[p] / NS_PER_MS) as u32);
+        }
+        if stops_at[p] != u64::MAX && reports[p].stopped {
+            reports[p].stop_ms = Some((stops_at[p] / NS_PER_MS) as u32);
+        }
     }
 
-    check_peers(scenario, &sessions, &reports, &mut checker);
-    check_reactions(&cursors, &reacted, &mut checker);
+    // Removing a peer can change committed frames (its inputs after the last that counts are dropped), even before
+    // its players' leave is confirmed: the checks on committed frames hold only without one.
+    let mut any_removed = false;
+    for p in 0..peer_count {
+        if peers[COORDINATOR.0 as usize].session.lives()[p].is_removed() {
+            any_removed = true;
+        }
+    }
+    check_peers(scenario, &peers, &reports, any_removed, &mut checker);
+    if !any_removed {
+        check_reactions(&cursors, &reacted, &mut checker);
+    }
 
     // How far every peer still in got checked (a joiner's checks start where it joined, at a frame others checked).
     let mut checked_frames = u32::MAX;
@@ -366,18 +457,62 @@ pub fn run(scenario : &Scenario) -> Report {
         pushes : checker.pushes,
         joins : checker.joins,
         leaves : checker.leaves,
+        games : checker.games,
+        back_to_lobby : checker.back_to_lobby,
+        drowned : checker.drowned,
+        skins : checker.skins,
+        refused : checker.refused,
+        joins_in : checker.joins_in,
+        leaves_in : checker.leaves_in,
+        missed : missed_triggers(scenario, &reached),
     }
+}
+
+// The coordinator's committed state has got to `phase` for the first time, at `now`: the joins and leaves waiting for
+// it are due their at_ms later.
+fn trigger_phase(scenario : &Scenario, phase : Phase, now : u64, started_at : &mut [u64], next_update : &mut [u64], stops_at : &mut [u64]) {
+    for join in scenario.joins.iter() {
+        if join.after == Some(phase) {
+            started_at[join.peer] = now + ms_to_ns(join.at_ms);
+            next_update[join.peer] = started_at[join.peer];
+        }
+    }
+    for leave in scenario.leaves.iter() {
+        if leave.after == Some(phase) {
+            stops_at[leave.peer] = now + ms_to_ns(leave.at_ms);
+        }
+    }
+}
+
+// Joins and leaves that waited for a phase the run never got to (the scenario's tests check the by-phase counts).
+fn missed_triggers(scenario : &Scenario, reached : &[bool; PHASE_COUNT]) -> Vec<String> {
+    let mut missed = Vec::new();
+    for join in scenario.joins.iter() {
+        if let Some(phase) = join.after {
+            if !reached[phase.index()] {
+                missed.push(format!("peer {}'s join (no {} phase)", join.peer, phase.name()));
+            }
+        }
+    }
+    for leave in scenario.leaves.iter() {
+        if let Some(phase) = leave.after {
+            if !reached[phase.index()] {
+                missed.push(format!("peer {}'s leave (no {} phase)", leave.peer, phase.name()));
+            }
+        }
+    }
+    missed
 }
 
 // What the sessions should have ended up as: nobody desynced or rolled back past the history; every peer still
 // running kept up; peers that joined got in and peers that stopped (or froze past the timeout) got removed, in time.
-fn check_peers(scenario : &Scenario, sessions : &[Session], reports : &[PeerReport], checker : &mut Checker) {
+fn check_peers(scenario : &Scenario, peers : &[NetPeer], reports : &[PeerReport], any_removed : bool, checker : &mut Checker) {
     let peer_count = scenario.peers;
-    let coordinator = &sessions[COORDINATOR.0 as usize];
+    let coordinator = &peers[COORDINATOR.0 as usize].session;
 
     let mut min_founder_updates = u32::MAX;
     for p in 0..peer_count {
-        if scenario.join_ms(p).is_none() && !reports[p].stopped && !reports[p].removed {
+        if scenario.join_event(p).is_none() && !reports[p].stopped && !reports[p].removed {
             min_founder_updates = min_founder_updates.min(reports[p].updates);
         }
     }
@@ -388,13 +523,14 @@ fn check_peers(scenario : &Scenario, sessions : &[Session], reports : &[PeerRepo
         if stats.desyncs > 0 {
             checker.fail(format!("peer {} saw {} desyncs, the first {:?}", p, stats.desyncs, stats.first_desync));
         }
-        if stats.max_rollback > sessions[p].config.history {
+        if stats.max_rollback > peers[p].session.config.history {
             checker.fail(format!("peer {} rolled back {} frames, past its history", p, stats.max_rollback));
         }
 
-        // Peers that stop, or freeze past the timeout, are removed. No one else is.
+        // Peers that stop, or freeze past the timeout, are removed. No one else is, but for peers silent about as long
+        // as the timeout (may_go): jitter and loss can stretch a silence past it.
         let mut should_go = false;
-        if let Some(ms) = scenario.leave_ms(p) {
+        if let Some(ms) = report.stop_ms {
             should_go = true;
             if has_time(scenario, ms) && !coordinator.lives()[p].is_removed() {
                 checker.fail(format!("peer {} stopped at {}ms but the coordinator never removed it", p, ms));
@@ -406,14 +542,14 @@ fn check_peers(scenario : &Scenario, sessions : &[Session], reports : &[PeerRepo
             }
         }
         let gone = report.removed || coordinator.lives()[p].is_removed();
-        if report.committed_changed > 0 && checker.leaves == 0 {
-            checker.fail(format!("peer {} had {} committed frames change before they were confirmed (nobody left)", p, report.committed_changed));
+        if report.committed_changed > 0 && !any_removed {
+            checker.fail(format!("peer {} had {} committed frames change before they were confirmed (nobody was removed)", p, report.committed_changed));
         }
-        if gone && !should_go {
+        if gone && !should_go && !may_go(scenario, p) {
             checker.fail(format!("peer {} was removed from the session", p));
         }
 
-        if let Some(ms) = scenario.join_ms(p) {
+        if let Some(ms) = report.join_ms {
             if has_time(scenario, ms) && !should_go && !report.joined {
                 checker.fail(format!("peer {} started joining at {}ms but was never welcomed", p, ms));
             }
@@ -425,12 +561,12 @@ fn check_peers(scenario : &Scenario, sessions : &[Session], reports : &[PeerRepo
             continue;
         }
         let progress = report.confirmed - checker.start.frame_id;
-        if scenario.join_ms(p).is_none() {
+        if scenario.join_event(p).is_none() {
             if (progress as f64) < scenario.min_progress * min_founder_updates as f64 {
                 checker.fail(format!("peer {} confirmed only {} frames in {} updates of the slowest peer", p, progress, min_founder_updates));
             }
         }
-        else if has_time(scenario, scenario.join_ms(p).unwrap_or(0)) && report.confirmed + 2 * sessions[p].config.history < coordinator.confirmed_frame() {
+        else if has_time(scenario, report.join_ms.unwrap_or(0)) && report.confirmed + 2 * peers[p].session.config.history < coordinator.confirmed_frame() {
             checker.fail(format!("peer {} joined but confirmed only to frame {}, the coordinator {}", p, report.confirmed, coordinator.confirmed_frame()));
         }
     }
@@ -490,9 +626,9 @@ fn move_target(player : &crossy_rollback::crossy_multi_core::player::PlayerState
 }
 
 // Every peer's committed reactions saw exactly the reference run's events (core's events.rs) over the frames they
-// covered, once each, in order (unless someone left: removing a peer can change a committed frame).
+// covered, once each, in order (only without a peer removed: that can change a committed frame).
 fn check_reactions(cursors : &[Option<ReactionCursor>], reacted : &[Vec<(u32, Event)>], checker : &mut Checker) {
-    if checker.failure.is_some() || checker.leaves > 0 {
+    if checker.failure.is_some() {
         return;
     }
     let reference_end = checker.start.frame_id + checker.inputs.len() as u32;
@@ -534,6 +670,34 @@ fn has_time(scenario : &Scenario, ms : u32) -> bool {
     ms + scenario.disconnect_timeout_ms + SETTLE_MS < scenario.seconds * 1000
 }
 
+// Whether the coordinator can fairly remove a peer it was going to hear from: one silent, to the coordinator or to
+// everyone, about as long as the disconnect timeout (within the jitter and a few lost messages). A founder that
+// starts that late too: until it's heard from, it's as good as gone (the game's timeout is long for that).
+fn may_go(scenario : &Scenario, peer : usize) -> bool {
+    let margin = scenario.jitter_ms + 100;
+    let timeout = scenario.disconnect_timeout_ms;
+    if scenario.join_event(peer).is_none() && peer as u32 * scenario.start_spread_ms + scenario.delay_ms + margin >= timeout {
+        return true;
+    }
+    for freeze in scenario.freezes.iter() {
+        if freeze.peer == peer && freeze.len_ms + margin >= timeout {
+            return true;
+        }
+    }
+    for cut in scenario.cuts.iter() {
+        let to_or_from_coordinator = (cut.from == peer && cut.to == COORDINATOR.0 as usize) || (cut.to == peer && cut.from == COORDINATOR.0 as usize);
+        if to_or_from_coordinator && cut.len_ms + margin >= timeout {
+            return true;
+        }
+    }
+    for outage in scenario.outages.iter() {
+        if outage.len_ms + margin >= timeout {
+            return true;
+        }
+    }
+    false
+}
+
 fn is_frozen(scenario : &Scenario, peer : usize, now : u64) -> bool {
     for freeze in scenario.freezes.iter() {
         let start = ms_to_ns(freeze.at_ms);
@@ -552,13 +716,25 @@ enum Slot {
     Random(PlayerId),
 }
 
-// Presses the buttons for one peer's players, and first asks for them to join (once the peer's in the session).
+// Presses the buttons for one peer's players and asks for them to join, as the game's input controller does
+// (PlayerInputs by player id, through the peer's NetPeer): once the peer's in the session, and with rejoin_ms, again
+// after the NetPeer reports a player gone (the game frees their device; pressing joins again).
 struct Driver {
     search : BotSearch,
     bots : Vec<Bot>,
     slots : [Slot; MAX_LOCAL_PLAYERS],
-    asked : bool,
+    players : [Option<PlayerId>; MAX_LOCAL_PLAYERS],
+    // The update each slot last asked to join on, and the peer's committed frame then.
+    asked : [Option<u32>; MAX_LOCAL_PLAYERS],
+    asked_committed : [u32; MAX_LOCAL_PLAYERS],
+    // Reported gone since the slot last asked: nothing's driving the player.
+    out : [bool; MAX_LOCAL_PLAYERS],
 }
+
+// A join is in or turned away (NetPeer::is_joining) by the time the peer's committed frame is this far past the one
+// when it was asked: it goes into the next frame the peer simulates, which is at most the prediction window (plus
+// input delay) past the committed frame.
+const JOIN_RESOLVE_FRAMES : u32 = 72;
 
 impl Driver {
     fn new(scenario : &Scenario, peer : usize) -> Self {
@@ -587,31 +763,167 @@ impl Driver {
             search : BotSearch::new(),
             bots,
             slots,
-            asked : false,
+            players,
+            asked : [None; MAX_LOCAL_PLAYERS],
+            asked_committed : [0; MAX_LOCAL_PLAYERS],
+            out : [false; MAX_LOCAL_PLAYERS],
         }
     }
 
-    // This update's presses: bots think from the peer's current (predicted) state, as they would in the game.
-    fn input(&mut self, scenario : &Scenario, update : u32, session : &Session) -> PeerInput {
-        let mut input = PeerInput::default();
+    // This update's presses: bots think from the peer's current (predicted) state, as they would in the game. Outside
+    // rounds everyone plays as lobby_press says.
+    fn input(&mut self, scenario : &Scenario, update : u32, peer : &NetPeer) -> PlayerInputs {
+        let state = peer.predicted();
+        let mut inputs = PlayerInputs::new();
         for slot in 0..MAX_LOCAL_PLAYERS {
-            input.inputs[slot] = match self.slots[slot] {
+            let Some(player_id) = self.players[slot] else {
+                continue;
+            };
+            let mut press = match self.slots[slot] {
                 Slot::Empty => Input::None,
-                Slot::Bot(i) => self.search.think(&mut self.bots[i], session.state(), session.map()),
+                Slot::Bot(i) => self.search.think(&mut self.bots[i], state, peer.session.map()),
                 Slot::Random(player_id) => random_press(scenario, player_id, update),
             };
+            if let Some(lobby) = lobby_press(scenario, state, player_id, update) {
+                press = lobby;
+            }
+            inputs.set(player_id, press);
         }
-        if !self.asked && session.is_joined() {
-            self.asked = true;
-            for slot in 0..MAX_LOCAL_PLAYERS {
-                match self.slots[slot] {
-                    Slot::Empty => {}
-                    Slot::Bot(_) => input.join(slot, true),
-                    Slot::Random(_) => input.join(slot, false),
-                }
+        if !peer.session.is_joined() || peer.session.is_removed() {
+            return inputs;
+        }
+
+        let rejoin_updates = scenario.rejoin_ms * 60 / 1000;
+        for slot in 0..MAX_LOCAL_PLAYERS {
+            let Some(player_id) = self.players[slot] else {
+                continue;
+            };
+            let ask = match self.asked[slot] {
+                None => true,
+                Some(at) => rejoin_updates > 0 && self.out[slot] && update >= at + rejoin_updates,
+            };
+            if ask {
+                let bot = matches!(self.slots[slot], Slot::Bot(_));
+                inputs.joins.push(Join { player : player_id, bot });
+                self.asked[slot] = Some(update);
+                self.asked_committed[slot] = peer.session.committed_frame();
+                self.out[slot] = false;
             }
         }
-        input
+        inputs
+    }
+
+    // After the peer's update: notes the players it reported gone, and checks what it says about joins. A player
+    // reported gone (nothing drives them now) mustn't then be in the game without asking again, and every join is
+    // in or turned away in time. (Removing a peer can change committed frames, so a player can come back: not
+    // checked once anyone's been removed.)
+    fn check(&mut self, peer : &NetPeer, gone : &[PlayerId]) -> Option<String> {
+        let mut any_removed = false;
+        for life in peer.session.lives().iter() {
+            if life.is_removed() {
+                any_removed = true;
+            }
+        }
+        let committed = peer.committed();
+        let mut failure = None;
+        for slot in 0..MAX_LOCAL_PLAYERS {
+            let Some(player_id) = self.players[slot] else {
+                continue;
+            };
+            if self.asked[slot].is_none() {
+                continue;
+            }
+            if self.out[slot] && committed.player_states.contains(player_id) && !any_removed && failure.is_none() {
+                failure = Some(format!("{:?} was reported gone (its device freed), then joined the game without asking again (committed frame {})",
+                    player_id, peer.session.committed_frame()));
+            }
+            if gone.contains(&player_id) {
+                self.out[slot] = true;
+            }
+            if peer.is_joining(slot) && peer.session.committed_frame() > self.asked_committed[slot] + JOIN_RESOLVE_FRAMES && failure.is_none() {
+                failure = Some(format!("{:?}'s join, asked at committed frame {}, still isn't in or turned away at {}",
+                    player_id, self.asked_committed[slot], peer.session.committed_frame()));
+            }
+        }
+        failure
+    }
+}
+
+// The lobby's rows (core's map, generate_lobby): open ground down to LOBBY_BANK_Y, then the river the raft is on
+// (rows 14 to 17).
+const LOBBY_BANK_Y : i32 = 13;
+const LOBBY_RAFT_TOP_Y : i32 = 14;
+
+// How every player plays outside rounds, bot or not (None in a round: the bot or random player plays).
+// - In the lobby: walk to the raft and board it, a press now and then a random direction instead (lobby_wander:
+//   into the river, they drown and are out of the game until they join again), and on the raft mostly wait
+//   (raft_wander a tick: hopping off holds everyone up, or drowns them), moving back off its front row.
+// - On the end screens: random presses (the winner walks about the lobby: onto the river too).
+fn lobby_press(scenario : &Scenario, state : &GameState, player_id : PlayerId, update : u32) -> Option<Input> {
+    let seed = rng::hash(scenario.net_seed, 0x6c6f_6262_79, player_id.0 as u64);
+    let roll = rng::hash_unit(seed, update as u64, 0);
+    let random_dir = ALL_INPUTS[(rng::hash(seed, update as u64, 1) % 4) as usize];
+    match &state.rules_state.fst {
+        CrossyRulesetFST::Lobby { .. } => {}
+        CrossyRulesetFST::EndWinner(_) | CrossyRulesetFST::EndAllLeft(_) => {
+            if roll < scenario.press_rate {
+                return Some(random_dir);
+            }
+            return Some(Input::None);
+        }
+        _ => return None,
+    }
+
+    let Some(player) = state.get_player(player_id) else {
+        return Some(Input::None);
+    };
+    if !player.can_move() {
+        return Some(Input::None);
+    }
+    match player.pos {
+        Pos::Lillipad(raft) => {
+            if roll < scenario.raft_wander {
+                return Some(random_dir);
+            }
+            if raft.y == LOBBY_RAFT_TOP_Y && rng::hash_unit(seed, update as u64, 2) < scenario.press_rate {
+                return Some(Input::Down);
+            }
+            Some(Input::None)
+        }
+        Pos::Coord(pos) => {
+            if roll >= scenario.press_rate {
+                return Some(Input::None);
+            }
+            if rng::hash_unit(seed, update as u64, 3) < scenario.lobby_wander {
+                return Some(random_dir);
+            }
+            Some(towards_raft(state, player_id, pos))
+        }
+        Pos::Absolute(_) => Some(Input::None),
+    }
+}
+
+// A step to a column above the raft (one of its four by player, so they don't all queue for one), then onto it.
+fn towards_raft(state : &GameState, player_id : PlayerId, pos : CoordPos) -> Input {
+    let raft_x = lobby_raft_x(&state.rules_state.fst);
+    if pos.y > LOBBY_BANK_Y {
+        return Input::None;
+    }
+    // Over the raft (core's lobby_raft_at_pos: within 0.9 of one of its tiles).
+    let x = pos.x as f64;
+    if pos.y == LOBBY_BANK_Y && x > raft_x - 0.9 && x < raft_x + 3.9 {
+        return Input::Down;
+    }
+    let column = (player_id.0 / MAX_LOCAL_PLAYERS as u8 + player_id.0 % MAX_LOCAL_PLAYERS as u8) % 4;
+    let target_x = raft_x.round() as i32 + column as i32;
+    if pos.x < target_x {
+        Input::Right
+    }
+    else if pos.x > target_x {
+        Input::Left
+    }
+    else {
+        Input::Down
     }
 }
 
@@ -645,6 +957,13 @@ struct Checker {
     pushes : u32,
     joins : u32,
     leaves : u32,
+    games : u32,
+    back_to_lobby : u32,
+    drowned : u32,
+    skins : u32,
+    refused : u32,
+    joins_in : [u32; PHASE_COUNT],
+    leaves_in : [u32; PHASE_COUNT],
 }
 
 impl Checker {
@@ -663,6 +982,13 @@ impl Checker {
             pushes : 0,
             joins : 0,
             leaves : 0,
+            games : 0,
+            back_to_lobby : 0,
+            drowned : 0,
+            skins : 0,
+            refused : 0,
+            joins_in : [0; PHASE_COUNT],
+            leaves_in : [0; PHASE_COUNT],
         }
     }
 
@@ -696,10 +1022,12 @@ impl Checker {
         self.inputs.push(confirmed.inputs.clone());
         self.reference.tick(confirmed.inputs.clone());
         self.sums.push(checksum(&self.reference.state));
+        let mut frame_events = Vec::new();
         for event in self.reference.events.iter() {
             self.events.push((self.reference.state.frame_id, *event));
+            frame_events.push(*event);
         }
-        self.count_events(&before, &confirmed.inputs);
+        self.count_events(&before, &confirmed.inputs, &frame_events);
     }
 
     // Whether the peer's checksum for the frame matches the reference.
@@ -735,17 +1063,35 @@ impl Checker {
         sim.state
     }
 
-    fn count_events(&mut self, before : &GameState, inputs : &PlayerInputs) {
-        // Players who joined (all of them, by asking) and left (with their machine), not the slots asked about.
+    fn count_events(&mut self, before : &GameState, inputs : &PlayerInputs, events : &[Event]) {
+        // Joins and leaves go in at the start of the frame, in the phase it started in.
+        let phase = phase_of(&before.rules_state.fst).index();
         let after = &self.reference.state;
         for join in inputs.joins.iter() {
-            if !before.player_states.contains(join.player) && after.player_states.contains(join.player) {
-                self.joins += 1;
+            if !before.player_states.contains(join.player) && !after.player_states.contains(join.player) {
+                self.refused += 1;
             }
         }
-        for id in inputs.leaves.iter() {
-            if before.player_states.contains(*id) {
-                self.leaves += 1;
+        for event in events.iter() {
+            match event {
+                Event::Joined { .. } => {
+                    self.joins += 1;
+                    self.joins_in[phase] += 1;
+                }
+                // With their machine, or drowned in the lobby.
+                Event::Left { player } => {
+                    if inputs.leaves.contains(player) {
+                        self.leaves += 1;
+                        self.leaves_in[phase] += 1;
+                    }
+                    else {
+                        self.drowned += 1;
+                    }
+                }
+                Event::GameWon { .. } => self.games += 1,
+                Event::BackToLobby => self.back_to_lobby += 1,
+                Event::SkinChanged { .. } => self.skins += 1,
+                _ => {}
             }
         }
 

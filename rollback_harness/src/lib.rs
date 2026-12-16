@@ -13,5 +13,5 @@ pub mod scenario;
 pub mod net;
 pub mod run;
 
-pub use scenario::{Scenario, InputMode, Freeze, Outage, Cut, PeerEvent};
+pub use scenario::{Scenario, InputMode, Freeze, Outage, Cut, PeerEvent, Phase};
 pub use run::{run, Report, PeerReport};

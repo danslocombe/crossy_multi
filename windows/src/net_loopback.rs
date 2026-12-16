@@ -1,5 +1,6 @@
 // A networked game's other peers in this process (--net-loopback, and every networked functional test): each a
-// session of its own with a bot playing its player (it joins at the start, as a bot), linked to this window's session by queues of encoded messages
+// NetPeer of its own (crossy_rollback: what a machine of the game does with its session) with a bot playing its
+// player (it joins at the start, as a bot), linked to this window's session by queues of encoded messages
 // instead of a UDP socket. NetGame still puts everything to and from them through its fake conditions (delay,
 // jitter, loss, outages), so they act like other machines on that link; between themselves they talk at once.
 //
@@ -7,16 +8,16 @@
 // speed. What that leaves out is a real socket and peers drifting apart (the rollback harness's drift scenarios).
 
 use crossy_multi_core::bot::{Bot, BotSearch};
-use crossy_multi_core::GameState;
-use crossy_rollback::{player_id, Message, PeerId, PeerInput, Session, SessionConfig};
+use crossy_multi_core::{GameState, Join, PlayerId, PlayerInputs};
+use crossy_rollback::{player_id, NetPeer, PeerId, SessionConfig};
 
 struct LoopbackPeer {
     peer: usize,
-    session: Session,
+    net: NetPeer,
     bot: Bot,
     asked_to_join: bool,
-    // Encoded messages to it, taken in on its next update.
-    inbox: Vec<Vec<u8>>,
+    // Encoded messages to it, (from, bytes), taken in on its next update.
+    inbox: Vec<(usize, Vec<u8>)>,
 }
 
 pub struct Loopback {
@@ -26,7 +27,8 @@ pub struct Loopback {
     search: BotSearch,
     // Encoded messages to the window's peer: (from, bytes).
     to_local: Vec<(usize, Vec<u8>)>,
-    outgoing: Vec<(PeerId, Message)>,
+    outgoing: Vec<(PeerId, Vec<u8>)>,
+    gone: Vec<PlayerId>,
 }
 
 impl Loopback {
@@ -40,11 +42,11 @@ impl Loopback {
             }
             let mut config = SessionConfig::new(PeerId(p as u8), peer_count);
             config.disconnect_timeout = disconnect_timeout;
-            let session = Session::new(config, start_state.clone(), map_seed, founders);
+            let net = NetPeer::new(config, start_state.clone(), map_seed, founders);
             let player_id = player_id(PeerId(p as u8), 0);
             peers.push(LoopbackPeer {
                 peer: p,
-                session,
+                net,
                 bot: Bot::new(player_id, crate::bot_config::bot_config().to_params()),
                 asked_to_join: false,
                 inbox: Vec::new(),
@@ -57,6 +59,7 @@ impl Loopback {
             search: BotSearch::new(),
             to_local: Vec::new(),
             outgoing: Vec::new(),
+            gone: Vec::new(),
         }
     }
 
@@ -64,7 +67,7 @@ impl Loopback {
     pub fn send(&mut self, to: usize, bytes: &[u8]) {
         for peer in self.peers.iter_mut() {
             if peer.peer == to {
-                peer.inbox.push(bytes.to_vec());
+                peer.inbox.push((self.local_peer, bytes.to_vec()));
             }
         }
     }
@@ -81,26 +84,22 @@ impl Loopback {
         let params = crate::bot_config::bot_config().to_params();
         let mut sent: Vec<(usize, usize, Vec<u8>)> = Vec::new();
         for peer in self.peers.iter_mut() {
-            for bytes in peer.inbox.drain(..) {
-                if let Some(message) = Message::decode(&bytes) {
-                    peer.session.receive(&message);
-                }
+            for (from, bytes) in peer.inbox.drain(..) {
+                peer.net.receive(PeerId(from as u8), &bytes);
             }
 
             peer.bot.params = params;
-            let input = self.search.think(&mut peer.bot, peer.session.state(), peer.session.map());
-            let mut peer_input = PeerInput::default();
-            peer_input.inputs[0] = input;
+            let mut inputs = PlayerInputs::default();
+            let input = self.search.think(&mut peer.bot, peer.net.predicted(), peer.net.session.map());
+            inputs.set(peer.bot.player_id, input);
             if !peer.asked_to_join {
                 peer.asked_to_join = true;
-                peer_input.join(0, true);
+                inputs.joins.push(Join { player: peer.bot.player_id, bot: true });
             }
-            peer.session.update(peer_input);
+            peer.net.update(&inputs, &mut self.gone);
 
-            peer.session.drain_outgoing(&mut self.outgoing);
-            for (to, message) in self.outgoing.drain(..) {
-                let mut bytes = Vec::new();
-                message.encode(&mut bytes);
+            peer.net.drain_outgoing(&mut self.outgoing);
+            for (to, bytes) in self.outgoing.drain(..) {
                 sent.push((peer.peer, to.0 as usize, bytes));
             }
         }
@@ -112,7 +111,7 @@ impl Loopback {
             else {
                 for peer in self.peers.iter_mut() {
                     if peer.peer == to {
-                        peer.inbox.push(bytes);
+                        peer.inbox.push((from, bytes));
                         break;
                     }
                 }

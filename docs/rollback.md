@@ -39,6 +39,9 @@ no IO, and knows nothing of rendering. Background and the decisions behind it: `
   peer's inputs by frame, builds each frame's `PlayerInputs` from them (predicting no new press where unknown),
   corrects frames as inputs arrive, and does the protocol: acknowledgements, the confirmed frame, the prediction
   limit, time sync, checksums.
+- `rollback::NetPeer`: a machine of an online game as the game runs it (the window's `NetGame`, the harness's
+  peers): a `Session`, its players' joins and presses by player id (`PlayerInputs`, as the input controller makes
+  them), the players gone, and which state to read for what (`committed`, `predicted`, `view`). Bytes in and out.
 
 ## API
 
@@ -86,31 +89,54 @@ them against a reference simulation. Everything is deterministic, so a scenario'
 - **Scenario** (`scenario.rs`): `key = value` lines. Peers and players per peer; how long; one-way `delay_ms`,
   `jitter_ms` (later messages can overtake earlier ones), `loss`, `duplicate`, `outage = at_ms len_ms`,
   `cut = from to at_ms len_ms` (one direction of one link down); `join = peer at_ms` (not in the start state),
-  `leave = peer at_ms` (stops dead), `disconnect_timeout_ms`; clocks
+  `leave = peer at_ms` (stops dead), either of them also as `peer phase ms_after` (at that long after the
+  coordinator's committed state first gets to a phase: `lobby` (back after a game), `warmup`, `round`, `cooldown`,
+  `winner`, `all_left`), `disconnect_timeout_ms`; clocks
   running `drift_ppm` fast or slow, peers starting `start_spread_ms` apart, `freeze = peer at_ms len_ms` (a peer
   stops, then carries on with no catching up); the session's `max_prediction`, `input_delay`, `time_sync`; and
   who presses the buttons: `inputs = bots|random|mixed` (bots think from their own peer's predicted state;
-  random players press at `press_rate` a tick and push each other about). `rollback_harness defaults` prints them.
+  random players press at `press_rate` a tick and push each other about). The game: `lobby = true` starts in the
+  lobby, where everyone has to board the raft (otherwise straight into a round), and `wins` round wins end the game
+  (`wins = 1` gets to the winner screen quickly). Outside rounds every player, bot or not, walks to the raft and
+  boards it, a press now and then a random direction instead (`lobby_wander`: they drown, and are out of the
+  game), on the raft hops off now and then (`raft_wander` a tick), and on the end screens presses at random (the
+  winner walks the lobby). `rejoin_ms`: a player out of the game (drowned, or turned away when it was full) asks to
+  join again this long after it last asked. More players than the game takes (8) is allowed: the rest are turned
+  away. `rollback_harness defaults` prints them.
 - **Checks** (`run.rs`): every peer records its confirmed inputs (`SessionConfig::record_confirmed`); they must be the
   same on every peer, and every confirmed frame's checksum must match the reference (the start state simulated
   with them). Also: no desyncs between peers, no rollback past `history`, each founder confirms at least
   `min_progress` of the slowest founder's updates, joiners get welcomed and keep up, peers that stop (or freeze
-  past the timeout) get removed by the coordinator and nobody else does. A mismatch reports the first differing
-  lines of the two states. The report also counts the reference's rounds, deaths, pushes, joins and leaves.
-- **Commands**: `run [FILE] [key=value ...]`, `soak [runs=N] [key=LO..HI ...]` (each run its own seeds, each range
-  drawn per run). A failure (panics included) is written to `tmp/rollback/<name>.scenario`; `run` it to reproduce.
+  past the timeout) get removed by the coordinator and nobody else does (but a peer silent about as long as the
+  timeout, within the jitter: `may_go`), committed frames don't change and every peer's committed reactions see
+  the reference's events (both unless a peer was removed, which can change committed frames), and each peer's
+  `NetPeer` never lets a player it reported gone back into the game without asking again, and has every join in
+  or turned away in time (`Driver::check`). A mismatch reports
+  the first differing lines of the two states. The report also counts the reference's rounds, deaths, pushes,
+  joins and leaves, games won, returns to the lobby, lobby drownings, outfit switches, joins turned away, and
+  joins and leaves by the phase they happened in (`joins_in`, `leaves_in`: tests assert a case came up).
+- **Commands**: `run [FILE] [key=value ...]`, `soak [runs=N] [name=NAME] [key=LO..HI ...]` (each run its own seeds,
+  each range drawn per run, `net_seed` and `map_seed` too). A failure (panics included) is written to
+  `tmp/rollback/<name>.scenario` (`NAME_N`, or `soak_N`: name soaks run side by side); `run` it to reproduce.
 - **Tests**: `tests/scenarios.rs`, one per situation (LAN, internet, a bad connection, four peers pushing, bots,
   input delay, drift with and without time sync, staggered starts, a frozen peer, an outage, all at once,
   determinism; a machine joining, leaving, both while pushing, joining on a bad connection, leaving during a
-  partition, frozen past the timeout). Keep a failing soak run there once it's fixed.
+  partition, frozen past the timeout; the lobby: games and back, a crowded lobby (drowning, rejoining), more
+  players than fit, a machine joining and leaving mid-lobby, in the lobby after a game, on the winner screen
+  (also on a bad connection), and everyone else leaving mid-round then a machine joining). Keep a failing soak
+  run there once it's fixed.
 
 ```
 cargo build --manifest-path rollback_harness/Cargo.toml
 rollback_harness/target/debug/rollback_harness run peers=4 players_per_peer=2 inputs=random delay_ms=60
 rollback_harness/target/debug/rollback_harness soak runs=200 peers=2..4 delay_ms=0..160 jitter_ms=0..60 loss=0..0.15
 rollback_harness/target/debug/rollback_harness soak runs=300 peers=4 "join=2 500..20000" "leave=3 2000..24000" "cut=1 2 1000..20000 0..3000" delay_ms=0..150
+rollback_harness/target/debug/rollback_harness soak runs=250 name=winner lobby=true wins=1 seconds=80 rejoin_ms=300..3000 peers=4 players_per_peer=1..3 inputs=random "join=2 winner 0..2800" "leave=3 winner 0..2800" delay_ms=0..150 disconnect_timeout_ms=500..2000
 cargo test --manifest-path rollback_harness/Cargo.toml
 ```
+
+The debug build is the one to soak with: the session's `debug_assert!`s are on, and the simulation is optimised
+anyway (`[profile.dev.package.*]`). A 90 second run takes about a second.
 
 Planted bugs it catches: not correcting the first frame of newly arrived inputs (a state diff at frame 4),
 acknowledging a frame not yet received (lost for good when a peer starts late or freezes: three scenarios fail),
@@ -119,8 +145,13 @@ frame after it's sent (27 of 30 soak runs), a welcome from the predicted state i
 of 30, a state diff on the joiner), the stable frame ignoring peers' reports and a removal reaching back past it
 (about half of a soak with a cut link before the leave; `a_machine_leaves_during_a_partition` every time).
 
-It also found a game bug: the winner can hop onto the lobby river after a game, where there's no raft (the
-`@FIXME` in `core/src/map/river.rs`).
+It also found game bugs: the winner can hop onto the lobby river after a game, where there's no raft (the
+`@FIXME` in `core/src/map/river.rs`); with the lobby in it, a full game panicked when a player left
+mid-game and another joined (the leaver's wins stayed in the round's win counts, so the newcomer didn't fit:
+`remove_player` drops them now), and a machine joining just after everyone else left mid-round read map rows it
+had never generated (`EndAllLeft` left players where they were in the round, a log of round 1 on the lobby's map;
+they go back to the lobby's line now, as for the winner screen). Both are in `core/src/crossy_ruleset/tests.rs`
+and the harness's tests.
 
 ## Lifecycle
 
@@ -158,9 +189,13 @@ the lobby with nobody in it; players join by pressing, as in a local game, up to
 (`--net-device` limits a window to one device: pads reach every window on the PC). `--net-round` (in every
 window) goes straight into a round once enough have joined instead: bots can't board the lobby's raft yet, so
 `--net-bot` and the loopback need it. `Client::tick` gives the session this window's players' inputs and joins
-(the input controller's, on this peer's slots); `NetGame::tick` sends nothing for a slot whose join isn't
-committed yet (it would move a player nobody's drawing), and reports the slots whose join was turned away or
-whose player is gone, so their devices are free. Players are drawn from the committed state (they appear once
+(the input controller's, on this peer's slots). What a machine does with its session is `crossy_rollback::NetPeer`
+(`rollback/src/net_peer.rs`), which the harness's peers are too, so its soaks run it: it sends nothing for a slot
+whose join isn't committed yet (it would move a player nobody's drawing), and reports the slots whose join was
+turned away or whose player is gone, so their devices are free (a join waits for the slot's join frame to change,
+so one asked again while the session's stalled isn't taken as done: found by the harness); it also has the
+committed, predicted and view states. `NetGame` adds the socket or loopback, the fake lag, `net_outcomes`, and the
+status lines; nothing about drawing is in `NetPeer`. Players are drawn from the committed state (they appear once
 their join is committed); "one of mine" is `peer_of(id)` (hop drawing, speculative reactions). While a window's
 pause menu is open its session keeps going (its players standing still), so it doesn't stall the others.
 

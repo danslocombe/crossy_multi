@@ -144,9 +144,9 @@ pub fn react(client: &mut Client) {
 
     let (frames, local_peer) = match client.net.as_ref() {
         Some(net) => (Frames {
-            committed: net.session.committed_frame(),
-            top: net.session.frame(),
-            session: Some(&net.session),
+            committed: net.peer.session.committed_frame(),
+            top: net.peer.session.frame(),
+            session: Some(&net.peer.session),
             timeline: &client.timeline,
         }, Some(PeerId(net.local_peer as u8))),
         None => (Frames {

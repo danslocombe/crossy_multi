@@ -217,7 +217,7 @@ impl Client {
     // the frames from about the confirmed frame on (a frame's events can change until it's committed).
     pub fn events_at(&self, frame: u32) -> Option<&[Event]> {
         match &self.net {
-            Some(net) => net.session.events_at(frame),
+            Some(net) => net.peer.session.events_at(frame),
             None => self.timeline.events_at(frame),
         }
     }
@@ -404,7 +404,7 @@ impl Client {
             // pausing it would stall every other window.
             if let Some(net) = self.net.as_mut() {
                 for gone in net.tick(&PlayerInputs::default()) {
-                    self.player_input_controller.remove(gone);
+                    self.player_input_controller.remove(*gone);
                 }
                 net.mirror(&mut self.timeline);
             }
@@ -453,7 +453,7 @@ impl Client {
             let _b = crate::timed_block!("NetTick");
             // This window's players whose join was turned away, or who are gone: whatever drove them is free.
             for gone in net.tick(&inputs) {
-                self.player_input_controller.remove(gone);
+                self.player_input_controller.remove(*gone);
             }
             net.mirror(&mut self.timeline);
             net_players = Some((PeerId(net.local_peer as u8), net.args.hops));
