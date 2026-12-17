@@ -247,10 +247,11 @@ fn a_machine_leaves_mid_lobby() {
     assert!(report.games >= 1, "\n{}", report.format());
 }
 
-// Joining and leaving the lobby a game has come back to (half a second after it's back).
+// Joining and leaving the lobby a game has come back to (half a second after it's back). Long enough for a second
+// game's round, which the bots can climb for a minute or more.
 #[test]
 fn a_machine_joins_the_lobby_after_a_game() {
-    let report = assert_passes(&lobby_scenario("name = join_lobby_after\n seconds = 150\n peers = 3\n join = 2 lobby 500"));
+    let report = assert_passes(&lobby_scenario("name = join_lobby_after\n seconds = 180\n peers = 3\n join = 2 lobby 500"));
     assert!(report.peers[2].joined, "\n{}", report.format());
     assert_eq!(report.joins_in[Phase::Lobby.index()], 3, "\n{}", report.format());
     assert!(report.games >= 2, "\n{}", report.format());
@@ -277,10 +278,11 @@ fn a_machine_leaves_on_the_winner_screen() {
     assert_eq!(report.leaves_in[Phase::Winner.index()], 1, "\n{}", report.format());
 }
 
-// Both on a slow, lossy link, with players pushing each other about.
+// Both on a slow, lossy link, with players pushing each other about. Random players often all die (no winner, so no
+// winner screen): long enough for a round that someone wins.
 #[test]
 fn machines_come_and_go_on_the_winner_screen_on_a_bad_connection() {
-    let report = assert_passes(&lobby_scenario("name = winner_bad\n seconds = 120\n peers = 4\n players_per_peer = 2\n inputs = random\n join = 2 winner 0\n leave = 3 winner 0\n delay_ms = 120\n jitter_ms = 40\n loss = 0.08\n min_progress = 0.3"));
+    let report = assert_passes(&lobby_scenario("name = winner_bad\n seconds = 240\n peers = 4\n players_per_peer = 2\n inputs = random\n join = 2 winner 0\n leave = 3 winner 0\n delay_ms = 120\n jitter_ms = 40\n loss = 0.08\n min_progress = 0.3"));
     assert_eq!(report.joins_in[Phase::Winner.index()], 2, "\n{}", report.format());
     assert_eq!(report.leaves_in[Phase::Winner.index()], 2, "\n{}", report.format());
 }

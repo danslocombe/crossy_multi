@@ -10,38 +10,41 @@ fn full_game_ending_a_round_with_no_winner() -> Sim {
     for i in 0..crate::player_id_map::MAX_PLAYERS {
         state = state.add_player(PlayerId(i as u8), Pos::Coord(CoordPos::new(2 + i as i32 * 2, 16)));
     }
+    for id in state.player_states.valid_ids() {
+        state.player_states.get_mut(id).unwrap().play = PlayState::Out;
+    }
     state.rules_state.fst = RoundCooldown(CooldownState {
         remaining_ticks : 1,
         round_state : RoundState {
             screen_y : 0,
-            alive_states : PlayerIdMap::seed_from(&state.player_states, AliveState::Dead),
-            win_counts : PlayerIdMap::seed_from(&state.player_states, 0),
             round_id : 1,
         },
     });
     Sim::new(state, Map::new("ruleset_test"))
 }
 
-// Found by the rollback harness (lobby soaks over-full, a machine leaving mid-round): a player leaving takes their
-// wins with them, so a full game's next joiner fits in the win counts when the round ends with no winner.
+// Found by the rollback harness (lobby soaks over-full, a machine leaving mid-round): a player leaving makes room for
+// a full game's next joiner, who waits for the next lineup and is in it with no wins.
 #[test]
-fn a_player_leaving_mid_round_makes_room_in_the_win_counts() {
+fn a_player_leaving_mid_round_makes_room_for_a_joiner() {
     let mut sim = full_game_ending_a_round_with_no_winner();
 
     let mut inputs = PlayerInputs::default();
     inputs.leaves.push(PlayerId(3));
     inputs.joins.push(Join { player : PlayerId(20), bot : false });
     sim.tick(inputs);
-    assert!(sim.state.player_states.contains(PlayerId(20)));
-    assert!(sim.state.rules_state.fst.winner_counts().get(PlayerId(3)).is_none());
+    assert!(sim.state.get_player(PlayerId(3)).is_none());
+    let joiner = sim.state.get_player(PlayerId(20)).unwrap();
+    assert_eq!((joiner.play, joiner.wins), (PlayState::Waiting, 0));
 
     sim.tick(PlayerInputs::default());
     let CrossyRulesetFST::RoundWarmup(warmup) = &sim.state.rules_state.fst else {
         panic!("expected the next round's warmup, got {:?}", sim.state.rules_state.fst);
     };
-    assert_eq!(warmup.win_counts.get(PlayerId(20)), Some(&0));
-    assert!(warmup.win_counts.get(PlayerId(3)).is_none());
     assert_eq!(warmup.round_id, 2);
+    for (_, player) in sim.state.player_states.iter() {
+        assert_eq!((player.play, player.wins), (PlayState::Playing, 0), "{:?}", player.id);
+    }
 }
 
 // Found by the rollback harness (a machine joining just after everyone else left mid-round): the game's back on the
@@ -56,8 +59,6 @@ fn everyone_else_leaving_mid_round_goes_back_to_the_lobby_line() {
     state = state.add_player(PlayerId(1), Pos::Coord(CoordPos::new(12, -100)));
     state.rules_state.fst = Round(RoundState {
         screen_y : -106,
-        alive_states : PlayerIdMap::seed_from(&state.player_states, AliveState::Alive),
-        win_counts : PlayerIdMap::seed_from(&state.player_states, 0),
         round_id : 1,
     });
     let mut sim = Sim::new(state, Map::new("ruleset_test"));
@@ -81,4 +82,72 @@ fn everyone_else_leaving_mid_round_goes_back_to_the_lobby_line() {
         sim.tick(inputs);
     }
     assert_eq!(joiner.state.get_player(PlayerId(0)), sim.state.get_player(PlayerId(0)));
+}
+
+// The audit's third bug: at "go" the rules put every player in the round, so someone joining during the countdown
+// appeared ahead of the line. Joiners in the countdown (its first tick and its last) wait out the round, and the
+// next lineup puts them on the line with everyone else.
+#[test]
+fn joining_during_the_countdown_waits_for_the_next_lineup() {
+    let mut config = GameConfig::default();
+    config.bypass_lobby = true;
+    let mut state = GameState::new(config);
+    state = state.add_player(PlayerId(0), Pos::new_coord(9, 8));
+    state = state.add_player(PlayerId(1), Pos::new_coord(11, 8));
+    let mut sim = Sim::new(state, Map::new("countdown_join"));
+    while !matches!(sim.state.rules_state.fst, RoundWarmup(_)) {
+        sim.tick(PlayerInputs::default());
+    }
+
+    let mut inputs = PlayerInputs::default();
+    inputs.joins.push(Join { player : PlayerId(2), bot : false });
+    sim.tick(inputs);
+
+    // To the countdown's last tick: the next one is "go".
+    loop {
+        let RoundWarmup(warmup) = &sim.state.rules_state.fst else {
+            panic!("expected the countdown, got {:?}", sim.state.rules_state.fst);
+        };
+        if warmup.remaining_ticks == 0 {
+            break;
+        }
+        sim.tick(PlayerInputs::default());
+    }
+    let mut inputs = PlayerInputs::default();
+    inputs.joins.push(Join { player : PlayerId(3), bot : false });
+    sim.tick(inputs);
+    assert!(matches!(sim.state.rules_state.fst, Round(_)), "{:?}", sim.state.rules_state.fst);
+
+    let racers = [PlayerId(0), PlayerId(1)];
+    let joiners = [PlayerId(2), PlayerId(3)];
+    for id in racers {
+        assert_eq!(sim.state.get_player(id).unwrap().play, PlayState::Playing, "{:?}", id);
+    }
+    for id in joiners {
+        assert_eq!(sim.state.get_player(id).unwrap().play, PlayState::Waiting, "{:?}", id);
+    }
+
+    // A minute of the round: the joiners stay out of it.
+    for _ in 0..60 * TICKS_PER_SECOND {
+        if !matches!(sim.state.rules_state.fst, Round(_)) {
+            break;
+        }
+        sim.tick(PlayerInputs::default());
+        for id in joiners {
+            assert_eq!(sim.state.get_player(id).unwrap().play, PlayState::Waiting, "{:?}", id);
+        }
+    }
+
+    // The round's end, then the next lineup: everyone's on the start line.
+    let round_state = RoundState { screen_y : sim.state.rules_state.fst.get_screen_y(), round_id : 1 };
+    sim.state.rules_state.fst = RoundCooldown(CooldownState { remaining_ticks : 0, round_state });
+    sim.tick(PlayerInputs::default());
+    assert!(matches!(sim.state.rules_state.fst, RoundWarmup(_)), "{:?}", sim.state.rules_state.fst);
+    for (id, player) in sim.state.player_states.iter() {
+        assert_eq!(player.play, PlayState::Playing, "{:?}", id);
+        let Pos::Coord(pos) = player.pos else {
+            panic!("{:?} not on a tile: {:?}", id, player.pos);
+        };
+        assert_eq!(pos.y, 16, "{:?}", id);
+    }
 }

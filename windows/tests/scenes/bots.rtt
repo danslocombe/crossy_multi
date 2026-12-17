@@ -1,4 +1,4 @@
-# Bots: three bots (core's bot.rs) and p1, who stands still and soon falls off the screen, in a round on seed
+# Bots: three bots (core's bot.rs) and p1, who stands still (left behind once the bots climb), in a round on seed
 # survey0 (goto bots). Watch them cross roads, rivers and ice.
 seed survey0
 ticks 3000

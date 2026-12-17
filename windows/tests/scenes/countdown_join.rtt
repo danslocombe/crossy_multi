@@ -1,0 +1,11 @@
+# Two players board the raft (as lobby_raft_start); p3 joins during round 1's countdown, so sits out round 1 (the
+# audit's third bug: they used to appear in it, ahead of the line).
+seed lobby1
+ticks 900
+controllers 3
+start lobby
+mark joined on join p3
+mark go on state 3
+p1 9s8s8s8s8s8s
+p2 39s8s8s8s8s8s8s
+p3 499d

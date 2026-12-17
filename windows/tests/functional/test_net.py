@@ -140,6 +140,11 @@ class NetLoopback(unittest.TestCase):
         self.assertGreater(net["frame"], run.ticks - 400, net)
         last_hop = run.last("hop", controller=1)
         self.assertGreater(last_hop["tick"], 8 * 60 + 360, last_hop)
+        # Leaving isn't dying: the stopped machine's player goes without a corpse (the client used to play a death
+        # for anyone gone from the game). Nobody dies between the stop and a second after the removal.
+        for state in run.data["states"]:
+            if 8 * 60 <= state["tick"] <= 8 * 60 + 360 + 60:
+                self.assertEqual(state["corpses"], 0, state["tick"])
 
 
 @unittest.skipUnless(os.environ.get("RT_NET") == "1", "two real windows over UDP: set RT_NET=1")

@@ -74,6 +74,22 @@ class LobbyRaftStart(unittest.TestCase):
         self.assertEqual(run.first("state", state="Round")["round"], 1)
         self.assertEqual(run.events("leave"), [])
 
+    def test_joining_during_the_countdown_sits_out_the_round(self):
+        # The audit's third bug: a player joining during the countdown used to be put in the round at "go", ahead of
+        # the start line. They wait for the next lineup (core's test puts them on the line then), hidden.
+        run = rt.run("countdown_join.rtt")
+        joined = run.first("join", controller=3)
+        self.assertEqual(run.state_at(joined["tick"])["state"], "RoundWarmup")
+        go = run.first("state", state="Round")
+        self.assertGreater(go["tick"], joined["tick"])
+
+        for tick in (go["tick"], run.ticks):
+            for controller in (1, 2):
+                player = run.player_at(tick, controller)
+                self.assertEqual((player["play"], player["drawn"], player["pos"][1]), ("Playing", True, 16), (tick, player))
+            joiner = run.player_at(tick, 3)
+            self.assertEqual((joiner["play"], joiner["drawn"]), ("Waiting", False), (tick, joiner))
+
 
 
 class OutfitSwitch(unittest.TestCase):

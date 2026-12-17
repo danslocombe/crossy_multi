@@ -50,18 +50,14 @@ fn generate_ahead_covers_the_rows_above_the_screen() {
 // tile on the row below it, standing still between moves, to the row above it. No other players; cars and logs at
 // time 0 (they don't move anything on ice).
 fn ice_section_crossable(map : &Map, y_top : i32, y_bottom : i32) -> bool {
-    use crate::crossy_ruleset::{AliveState, CrossyRulesetFST, GameConfig, RoundState};
+    use crate::crossy_ruleset::{CrossyRulesetFST, GameConfig, RoundState};
     use crate::player::{PlayerState, StepContext};
     use crate::player_id_map::PlayerIdMap;
     use crate::{Input, PlayerId, Pos, ALL_INPUTS};
 
     let mut rules_state = RulesState::new(GameConfig::default());
-    let mut alive_states = PlayerIdMap::new();
-    alive_states.set(PlayerId(1), AliveState::Alive);
     rules_state.fst = CrossyRulesetFST::Round(RoundState {
         screen_y : 0,
-        alive_states,
-        win_counts : PlayerIdMap::new(),
         round_id : 1,
     });
     let others = PlayerIdMap::new();

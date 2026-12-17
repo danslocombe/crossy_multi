@@ -135,40 +135,6 @@ impl<T> PlayerIdMap<T> where T : Clone {
         }
         vec
     }
-
-    // A map with the same players in the same buckets as another, each with x.
-    pub fn seed_from<U>(other : &PlayerIdMap<U>, x : T) -> PlayerIdMap<T> {
-        let mut inner = Vec::with_capacity(MAX_PLAYERS);
-        for bucket in other.inner.iter() {
-            match bucket {
-                Some((id, _)) => inner.push(Some((*id, x.clone()))),
-                None => inner.push(None),
-            }
-        }
-        PlayerIdMap { inner }
-    }
-
-    // Adds x for each player in another map but not in this one.
-    pub fn seed_missing<U>(&mut self, other : &PlayerIdMap<U>, x : T) {
-        for (id, _) in other.iter() {
-            if !self.contains(id) {
-                self.set(id, x.clone());
-            }
-        }
-    }
-
-    // Removes the players not in another map.
-    pub fn intersect<U>(&mut self, other : &PlayerIdMap<U>) {
-        for i in 0..self.inner.len() {
-            let mut keep = false;
-            if let Some((id, _)) = &self.inner[i] {
-                keep = other.contains(*id);
-            }
-            if !keep {
-                self.inner[i] = None;
-            }
-        }
-    }
 }
 
 impl<T> PlayerIdMap<T> where T : Copy {

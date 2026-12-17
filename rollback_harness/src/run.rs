@@ -1,6 +1,6 @@
-use crossy_rollback::crossy_multi_core::crossy_ruleset::{AliveState, CrossyRulesetFST, GameConfig};
+use crossy_rollback::crossy_multi_core::crossy_ruleset::{CrossyRulesetFST, GameConfig};
 use crossy_rollback::crossy_multi_core::map::Map;
-use crossy_rollback::crossy_multi_core::player::MoveState;
+use crossy_rollback::crossy_multi_core::player::{MoveState, PlayState};
 use crossy_rollback::crossy_multi_core::sim::Sim;
 use crossy_rollback::crossy_multi_core::events::Event;
 use crossy_rollback::crossy_multi_core::{GameState, PlayerId, PlayerInputs, Pos};
@@ -578,13 +578,11 @@ fn count_seen(shown : &GameState, corrected : &GameState, own : &[Option<PlayerI
             }
             any = true;
         }
-        let was = shown.rules_state.fst.get_player_alive(id);
-        let now = corrected.rules_state.fst.get_player_alive(id);
-        if was == AliveState::Alive && now == AliveState::Dead {
+        if player.play == PlayState::Playing && other.play == PlayState::Out {
             seen.deaths += 1;
             any = true;
         }
-        if was == AliveState::Dead && now == AliveState::Alive {
+        if player.play == PlayState::Out && other.play == PlayState::Playing {
             seen.undone_deaths += 1;
             any = true;
         }
@@ -856,9 +854,11 @@ impl Checker {
         if after.get_round_id() != before.get_round_id() && after.get_round_id() != 0 {
             self.rounds += 1;
         }
-        for id in before.player_states.valid_ids() {
-            if before.rules_state.fst.get_player_alive(id) == AliveState::Alive && after.rules_state.fst.get_player_alive(id) == AliveState::Dead {
-                self.deaths += 1;
+        for (id, player) in before.player_states.iter() {
+            if let Some(later) = after.player_states.get(id) {
+                if player.play == PlayState::Playing && later.play == PlayState::Out {
+                    self.deaths += 1;
+                }
             }
         }
         for (_, player) in after.player_states.iter() {

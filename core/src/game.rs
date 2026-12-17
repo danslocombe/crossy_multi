@@ -4,7 +4,7 @@ use num_derive::FromPrimitive;
 use serde::{Deserialize, Serialize};
 use crate::math::V2;
 use crate::player_id_map::PlayerIdMap;
-use crate::crossy_ruleset::{RulesState, GameConfig, AliveState};
+use crate::crossy_ruleset::{RulesState, GameConfig};
 
 use crate::player::*;
 use crate::events::Event;
@@ -313,6 +313,14 @@ impl GameState {
         self.player_states.get(id)
     }
 
+    // In the game and in the current round (PlayState::Playing).
+    pub fn is_playing(&self, id: PlayerId) -> bool {
+        match self.player_states.get(id) {
+            Some(player) => player.play == PlayState::Playing,
+            None => false,
+        }
+    }
+
     pub fn get_player_mut(&mut self, id: PlayerId) -> Option<&mut PlayerState> {
         self.player_states.get_mut(id)
     }
@@ -359,6 +367,7 @@ impl GameState {
         let mut player = PlayerState::new(id, pos);
         player.skin = if skins.is_empty() { PlayerSkin::Frog } else { *rand.choose("skin", &skins) };
         player.bot = bot;
+        player.play = self.rules_state.fst.joiner_play();
         player
     }
 
@@ -390,7 +399,7 @@ impl GameState {
         self.join_and_leave(events);
 
         for id in self.player_states.valid_ids() {
-            if self.rules_state.fst.get_player_alive(id) != AliveState::Alive {
+            if self.player_states.get(id).unwrap().play != PlayState::Playing {
                 continue;
             }
 
@@ -429,7 +438,6 @@ impl GameState {
                 continue;
             }
             self.player_states.remove(id);
-            self.rules_state.fst.remove_player(id);
             events.push(Event::Left { player : id });
         }
 
@@ -545,6 +553,8 @@ mod tests {
                 skin : PlayerSkin::Frog,
                 bot : false,
                 pos : Pos::new_coord(5, 6),
+                play : PlayState::Playing,
+                wins : 0,
             }
         ];
 
@@ -576,6 +586,8 @@ mod tests {
                 skin : PlayerSkin::Frog,
                 bot : false,
                 pos : Pos::new_coord(5, 6),
+                play : PlayState::Playing,
+                wins : 0,
             },
             PlayerState {
                 id : PlayerId(1),
@@ -584,6 +596,8 @@ mod tests {
                 skin : PlayerSkin::Frog,
                 bot : false,
                 pos : Pos::new_coord(6, 6),
+                play : PlayState::Playing,
+                wins : 0,
             },
         ];
 
@@ -616,6 +630,8 @@ mod tests {
                 skin : PlayerSkin::Frog,
                 bot : false,
                 pos : Pos::new_coord(5, 6),
+                play : PlayState::Playing,
+                wins : 0,
             },
             PlayerState {
                 id : PlayerId(1),
@@ -624,6 +640,8 @@ mod tests {
                 skin : PlayerSkin::Frog,
                 bot : false,
                 pos : Pos::new_coord(5, 7),
+                play : PlayState::Playing,
+                wins : 0,
             },
         ];
 
@@ -649,6 +667,8 @@ mod tests {
                 skin : PlayerSkin::Frog,
                 bot : false,
                 pos : Pos::new_coord(5, 6),
+                play : PlayState::Playing,
+                wins : 0,
             },
             PlayerState {
                 id : PlayerId(1),
@@ -657,6 +677,8 @@ mod tests {
                 skin : PlayerSkin::Frog,
                 bot : false,
                 pos : Pos::new_coord(6, 7),
+                play : PlayState::Playing,
+                wins : 0,
             },
         ];
 
@@ -752,12 +774,12 @@ mod tests {
         while !matches!(sim.state.rules_state.fst, crate::crossy_ruleset::CrossyRulesetFST::Round(_)) {
             sim.tick(PlayerInputs::default());
         }
-        assert_eq!(sim.state.rules_state.fst.get_player_alive(PlayerId(2)), AliveState::Alive);
+        assert_eq!(sim.state.get_player(PlayerId(2)).unwrap().play, PlayState::Playing);
 
         let mut inputs = PlayerInputs::default();
         inputs.leaves = vec![PlayerId(2)];
         sim.tick(inputs);
-        assert_eq!(sim.state.rules_state.fst.get_player_alive(PlayerId(2)), AliveState::NotInGame);
+        assert!(sim.state.get_player(PlayerId(2)).is_none());
         assert!(matches!(sim.state.rules_state.fst, crate::crossy_ruleset::CrossyRulesetFST::Round(_)));
 
         // With one of the two left gone too, the round can't go on.

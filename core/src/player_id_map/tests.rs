@@ -32,16 +32,3 @@ fn holds_max_players() {
     assert!(map.is_full());
     assert_eq!(map.count_populated(), MAX_PLAYERS);
 }
-
-#[test]
-fn seeded_maps_share_buckets() {
-    let mut players = PlayerIdMap::new();
-    players.set(PlayerId(8), ());
-    players.set(PlayerId(1), ());
-    players.remove(PlayerId(8));
-    players.set(PlayerId(16), ());
-
-    let wins = PlayerIdMap::seed_from(&players, 0u8);
-    assert_eq!(wins.valid_ids(), players.valid_ids());
-    assert_eq!(wins.bucket_of(PlayerId(1)), players.bucket_of(PlayerId(1)));
-}

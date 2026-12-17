@@ -55,11 +55,11 @@ use std::hash::Hash;
 
 use froggy_rand::FroggyRand;
 
-use crate::crossy_ruleset::{should_kill, AliveState, CrossyRulesetFST, RulesState, SCREEN_KILL_BUFFER, SCREEN_Y_BUFFER};
+use crate::crossy_ruleset::{should_kill, CrossyRulesetFST, RulesState, SCREEN_KILL_BUFFER, SCREEN_Y_BUFFER};
 use crate::game::{CoordPos, GameState, Input, PlayerId, Pos, ALL_INPUTS};
 use crate::map::road::CAR_KILL_DISTANCE;
 use crate::map::{Map, RowType};
-use crate::player::{ice_slide_input, MoveState, PlayerState, StepContext};
+use crate::player::{ice_slide_input, MoveState, PlayState, PlayerState, StepContext};
 use crate::SCREEN_SIZE;
 
 #[cfg(test)]
@@ -448,7 +448,7 @@ impl DistanceField {
 
         let mut count = 0;
         for (id, other) in world.state.player_states.iter() {
-            if id == bot.id || world.state.rules_state.fst.get_player_alive(id) != AliveState::Alive {
+            if id == bot.id || other.play != PlayState::Playing {
                 continue;
             }
             let victim = match standing_tile(other) {
@@ -733,7 +733,7 @@ fn fidget(params : &BotParams, state : &GameState, map : &Map, player : &PlayerS
             continue;
         }
         if let Some(target) = map.try_apply_input(state.frame_id, &state.rules_state, &player.pos, input) {
-            if !ctx.space_occupied_with_player(target, Some(player.id)) {
+            if !ctx.occupied(target, Some(player.id)) {
                 options[count] = (input, weight);
                 count += 1;
                 total += weight;
@@ -854,7 +854,7 @@ impl BotSearch {
         let fst = &state.rules_state.fst;
         if let CrossyRulesetFST::RoundWarmup(_) = fst {
             bot.late_press = None;
-            if fst.get_player_alive(player_id) == AliveState::Alive && player.can_move() {
+            if player.play == PlayState::Playing && player.can_move() {
                 let input = fidget(&bot.params, state, map, &player);
                 if input != Input::None {
                     self.last.outcome = ThinkOutcome::Fidget;
@@ -866,7 +866,7 @@ impl BotSearch {
         }
 
         let in_round = matches!(fst, CrossyRulesetFST::Round(_) | CrossyRulesetFST::RoundCooldown(_));
-        if !in_round || fst.get_player_alive(player_id) != AliveState::Alive {
+        if !in_round || player.play != PlayState::Playing {
             bot.late_press = None;
             return Input::None;
         }
@@ -938,7 +938,7 @@ impl BotSearch {
         // Players who step before the bot (earlier buckets): it gives way to where they are and where they're going.
         let bot_bucket = state.player_states.bucket_of(player_id);
         for (id, other) in state.player_states.iter() {
-            if state.player_states.bucket_of(id) >= bot_bucket || fst.get_player_alive(id) != AliveState::Alive {
+            if state.player_states.bucket_of(id) >= bot_bucket || other.play != PlayState::Playing {
                 continue;
             }
             if let Pos::Coord(coord) = other.pos {
@@ -1530,7 +1530,7 @@ fn build_threat(world : &mut World, field : &DistanceField, bot_id : PlayerId) {
     world.threat_rows = field.rows;
 
     for (id, other) in world.state.player_states.iter() {
-        if id == bot_id || world.state.rules_state.fst.get_player_alive(id) != AliveState::Alive {
+        if id == bot_id || other.play != PlayState::Playing {
             continue;
         }
         let origin = match standing_tile(other) {

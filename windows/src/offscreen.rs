@@ -4,7 +4,6 @@
 
 use std::mem::MaybeUninit;
 
-use crossy_multi_core::crossy_ruleset::AliveState;
 use crossy_multi_core::math::V2;
 use fields_iter::FieldsInspect;
 
@@ -43,7 +42,7 @@ fn to_vector2(v: V2) -> raylib_sys::Vector2 {
 pub fn draw(players: &EntityContainer<PlayerLocal>, camera: V2) {
     let cfg = offscreen_config();
     for player in players.inner.iter() {
-        if !player.is_drawn() || player.alive_state != AliveState::Alive {
+        if !player.is_drawn() {
             continue;
         }
 

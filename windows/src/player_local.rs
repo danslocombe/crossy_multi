@@ -1,4 +1,4 @@
-use crossy_multi_core::{bot::{Bot, BotSearch}, crossy_ruleset::{AliveState, CrossyRulesetFST}, map::RowType, math::V2, player::{PlayerStatePublic, MOVE_TICKS}, player_id_map::MAX_PLAYERS, skin::{PlayerSkin, ALL_SKINS}, GameState, Input, Join, PlayerId, PlayerInputs, Pos};
+use crossy_multi_core::{bot::{Bot, BotSearch}, map::RowType, math::V2, player::{PlayState, PlayerStatePublic, MOVE_TICKS}, events::DeathCause, player_id_map::MAX_PLAYERS, skin::{PlayerSkin, ALL_SKINS}, GameState, Input, Join, PlayerId, PlayerInputs, Pos};
 use crossy_rollback::{PeerId, Timeline};
 use froggy_rand::FroggyRand;
 
@@ -13,8 +13,6 @@ pub struct PlayerLocal {
     pub x_flip: bool,
     pub image_index: i32,
     pub buffered_input: Input,
-    // Dead (reactions.rs): no longer drawn, a corpse or bubbles instead.
-    pub created_corpse: bool,
     // Networked games: how hops are drawn (hop_drawing.rs). Smooth: a hop first seen late (its input arrived after
     // it started) is drawn from where the player was to the target over the ticks it has left, instead of jumping
     // in partway. The hop being drawn: its start, ticks, and (to tell a new one) the target and ticks left last
@@ -28,10 +26,10 @@ pub struct PlayerLocal {
     pub created_crowns: bool,
     pub t : i32,
     pub skin: Skin,
-    pub visible: bool,
     pub controller_id: Option<i32>,
     pub steam_controller_id: Option<u64>,
-    pub alive_state: AliveState,
+    // The committed state's PlayState (Client::tick).
+    pub play: PlayState,
     // Pixels lower than the grid while on the water (logs, the raft), which sits below the far bank's face. Set by
     // Client::tick from the water.
     pub water_drop: f32,
@@ -491,9 +489,11 @@ impl Skin {
 }
 
 impl PlayerLocal {
-    // Whether draw draws anything.
+    // Whether draw draws anything: only players in the round (the committed state's play). Whoever's out of it
+    // (a corpse or bubbles instead: the death's reaction), waiting for the next or a loser on the winner screen
+    // isn't. From the state, not from reactions seen, so a window that joins or comes back late draws the same.
     pub fn is_drawn(&self) -> bool {
-        self.alive_state != AliveState::NotInGame && self.visible && !self.created_corpse
+        self.play == PlayState::Playing
     }
 
     // Where the antenna grows from: the skin's offset on the sprite as draw draws it.
@@ -522,7 +522,6 @@ impl PlayerLocal {
             x_flip: false,
             image_index: 0,
             buffered_input: Input::None,
-            created_corpse: false,
             hop_drawing: HopDrawing::Raw,
             hop_from: V2::default(),
             hop_ticks: 0.0,
@@ -532,20 +531,17 @@ impl PlayerLocal {
             created_crowns: false,
             t: 0,
             skin: Skin::default(),
-            visible: true,
             controller_id: None,
             steam_controller_id: None,
-            alive_state: AliveState::NotInGame,
+            play: PlayState::Waiting,
             water_drop: 0.0,
             antenna: None,
         }
     }
 
-    // A new round's countdown, or back to the lobby (reactions.rs): drawn again, and the crowns shown afresh.
+    // A new round's countdown, or back to the lobby (reactions.rs): the crowns shown afresh.
     pub fn reset(&mut self) {
-        self.created_corpse = false;
         self.created_crowns = false;
-        self.visible = true;
         self.constant_hop.reset();
     }
 
@@ -578,24 +574,17 @@ impl PlayerLocal {
     pub fn tick(
         &mut self,
         player_state: &PlayerStatePublic,
-        alive_state: AliveState,
+        play: PlayState,
         view: &GameState,
         committed: &GameState,
         crowns: &mut EntityContainer<Crown>,
     ) {
-        self.alive_state = alive_state;
-        if (alive_state == AliveState::NotInGame) {
+        self.play = play;
+        if (play == PlayState::Waiting) {
             return;
         }
 
         self.t += 1;
-
-        if let CrossyRulesetFST::EndWinner(state) = &committed.rules_state.fst {
-            if (state.winner_id != self.player_id) {
-                self.visible = false;
-                return;
-            }
-        }
 
         let x0 = player_state.x as f32;
         let y0 = player_state.y as f32;
@@ -694,8 +683,10 @@ impl PlayerLocal {
 
         if (!self.created_crowns) {
             self.created_crowns = true;
-            let winner_counts = committed.rules_state.fst.winner_counts();
-            let count = winner_counts.get(self.player_id).map(|x| *x).unwrap_or(0) as usize;
+            let mut count = 0;
+            if let Some(player) = committed.get_player(self.player_id) {
+                count = player.wins as usize;
+            }
             for i in 0..count {
                 let crown = crowns.create(Pos::Absolute(self.pos));
                 crown.owner = self.player_id;
@@ -727,50 +718,51 @@ impl PlayerLocal {
         self.moving = drawn_hop.is_some();
     }
 
-    // The corpse's entity id, if it leaves one (hit by a car).
-    // At the frame they died (state, frame): randomness is keyed by the frame, so every peer shows the same.
-    pub fn kill_animation(&self, visual_effects: &mut VisualEffects, player_state: Option<&PlayerStatePublic>, state: &GameState, map: &crossy_multi_core::map::Map, frame: u32, corpses: &mut EntityContainer<Corpse>, bubbles: &mut EntityContainer<Bubble>) -> Option<i32> {
-        //let target_pos = V2::new((player_state.t_x * 8.0) as f32, player_state.t_y as f32 * 8.0);
-        let (corpse_pos, y) = if let Some(player_state) = player_state {
-            let pos = if player_state.moving {
-                V2::new(player_state.t_x as f32, player_state.t_y as f32) * 8.0
-            }
-            else {
-                V2::new(player_state.x as f32, player_state.y as f32) * 8.0
-            };
-            (pos, player_state.y)
+    // A death's effects, by its cause: drowning bubbles (a river, or carried off on a log) or a corpse (a car); fallen
+    // off the bottom of the screen, whichever the row they were on is. Then the sound, shake, whiteout and rumble.
+    // player_state: where they were at the frame they died (state, frame): randomness is keyed by the frame, so every
+    // peer shows the same. The corpse's entity id, if it leaves one.
+    pub fn kill_animation(&self, visual_effects: &mut VisualEffects, player_state: &PlayerStatePublic, cause: DeathCause, state: &GameState, map: &crossy_multi_core::map::Map, frame: u32, corpses: &mut EntityContainer<Corpse>, bubbles: &mut EntityContainer<Bubble>) -> Option<i32> {
+        let corpse_pos = if player_state.moving {
+            V2::new(player_state.t_x as f32, player_state.t_y as f32) * 8.0
         }
         else {
-            (self.pos * 8.0, self.pos.y.round() as i32)
+            V2::new(player_state.x as f32, player_state.y as f32) * 8.0
         };
 
-        let row = map.get_row(state.rules_state.fst.get_round_id(), y);
-        let mut corpse_entity = None;
-        match row.row_type {
-            RowType::River(_) | RowType::LobbyRiver => {
-                // Drowning.
-                let rand = FroggyRand::from_hash((self.player_id.0, frame));
-                let particles = crate::entities::particles_config();
-                for i in 0..particles.drown_bubble_count {
-                    let rand = rand.subrand(i);
-                    let bubble_off = rand.gen_args("off", particles.drown_bubble_offset);
-                    let bubble_dir = rand.gen_unit("dir") * std::f32::consts::TAU;
-                    let pos = corpse_pos + V2::new(4.0, 4.0) + V2::norm_from_angle(bubble_dir) * bubble_off;
-                    let bubble_part = bubbles.create(Pos::Absolute(pos));
-                    bubble_part.image_index = rand.gen_usize_range("frame", 0, 3) as i32;
-                    bubble_part.scale = rand.gen_args("scale", particles.drown_bubble_scale);
-                }
-
-                audio::play("drown");
-                audio::play("drown_bubbles");
-            },
-            _ => {
-                // Hit by car.
-                let corpse = corpses.create(Pos::Absolute(corpse_pos));
-                corpse.skin = self.skin.clone();
-                corpse_entity = Some(corpse.id);
-                audio::play("car");
+        let drowned = match cause {
+            DeathCause::River | DeathCause::CarriedOff => true,
+            DeathCause::Car => false,
+            DeathCause::BelowScreen => {
+                let row = map.get_row(state.rules_state.fst.get_round_id(), player_state.y);
+                matches!(row.row_type, RowType::River(_) | RowType::LobbyRiver)
             }
+        };
+
+        let mut corpse_entity = None;
+        if drowned {
+            // Drowning.
+            let rand = FroggyRand::from_hash((self.player_id.0, frame));
+            let particles = crate::entities::particles_config();
+            for i in 0..particles.drown_bubble_count {
+                let rand = rand.subrand(i);
+                let bubble_off = rand.gen_args("off", particles.drown_bubble_offset);
+                let bubble_dir = rand.gen_unit("dir") * std::f32::consts::TAU;
+                let pos = corpse_pos + V2::new(4.0, 4.0) + V2::norm_from_angle(bubble_dir) * bubble_off;
+                let bubble_part = bubbles.create(Pos::Absolute(pos));
+                bubble_part.image_index = rand.gen_usize_range("frame", 0, 3) as i32;
+                bubble_part.scale = rand.gen_args("scale", particles.drown_bubble_scale);
+            }
+
+            audio::play("drown");
+            audio::play("drown_bubbles");
+        }
+        else {
+            // Hit by a car (or fallen off the bottom on land).
+            let corpse = corpses.create(Pos::Absolute(corpse_pos));
+            corpse.skin = self.skin.clone();
+            corpse_entity = Some(corpse.id);
+            audio::play("car");
         }
 
         visual_effects.screenshake();

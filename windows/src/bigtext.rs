@@ -1,5 +1,5 @@
 
-use crossy_multi_core::{crossy_ruleset::{AliveState, CrossyRulesetFST}, math::V2, PlayerId};
+use crossy_multi_core::{crossy_ruleset::CrossyRulesetFST, math::V2, player::PlayState, GameState, PlayerId};
 
 use fields_iter::FieldsInspect;
 use std::mem::MaybeUninit;
@@ -232,8 +232,9 @@ impl BigTextController {
         });
     }
 
-    // rules: the committed frame's (Client::committed).
-    pub fn tick(&mut self, rules: &CrossyRulesetFST, players: &EntityContainer<PlayerLocal>, camera_y: f32) {
+    // committed: the committed frame (Client::committed).
+    pub fn tick(&mut self, committed: &GameState, players: &EntityContainer<PlayerLocal>, camera_y: f32) {
+        let rules = &committed.rules_state.fst;
         if let CrossyRulesetFST::EndWinner(state) = rules {
             if let Some(pinwheel) = self.pinwheel.as_mut() {
                 if pinwheel.t > 0 {
@@ -249,10 +250,10 @@ impl BigTextController {
             self.pinwheel = None;
         }
 
-        if let CrossyRulesetFST::RoundCooldown(state) = rules {
+        if let CrossyRulesetFST::RoundCooldown(_) = rules {
             let mut winner = None;
-            for (player_id, alive_state) in state.round_state.alive_states.iter() {
-                if let AliveState::Alive = alive_state {
+            for (player_id, player) in committed.player_states.iter() {
+                if player.play == PlayState::Playing {
                     winner = Some(player_id);
                     break;
                 }

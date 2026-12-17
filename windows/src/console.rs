@@ -615,7 +615,9 @@ fn do_win(args: &[&str], client: &mut Client) {
         remaining_ticks: WINNER_TICKS,
     });
 
-    client.timeline.top_state_mut_unsafe().rules_state.fst = state;
+    let top = client.timeline.top_state_mut_unsafe();
+    top.rules_state.fst = state;
+    crossy_multi_core::crossy_ruleset::set_winner_screen_play(&mut top.player_states, player_id);
 }
 
 fn do_set_min_players(args: &[&str], client: &mut Client) {

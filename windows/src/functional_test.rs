@@ -9,7 +9,7 @@
 
 use std::collections::BTreeMap;
 
-use crossy_multi_core::{crossy_ruleset::{AliveState, CrossyRulesetFST}, map::RowType, player::MoveState, PlayerId, Pos};
+use crossy_multi_core::{crossy_ruleset::CrossyRulesetFST, map::RowType, player::{MoveState, PlayState}, PlayerId, Pos};
 use crossy_multi_core::events::{DeathCause, Event};
 use serde_json::{json, Value};
 
@@ -267,9 +267,11 @@ struct PlayerSnapshot {
     moving_to: Option<(i32, i32)>,
     moving: bool,
     pushed_by: Option<usize>,
-    alive: &'static str,
+    play: &'static str,
     wins: u8,
     skin: String,
+    // Whether the client draws them (PlayerLocal::is_drawn).
+    drawn: bool,
 }
 
 #[derive(Clone)]
@@ -547,11 +549,11 @@ fn state_name(fst: &CrossyRulesetFST) -> &'static str {
     }
 }
 
-fn alive_name(alive: AliveState) -> &'static str {
-    match alive {
-        AliveState::NotInGame => "NotInGame",
-        AliveState::Alive => "Alive",
-        AliveState::Dead => "Dead",
+fn play_name(play: PlayState) -> &'static str {
+    match play {
+        PlayState::Waiting => "Waiting",
+        PlayState::Playing => "Playing",
+        PlayState::Out => "Out",
     }
 }
 
@@ -567,8 +569,8 @@ fn controller_for_player(client: &Client, controllers: usize, id: PlayerId) -> O
 // What's shown: players where they're drawn (the view), outcomes from the committed frame.
 fn take_snapshot(client: &Client, controllers: usize) -> Snapshot {
     let view = client.view();
-    let fst = &client.committed().rules_state.fst;
-    let win_counts = fst.winner_counts();
+    let committed = client.committed();
+    let fst = &committed.rules_state.fst;
 
     let mut players = Vec::new();
     for c in 0..controllers {
@@ -597,16 +599,21 @@ fn take_snapshot(client: &Client, controllers: usize) -> Snapshot {
                 }
 
                 let mut skin = String::new();
+                let mut drawn = false;
                 for local in client.entities.players.inner.iter() {
                     if local.player_id == id {
                         skin = format!("{:?}", local.skin.player_skin);
+                        drawn = local.is_drawn();
                     }
                 }
 
-                let wins = match win_counts.get(id) {
-                    Some(w) => *w,
-                    None => 0,
-                };
+                // Outcomes from the committed frame: a player not there yet is waiting.
+                let mut play = PlayState::Waiting;
+                let mut wins = 0;
+                if let Some(committed_state) = committed.get_player(id) {
+                    play = committed_state.play;
+                    wins = committed_state.wins;
+                }
 
                 player = Some(PlayerSnapshot {
                     controller: c + 1,
@@ -616,9 +623,10 @@ fn take_snapshot(client: &Client, controllers: usize) -> Snapshot {
                     moving_to,
                     moving,
                     pushed_by,
-                    alive: alive_name(fst.get_player_alive(id)),
+                    play: play_name(play),
                     wins,
                     skin,
+                    drawn,
                 });
             }
         }
@@ -798,9 +806,10 @@ fn snapshot_json(tick: i64, s: &Snapshot) -> Value {
                 "on_log": p.on_log,
                 "moving": p.moving,
                 "pushed_by": p.pushed_by,
-                "alive": p.alive,
+                "play": p.play,
                 "wins": p.wins,
                 "skin": p.skin,
+                "drawn": p.drawn,
             }));
         }
     }

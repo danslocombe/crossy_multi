@@ -14,7 +14,7 @@
 // A reaction reads positions and randomness from its frame (the event, and the states before and after it), not
 // from entity counters, so every peer reacts the same way.
 
-use crossy_multi_core::events::Event;
+use crossy_multi_core::events::{DeathCause, Event};
 use crossy_multi_core::skin::PlayerSkin;
 use crossy_multi_core::map::Map;
 use crossy_multi_core::{GameState, PlayerId, Pos};
@@ -139,6 +139,17 @@ struct Frame<'a> {
     map: &'a Map,
 }
 
+// A window not showing the game (its menu's open) doesn't react to it: when it's back, what happened meanwhile is
+// past (sounds, shakes), and what lasts is drawn from the state (PlayerLocal::is_drawn).
+pub fn skip(client: &mut Client) {
+    let committed = match client.net.as_ref() {
+        Some(net) => net.peer.session.committed_frame(),
+        None => client.timeline.top_frame(),
+    };
+    client.reactions.cursor = ReactionCursor::new(committed);
+    client.reactions.fired.forget_through(committed);
+}
+
 pub fn react(client: &mut Client) {
     let reactions = &mut client.reactions;
 
@@ -232,7 +243,7 @@ fn react_to_event(frame: &Frame, event: &Event, effects: &mut Effects) {
             react_to_hop(frame, *player, *from, effects);
             rumble(effects, *player);
         }
-        Event::Death { player, .. } => react_to_death(frame, *player, effects),
+        Event::Death { player, cause } => react_to_death(frame, *player, *cause, effects),
         Event::Joined { player } => react_to_join(frame, *player, effects),
         Event::SkinChanged { player, skin } => react_to_skin_change(*player, *skin, effects),
         Event::RoundEnded { winner, .. } => effects.big_text.announce_round_end(*winner, effects.players),
@@ -313,19 +324,25 @@ fn react_to_hop(frame: &Frame, id: PlayerId, from: Pos, effects: &mut Effects) {
     }
 }
 
-// The corpse (or drowning bubbles), the sound, shake, whiteout and rumble; the player stops being drawn. A toad
-// drowned in the lobby is gone from the game (and its entity, with its own animation: Client::tick): nothing here.
-fn react_to_death(frame: &Frame, id: PlayerId, effects: &mut Effects) {
-    let Some(player) = frame.next.player_states.get(id) else {
+// The corpse (or drowning bubbles), the sound, shake, whiteout and rumble, by the death's cause. (The player stops
+// being drawn because they're out of the round: PlayerLocal::is_drawn.) Where they died is where they are in the
+// frame, or for a toad drowned in the lobby (gone from the game in the same frame: Left), where they were going in
+// the frame before. Their entity is removed after the reactions (Client::tick), so it's still here.
+fn react_to_death(frame: &Frame, id: PlayerId, cause: DeathCause, effects: &mut Effects) {
+    let mut state = frame.next;
+    let mut player = frame.next.player_states.get(id);
+    if player.is_none() {
+        state = frame.prev;
+        player = frame.prev.player_states.get(id);
+    }
+    let Some(player) = player else {
         return;
     };
     let Some(entity) = player_entity(effects.players, id) else {
         return;
     };
-    let next = frame.next;
-    let public = player.to_public(next.get_round_id(), next.frame_id, frame.map, &next.rules_state.fst);
-    entity.created_corpse = true;
-    entity.kill_animation(effects.visual_effects, Some(&public), next, frame.map, next.frame_id, effects.corpses, effects.bubbles);
+    let public = player.to_public(state.get_round_id(), state.frame_id, frame.map, &state.rules_state.fst);
+    entity.kill_animation(effects.visual_effects, &public, cause, state, frame.map, frame.next.frame_id, effects.corpses, effects.bubbles);
 }
 
 // A player joins: the join sound, a flash, shake and rumble, and in the lobby their greeting.

@@ -1,5 +1,6 @@
 use crossy_multi_core::{crossy_ruleset::{CrossyRulesetFST, GameConfig, RulesState}, map::RowType, math::V2, ring_buffer::RingBuffer, PlayerInputs, Pos, TICKS_PER_SECOND};
 use crossy_multi_core::GameState;
+use crossy_multi_core::player::PlayState;
 use crossy_multi_core::map::Map;
 use crossy_multi_core::events::Event;
 use crossy_rollback::{PeerId, Timeline};
@@ -408,6 +409,7 @@ impl Client {
                 }
                 net.mirror(&mut self.timeline);
             }
+            crate::reactions::skip(self);
 
             return;
         }
@@ -487,33 +489,35 @@ impl Client {
         for local_player in self.entities.players.inner.iter_mut() {
             if let Some(state) = view.player_states.get(local_player.player_id) {
                 let player_state = state.to_public(view.get_round_id(), view.frame_id, self.timeline.map(), &committed.rules_state.fst);
-                let alive_state = committed.rules_state.fst.get_player_alive(local_player.player_id);
-                // The skin's the committed state's (an outfit switcher changes it: a reaction shows it).
+                // In the round and the skin: the committed state's (an outfit switcher changes the skin: a reaction
+                // shows it).
+                let mut play = PlayState::Waiting;
                 if let Some(committed_state) = committed.player_states.get(local_player.player_id) {
+                    play = committed_state.play;
                     if committed_state.skin != local_player.skin.player_skin {
                         local_player.skin = Skin::from_enum(committed_state.skin);
                     }
                 }
                 local_player.tick(
                     &player_state,
-                    alive_state,
+                    play,
                     view,
                     committed,
                     &mut self.entities.crowns);
             }
             else if !committed.player_states.contains(local_player.player_id) {
-                // Gone from the game (left, or drowned in the lobby).
-                local_player.kill_animation(&mut self.visual_effects, None, view, self.timeline.map(), view.frame_id, &mut self.entities.corpses, &mut self.entities.bubbles);
+                // Gone from the game (left, or drowned in the lobby: that's a Death, whose reaction shows it).
                 to_remove.push((local_player.player_id, local_player.entity_id));
             }
         }
+
+        // Before the players gone are removed: a lobby drowning's reaction reads their entity.
+        crate::reactions::react(self);
 
         for (remove_player_id, remove_entity_id) in to_remove {
             self.player_input_controller.remove(remove_player_id);
             self.entities.players.delete_entity_id(remove_entity_id);
         }
-
-        crate::reactions::react(self);
 
         let view = view_state(&self.timeline, &self.net);
         let committed = committed_state(&self.timeline, &self.net);
@@ -639,7 +643,7 @@ impl Client {
             player.water_drop = drop * (here * (1.0 - f) + next * f);
         }
 
-        self.big_text_controller.tick(&committed.rules_state.fst, &self.entities.players, self.camera.y);
+        self.big_text_controller.tick(committed, &self.entities.players, self.camera.y);
 
         // The bottom of the screen in world pixels, plus a margin: what's further down can go. (screen_y is in rows.)
         let camera_y_max = ((committed.rules_state.fst.get_screen_y() + 20 + NEAR_ROWS_BELOW) * 8) as f32;

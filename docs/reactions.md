@@ -51,7 +51,9 @@ Client code is one of:
    positions and hops, the frame's cars and logs, the round's rows. Outcomes read committed's rules state: who's
    alive, the countdown and barrier, round and winner screens, crowns, the lobby (raft, ready zone), and the
    screen's scroll (`screen_y`, which the camera follows). A player is placed with the view's position and
-   committed's rules (`to_public`).
+   committed's rules (`to_public`). Whether a player is drawn is committed's `PlayerState::play`
+   (`PlayerLocal::is_drawn`: only `Playing`), never a flag a reaction set: a window that joins from a snapshot,
+   or comes back from its menu after the history it could react to, draws what's there.
 2. **Reactions**: things that happen because something happened in the game: one per event, given the event and
    its frame (the states before and after it). They read positions and randomness from those (not from entity
    counters), so every peer reacts the same way.
@@ -78,6 +80,9 @@ Two passes:
   there). Keys are forgotten once the committed pass has seen their frame. A speculative reaction that turns out
   wrong is left to finish (only short sounds and dust are speculative so far).
 
+A window whose menu is open (networked games go on meanwhile) doesn't react: `reactions::skip` moves the cursor to
+committed each tick, so it doesn't play a burst of old sounds when it's back. What lasts is drawn from the state.
+
 `crossy_rollback::reactions` has the bookkeeping (`ReactionCursor`, `FiredKeys`), no raylib, unit tested. The
 harness runs the cursor per peer and checks every peer's committed events are exactly the reference run's, once
 each, in order.
@@ -88,9 +93,9 @@ each, in order.
 |---|---|---|---|
 | `Hop` | hop sound, dust where they set off; if it pushes, the push sound and rumble | speculative for this window's own player, committed for others | your own hops at once; others' are seen late in the view anyway |
 | `Pushed` | the pushed player's hop sound, dust and rumble | as `Hop`, by the pushed player | |
-| `Death` | corpse or drowning bubbles, sound, shake, whiteout, rumble | committed | a push you didn't know about can save you. A toad drowned in the lobby is removed with its entity (`Client::tick`), so nothing here |
+| `Death` | by its cause: drowning bubbles (river, carried off) or a corpse (car; fallen off the bottom: whichever the row was), sound, shake, whiteout, rumble | committed | a push you didn't know about can save you. A toad drowned in the lobby is gone from the frame's state: where they were going in the frame before. Players gone are removed after the reactions (`Client::tick`), and removing one plays nothing (leaving isn't dying) |
 | `RoundEnded` | the winner's face and text, or no winner | committed | |
-| `RoundCountdown` | noise; from the lobby (round 1) the intro sound, a flash, shake and the car sound; players reset (drawn again, crowns shown afresh) | committed | |
+| `RoundCountdown` | noise; from the lobby (round 1) the intro sound, a flash, shake and the car sound; players reset (crowns shown afresh) | committed | |
 | `Countdown` | 3, 2, 1 (and its sound) | committed | |
 | `RoundStarted` | "go" | committed | |
 | `GameWon` | the champion text, and the pinwheel behind the winner | committed | |

@@ -99,7 +99,7 @@ fn play(sim : &mut Sim, bot_count : u8, ticks : u32, params : &BotParams) -> Vec
                 run.round_ended_at = Some(tick);
                 continue;
             }
-            if top.rules_state.fst.get_player_alive(id) != AliveState::Alive {
+            if !top.is_playing(id) {
                 run.died_at = Some(tick);
                 continue;
             }
@@ -293,7 +293,7 @@ fn four_bots_with(label : &str, params : &BotParams) {
         if let CrossyRulesetFST::Round(_) | CrossyRulesetFST::RoundCooldown(_) = fst {
             for i in 0..4 {
                 let id = PlayerId(i as u8 + 1);
-                let alive = fst.get_player_alive(id) == AliveState::Alive;
+                let alive = top.is_playing(id);
                 if top.get_player(id).unwrap().is_being_pushed() {
                     last_pushed[i] = tick;
                 }
@@ -346,7 +346,7 @@ fn debug_four_bot_deaths() {
         let fst = &(&sim.state).rules_state.fst;
         if let CrossyRulesetFST::Round(_) | CrossyRulesetFST::RoundCooldown(_) = fst {
             for i in 0..4 {
-                let alive = fst.get_player_alive(PlayerId(i as u8 + 1)) == AliveState::Alive;
+                let alive = sim.state.is_playing(PlayerId(i as u8 + 1));
                 if last_alive[i] && !alive && tick < 800 {
                     println!("=== p{} died at t{}", i + 1, tick);
                     for h in &history[history.len() - 14..] {
@@ -476,7 +476,7 @@ fn idle_dies(params : &BotParams, bot_at : CoordPos, ticks : u32) -> Option<u32>
         let mut inputs = PlayerInputs::new();
         inputs.set(PlayerId(1), search.think(&mut bot, (&sim.state), &sim.map));
         sim.tick(inputs);
-        if (&sim.state).rules_state.fst.get_player_alive(PlayerId(2)) != AliveState::Alive {
+        if !sim.state.is_playing(PlayerId(2)) {
             return Some(tick);
         }
     }
@@ -603,7 +603,7 @@ fn churn_with(label : &str, params : &BotParams) {
     let mut ns_per_tick : Vec<f64> = Vec::new();
     for _ in 0..ticks {
         for bot in bots.iter() {
-            if (&sim.state).rules_state.fst.get_player_alive(bot.player_id) == AliveState::Alive {
+            if sim.state.is_playing(bot.player_id) {
                 alive_ticks += 1;
             }
         }

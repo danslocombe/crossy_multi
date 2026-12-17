@@ -4,3 +4,4 @@ ticks 120
 controllers 1
 start lobby
 p1 9d8s8s8s8s8s8s
+mark drown on death p1

@@ -161,8 +161,8 @@ session lasts the life of the lobby; machines come and go inside it.
 
 - **Toads** join and leave inside the simulation: `PlayerInputs::joins`/`leaves`, applied at the start of
   `GameState::simulate`. A joining player gets the free spot nearest the middle of the lobby's start line (y 11);
-  one joining mid-round is out until the next round (the rules already did this). A leaving player is removed from
-  the round's alive list too, so the round still ends.
+  one joining mid-round waits (`PlayState::Waiting`) for the next lineup. A leaving player takes everything about
+  them with them (their `PlayerState`: play, wins), so the round still ends.
 - **Roster events** (`RosterEvent`) ride in the coordinator's own inputs, so every peer gets them in order and they
   never change: `AddPeer(N, from J)` and `RemovePeer(X, inputs until L, players leave at J)`. Each takes effect
   `max_prediction + ROSTER_LEAD_FRAMES` (30) after the frame it's in: no peer can simulate that far without the

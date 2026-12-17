@@ -1,11 +1,14 @@
 use serde::{Deserialize, Serialize};
-use crate::crossy_ruleset::{CrossyRulesetFST, RulesState, AliveState};
+use crate::crossy_ruleset::{CrossyRulesetFST, RulesState};
 use crate::player_id_map::PlayerIdMap;
 use crate::map::Map;
 use crate::game::*;
 use crate::skin::PlayerSkin;
 
 
+// Everything about one player, for as long as they're in the game: a player who leaves takes it all with them.
+// What they are (id, skin, bot), where their body is (pos, move_state, move_cooldown: always valid, in every phase),
+// and where they stand in the rules (play, wins: the rules set them when the phase changes).
 #[derive(Serialize, Deserialize, Clone, Copy, PartialEq, Debug)]
 pub struct PlayerState {
     pub id: PlayerId,
@@ -16,8 +19,25 @@ pub struct PlayerState {
     pub pos: Pos,
 
     pub skin: PlayerSkin,
+
     // Driven by a bot (on whichever machine it joined from).
     pub bot: bool,
+
+    pub play: PlayState,
+    // Rounds won this game (0 outside a game).
+    pub wins: u8,
+}
+
+// Whether a player's in the current round. Only Playing players' bodies are on the board: they move, block, push
+// and are pushed, keep the screen up and can win; the others are hidden and pass through everything.
+#[derive(Serialize, Deserialize, Clone, Copy, PartialEq, Eq, Debug)]
+pub enum PlayState {
+    // Not in this round: joined after it started (or after the lineup for it), or lost the game on the winner
+    // screen. In the next lineup.
+    Waiting,
+    Playing,
+    // Knocked out of this round (died). In the next lineup.
+    Out,
 }
 
 #[derive(Serialize, Deserialize, PartialEq, Eq, Clone, Copy, Debug, PartialOrd, Ord)]
@@ -127,9 +147,11 @@ impl<'a> StepContext<'a> {
         self.rules_state.fst.get_round_id()
     }
 
-    pub fn space_occupied_with_player(&self, pos : Pos, ignore_id : Option<PlayerId>) -> bool {
+    // Whether a player's body is at pos (standing there or hopping there), but ignore_id's. Only Playing players'
+    // bodies are on the board: the others are hidden and pass through everything.
+    pub fn occupied(&self, pos : Pos, ignore_id : Option<PlayerId>) -> bool {
         for (id, player) in self.player_states.iter() {
-            if Some(id) == ignore_id {
+            if Some(id) == ignore_id || player.play != PlayState::Playing {
                 continue;
             }
 
@@ -148,15 +170,7 @@ impl<'a> StepContext<'a> {
     }
 
     pub fn can_push(&self, id : PlayerId, dir : Input, map : &Map) -> bool {
-        let player = self.player_states.get(id).unwrap();
-
-        match map.try_apply_input(self.frame_id, self.rules_state, &player.pos, dir)
-        {
-            Some(new_pos) => {
-                !self.space_occupied_with_player(new_pos, Some(id))
-            }
-            _ => false,
-        }
+        self.player_states.get(id).unwrap().push_destination(dir, self, map).is_some()
     }
 }
 
@@ -186,6 +200,8 @@ impl PlayerState {
             move_cooldown : 0,
             skin : PlayerSkin::Frog,
             bot : false,
+            play : PlayState::Playing,
+            wins : 0,
         }
     }
 
@@ -249,17 +265,26 @@ impl PlayerState {
         (new, push, start)
     }
 
-    pub fn push(&self, push : &Push, ctx : &StepContext, map : &Map) -> Self {
-        let mut current_pos = self.pos.clone();
+    // Where a push in dir moves this player, if it can: one tile on from where they are, or from where they're
+    // hopping to once past halfway, if the map allows it and nobody's there. Both whether a push is possible
+    // (StepContext::can_push) and the push itself (push) use this, so a push only goes where it was checked.
+    pub fn push_destination(&self, dir : Input, ctx : &StepContext, map : &Map) -> Option<Pos> {
+        let mut from = self.pos;
         if let MoveState::Moving(ms) = &self.move_state {
             if ms.past_halfway() {
-                current_pos = ms.target.clone();
+                from = ms.target;
             }
         }
 
-        let m_new_pos = map.try_apply_input(ctx.frame_id, ctx.rules_state, &current_pos, push.dir);
+        let to = map.try_apply_input(ctx.frame_id, ctx.rules_state, &from, dir)?;
+        if ctx.occupied(to, Some(self.id)) {
+            return None;
+        }
+        Some(to)
+    }
 
-        if let Some(new_pos) = m_new_pos {
+    pub fn push(&self, push : &Push, ctx : &StepContext, map : &Map) -> Self {
+        if let Some(new_pos) = self.push_destination(push.dir, ctx, map) {
             let mut new = self.clone();
             let mut push_info = PushInfo::empty_at_frame(ctx.frame_id);
             push_info.pushed_by = Some(push.pushed_by);
@@ -281,9 +306,8 @@ impl PlayerState {
         let new_pos = map.try_apply_input(ctx.frame_id, ctx.rules_state, &self.pos, input)?;
 
         for (id, other_player) in ctx.player_states.iter() {
-            // Skip over self and players not in game.
-            if (id == self.id || ctx.rules_state.fst.get_player_alive(id) != AliveState::Alive)
-            {
+            // Skip over self and players not in the round.
+            if id == self.id || other_player.play != PlayState::Playing {
                 continue;
             }
 
@@ -418,7 +442,7 @@ impl PlayerState {
         let PreciseCoords{x, y} = map.realise_pos(frame_id, &self.pos, ruleset_fst);
         player_state_public.x = x;
         player_state_public.y = y;
-        
+
         if let MoveState::Moving(ms) = &self.move_state {
             let PreciseCoords{x: t_x, y: t_y} = map.realise_pos(frame_id, &ms.target, ruleset_fst);
             player_state_public.moving = true;
@@ -432,3 +456,6 @@ impl PlayerState {
         player_state_public
     }
 }
+
+#[cfg(test)]
+mod tests;

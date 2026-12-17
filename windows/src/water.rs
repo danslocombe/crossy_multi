@@ -10,7 +10,7 @@
 
 use std::mem::MaybeUninit;
 
-use crossy_multi_core::{crossy_ruleset::CrossyRulesetFST, map::{obstacle_row::ObstaclePublic, Map}, math::V2};
+use crossy_multi_core::{crossy_ruleset::CrossyRulesetFST, map::{obstacle_row::ObstaclePublic, Map}, math::V2, player::PlayState};
 use fields_iter::FieldsInspect;
 use froggy_rand::FroggyRand;
 
@@ -117,7 +117,8 @@ const LEVEL_BOTTOM_ROW: i32 = 20;
 struct SeenPlayer {
     entity_id: i32,
     moving: bool,
-    created_corpse: bool,
+    // Out of the round (died).
+    out: bool,
     // Where the current (or last) hop started, in tiles, and whether its push-off has been decided.
     hop_from: V2,
     departure_done: bool,
@@ -459,13 +460,14 @@ impl Water {
         let mut seen = Vec::with_capacity(players.len());
         for player in players.iter() {
             let mut was_moving = player.moving;
-            let mut had_corpse = player.created_corpse;
+            let out = player.play == PlayState::Out;
+            let mut was_out = out;
             let mut hop_from = player.pos;
             let mut departure_done = true;
             for prev in self.seen_players.iter() {
                 if prev.entity_id == player.entity_id {
                     was_moving = prev.moving;
-                    had_corpse = prev.created_corpse;
+                    was_out = prev.out;
                     hop_from = prev.hop_from;
                     departure_done = prev.departure_done;
                 }
@@ -480,18 +482,18 @@ impl Water {
             let center = player.pos * 8.0 + V2::new(4.0, 4.0);
             let from_row = hop_from.y.round() as i32;
 
-            if player.created_corpse && !had_corpse {
+            if out && !was_out {
                 let row = player.pos.y.round() as i32;
                 if row < LEVEL_BOTTOM_ROW && crate::reflection::is_water(&map.get_row(round_id, row).row_type) {
                     self.impulse(center, cfg.drown_impulse, cfg.drown_radius);
                     self.splashes.push(center);
                 }
-                seen.push(SeenPlayer { entity_id: player.entity_id, moving: player.moving, created_corpse: player.created_corpse, hop_from, departure_done: true });
+                seen.push(SeenPlayer { entity_id: player.entity_id, moving: player.moving, out, hop_from, departure_done: true });
                 continue;
             }
 
-            if player.created_corpse || !player.is_drawn() {
-                seen.push(SeenPlayer { entity_id: player.entity_id, moving: player.moving, created_corpse: player.created_corpse, hop_from, departure_done: true });
+            if !player.is_drawn() {
+                seen.push(SeenPlayer { entity_id: player.entity_id, moving: player.moving, out, hop_from, departure_done: true });
                 continue;
             }
 
@@ -524,7 +526,7 @@ impl Water {
                 }
             }
 
-            seen.push(SeenPlayer { entity_id: player.entity_id, moving: player.moving, created_corpse: player.created_corpse, hop_from, departure_done });
+            seen.push(SeenPlayer { entity_id: player.entity_id, moving: player.moving, out, hop_from, departure_done });
         }
         self.seen_players = seen;
     }

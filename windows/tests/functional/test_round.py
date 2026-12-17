@@ -30,8 +30,9 @@ class CarDeath(unittest.TestCase):
         self.assertEqual(death["moving_to"], [9, 3])
         self.assertIsNone(run.first("death", controller=2))
 
-        # Being run over leaves a corpse.
+        # Being run over leaves a corpse, and the toad isn't drawn.
         self.assertEqual(run.state_at(death["tick"])["corpses"], 1)
+        self.assertFalse(run.player_at(death["tick"], 1)["drawn"])
 
         # The death ends the round; p2 wins it and round 2 starts.
         self.assertEqual(run.first("state", state="RoundCooldown")["tick"], death["tick"])
@@ -41,9 +42,10 @@ class CarDeath(unittest.TestCase):
         self.assertEqual(warmup["tick"], won["tick"])
         self.assertEqual(run.first("state", state="Round", round=2)["tick"], warmup["tick"] + 181)
 
-        # Everyone is back in the game for round 2.
+        # Everyone is back in the game for round 2, and drawn.
         for controller in (1, 2):
-            self.assertEqual(run.player_at(600, controller)["alive"], "Alive")
+            self.assertEqual(run.player_at(600, controller)["play"], "Playing")
+            self.assertTrue(run.player_at(600, controller)["drawn"])
 
 
 class RiverDrown(unittest.TestCase):

@@ -2,7 +2,7 @@ use raylib_sys::Color;
 use strum::IntoEnumIterator;
 use strum_macros::EnumIter;
 
-use crossy_multi_core::{crossy_ruleset::{CrossyRulesetFST, RulesState}, map::{Map, RowType}, math::V2, CoordPos, PlayerId, Pos};
+use crossy_multi_core::{crossy_ruleset::RulesState, map::{Map, RowType}, math::V2, CoordPos, PlayerId, Pos};
 use froggy_rand::{FroggyGenArgs, FroggyRand};
 
 use fields_iter::FieldsInspect;
@@ -134,12 +134,6 @@ impl PropController {
         let game_id = rules_state.game_id as i32;
 
         let rand = FroggyRand::from_hash((map.get_seed(), (round_id, game_id)));
-
-        for player in entities.players.inner.iter_mut() {
-            if let CrossyRulesetFST::Lobby { .. } = &rules_state.fst {
-                player.visible = true;
-            }
-        }
 
         if (transitions.into_lobby) {
             entities.clear_round_entities();

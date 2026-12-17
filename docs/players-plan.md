@@ -27,6 +27,15 @@ mix of machines, with nothing a client can mispredict on screen.
 - **Lobby drowning removes the player**, deliberately (drops an AFK player, rerolls a skin): it frees the owner
   and the client unbinds the device.
 - **Up to 8 slots per machine** (`MAX_LOCAL_PLAYERS` from 4 to 8).
+- **Everything about a player is on their `PlayerState`**, so it comes and goes with them: what they are (id,
+  skin, bot), their body (pos, move state, cooldown: always valid, in every phase) and where they stand in the rules
+  (`play`, `wins`, set by the rules at changes of phase). The rules (`CrossyRulesetFST`) hold only what's about the
+  game as a whole: phase, timers, round, `screen_y`, the raft, switchers. No per-player maps beside the players
+  (they were the audit's bugs: maps out of step, absence read as "not in game"). A minigame's per-player data
+  will be one more field (an enum by mode, when there's a second mode), its shared data in its phase.
+- **`PlayState { Waiting, Playing, Out }`**, for every mode: `Waiting` joined after the lineup (or lost, on the
+  winner screen), `Playing` in the round, `Out` knocked out of it. Only `Playing` bodies are on the board (move,
+  block, push, are pushed, keep the screen up, win). Modes without knock-outs never set `Out`.
 
 ## Steps
 
@@ -81,10 +90,38 @@ mix of machines, with nothing a client can mispredict on screen.
    and the lobby, except "go" no longer shows at the start of `start_round` scenes (it fast-forwards past the
    round's start: the old code showed it because it hadn't seen anything yet); a core test of the countdown's
    events.
-6. **Steam peer to peer transport** (see `docs/online-status.md`).
-7. **Online decisions**: pausing, disconnects, host migration, input delay, prediction window.
+6. ~~**Play state on the player**~~ Done. `PlayerState::play` (`PlayState`) and `wins` replace the rules'
+   `alive_states` and `win_counts` (and `get_player_alive`, `winner_counts`, `remove_player`; `PlayerIdMap`'s
+   `seed_from`, `seed_missing` and `intersect`, which kept them in step). A joiner's play is the phase's
+   (`CrossyRulesetFST::joiner_play`: `Playing` in the lobby, `Waiting` in a game); the lineup (countdown) and "go"
+   set everyone `Playing`; a death sets `Out`; the winner screen the winner `Playing`, the rest `Waiting`
+   (`set_winner_screen_play`, also the `win` console command); wins go to 0 when a game starts and ends.
+   `GameState::is_playing(id)`. The test JSON's `alive` is `play` (`Waiting`, `Playing`, `Out`). Checked: every
+   scene's states and events identical (old names mapped), captures identical, core, rollback and harness tests,
+   functional tests, 180 soak runs.
+7. ~~**Audit fixes on top**~~ Done (`docs/code-audit.md` 1-3, 5, 6).
+   - Pushes: `PlayerState::push_destination` is where a push moves a player (on from where they are, or from
+     their hop's target past halfway, if the map allows and nobody's there); `StepContext::can_push` and `push`
+     both use it. `StepContext::occupied` (was `space_occupied_with_player`) counts only `Playing` bodies; bots'
+     fidget uses it too. Spawning still avoids everyone (a tile nobody's on). Tests: `core/src/player/tests.rs`
+     (both sides of halfway with each tile taken, a waiting player and an out one mid-hop don't block).
+   - "Go" leaves play alone: a countdown joiner waits for the next lineup (core test
+     `joining_during_the_countdown_waits_for_the_next_lineup`, scene `countdown_join` and its functional test).
+   - The client draws a player from committed `play` (`PlayerLocal::is_drawn`; `created_corpse` and `visible`
+     are gone; the water's drowning splash watches `play` turning `Out`); a paused window skips reactions
+     (`reactions::skip`). A player gone from the game is just removed (after the reactions); the death reaction
+     picks bubbles or a corpse by the event's cause, a lobby drowning from the frame before. The test JSON's
+     players have `drawn`. Tests: `test_round` (a run-over toad isn't drawn, is again in round 2),
+     `test_net` (a stopped machine's player leaves no corpse: it used to).
+   - Play changed only where the fixes apply: scenes `long_run` (tick 2165, a push of a player past halfway goes
+     through) and `bots` (tick 894, a bot pushes another onto a drowned one's tile, which used to block; the
+     last bot then takes longer to cross, so p1 isn't left behind). Two harness scenarios ran out of time for the
+     game they wait for (bots shoved each other less, so rounds ran longer; random players got no winner): 180s
+     and 240s. Captures of every other scene identical, the lobby drowning's too.
+8. **Steam peer to peer transport** (see `docs/online-status.md`).
+9. **Online decisions**: pausing, disconnects, host migration, input delay, prediction window.
 
-Steps 1-4 in order (each makes the next smaller); 5 anywhere; 6 after 3.
+Steps 1-4 in order (each makes the next smaller); 5 anywhere; 8 after 3.
 
 ## Open, small
 
