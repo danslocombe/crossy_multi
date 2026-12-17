@@ -8,6 +8,13 @@ decision, step 9). Smaller issues: the offscreen margin is checked (`config::che
 stands still while paused, so recordings line up (needs checking by hand: it needs a real keyboard). Open: the two
 SFX volumes (a decision: which gain is right).
 
+Measured (the design note on drawing; release build, one tick per frame, `--perf-log`): `long_climb` frames 6.9ms
+mean, 10.3ms worst; six invincible bots in a round (survey0) 7.5ms mean, 9.5ms worst: within the 16.7ms budget.
+`DrawEntities` is about 0.2ms (0.3ms worst), so the depth list and lookups by id aren't worth changing.
+`ReflectionPrepass` is the biggest block (3.8 to 4.3ms mean, 6.3ms worst), and almost all of it is flushing its
+batch to the GPU at the end (about 3ms; drawing the background, grass and entities into it is about 0.8ms): what
+it draws costs the GPU (or the driver), not the sort. Worth a look if frames get tight.
+
 **Fix push resolution and countdown joins first.** All three gameplay bugs below reproduced in the
 non-Steam client. They can change who wins even when every peer agrees on every frame. Before exposing
 online play to players, also fix what happens when a window leaves for the lobby or misses events.
