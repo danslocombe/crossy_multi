@@ -82,6 +82,15 @@ class NetLoopback(unittest.TestCase):
         self.assertGreaterEqual(net["confirmed"], net["frame"] - 1, net)
         self.assertEqual(net["stalled"], 0, net)
 
+    def test_going_to_a_new_lobby_is_refused(self):
+        # The audit's fourth: going to a new lobby (pause menu, console) restarted the local game under the session,
+        # so the window drew another seed's map than the one it was simulating. A networked game's menu has no Lobby,
+        # and the console's lobby is refused: the run is the plain one, the same map.
+        plain = rt.run("net_loopback.rtt")
+        run = rt.run("net_loopback.rtt", extra_args=["-c", "lobby"], tag="lobby")
+        self.check_session(run)
+        self.assertEqual(run.data["map"], plain.data["map"])
+
     def test_two_players_in_one_window(self):
         # Players join by pressing, as many as a window has devices: here two, as peer 0's first two slots.
         run = rt.run("net_two_local.rtt")

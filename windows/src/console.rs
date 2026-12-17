@@ -1,9 +1,8 @@
 use std::{io::BufWriter, mem::MaybeUninit};
 
 use crossy_multi_core::{crossy_ruleset::{CrossyRulesetFST, EndWinnerState, WINNER_TICKS}, ring_buffer::RingBuffer, DebugLogger, PlayerId, PlayerInputs};
-use crossy_rollback::Timeline;
 
-use crate::{console_lib::{AutocompleteHandler, Command, CommandSet, Console, LineType}, player_local::{PlayerInputController, Skin}, Client};
+use crate::{console_lib::{AutocompleteHandler, Command, CommandSet, Console, LineType}, player_local::Skin, Client};
 
 pub struct QuakeConsoleLogger {
 }
@@ -526,14 +525,7 @@ fn do_new(args: &[&str], client: &mut Client) {
     }
 
     big!("New Level Seed '{}'", seed);
-    let mut config = client.timeline.top_state().rules_state.config.clone();
-    config.bypass_lobby = true;
-    client.timeline = Timeline::from_seed(config, &seed);
-    client.seed = seed;
-
-    client.player_input_controller = PlayerInputController::default();
-    client.entities.clear_round_entities();
-    client.entities.players.inner.clear();
+    client.goto_loby_seed(&seed, Some(true));
 }
 
 fn do_toggle_debug(args: &[&str], client: &mut Client) {

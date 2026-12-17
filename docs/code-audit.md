@@ -2,8 +2,9 @@
 
 17 December 2026 | `main` at `740db3f`
 
-**Status:** 1, 2, 3, 5 and 6 fixed (with the player state refactor: `docs/players-plan.md`, steps 6 and 7). Open: 4
-(Pause > Lobby online) and the smaller issues.
+**Status:** 1, 2, 3, 5 and 6 fixed (with the player state refactor: `docs/players-plan.md`, steps 6 and 7). 4: a
+networked game's pause menu has no Lobby and the local restart refuses online (leaving a session is an online
+decision, step 9). Open: the smaller issues.
 
 **Fix push resolution and countdown joins first.** All three gameplay bugs below reproduced in the
 non-Steam client. They can change who wins even when every peer agrees on every frame. Before exposing

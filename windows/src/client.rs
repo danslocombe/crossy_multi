@@ -355,7 +355,14 @@ impl Client {
         }
     }
 
+    // A new local game in the lobby. Not in a networked game: its session would carry on over the new local game (a
+    // different map from the simulation's, the controls lost), and leaving a session isn't built yet.
     pub fn goto_loby_seed(&mut self, seed: &str, bypass_lobby: Option<bool>) {
+        if self.net.is_some() {
+            crate::console::err("Can't go to a new lobby in a networked game (leaving a session isn't built yet)");
+            return;
+        }
+
         let mut config = self.timeline.top_state().rules_state.config.clone();
         if let Some(bl) =  bypass_lobby {
             config.bypass_lobby = bl;

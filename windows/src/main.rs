@@ -443,7 +443,7 @@ fn main() {
                         }
                         else {
                             audio::play("menu_click");
-                            client.pause = Some(Pause::new());
+                            client.pause = Some(Pause::new(client.net.is_some()));
                         }
                     }
                 }

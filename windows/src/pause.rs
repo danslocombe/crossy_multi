@@ -29,13 +29,33 @@ pub fn init_pause_fonts() {
     }
 }
 
-#[derive(Default)]
 pub struct Pause {
     pub t: i32,
     pub t_since_move: i32,
+    // Into options.
     pub highlighted: i32,
+    pub options: Vec<PauseOption>,
 
     pub settings_menu: Option<SettingsMenu>,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum PauseOption {
+    Resume,
+    Lobby,
+    Settings,
+    RebindControllers,
+    Exit,
+}
+
+fn option_text(option: PauseOption) -> &'static str {
+    match option {
+        PauseOption::Resume => "Resume",
+        PauseOption::Lobby => "Lobby",
+        PauseOption::Settings => "Settings",
+        PauseOption::RebindControllers => "Rebind Controllers",
+        PauseOption::Exit => "Exit",
+    }
 }
 
 pub enum PauseResult {
@@ -49,8 +69,24 @@ pub enum PauseResult {
 }
 
 impl Pause {
-    pub fn new() -> Self {
-        Self::default()
+    // networked: a networked game. It has no Lobby: that's a restart of the local game, which a networked game's
+    // session would carry on over (a different map from the simulation's, the controls lost). Leaving a session
+    // isn't built yet (docs/players-plan.md, online decisions).
+    pub fn new(networked: bool) -> Self {
+        let mut options = vec![PauseOption::Resume];
+        if !networked {
+            options.push(PauseOption::Lobby);
+        }
+        options.push(PauseOption::Settings);
+        options.push(PauseOption::RebindControllers);
+        options.push(PauseOption::Exit);
+        Self {
+            t: 0,
+            t_since_move: 0,
+            highlighted: 0,
+            options,
+            settings_menu: None,
+        }
     }
 
     pub fn tick(&mut self, visual_effects: &mut VisualEffects) -> PauseResult {
@@ -69,8 +105,7 @@ impl Pause {
         self.t += 1;
         self.t_since_move += 1;
 
-        // @Fragile
-        let option_count = 5;
+        let option_count = self.options.len() as i32;
 
         // @TODO controller input / WASD.
         if let MenuInput::Down = input {
@@ -96,20 +131,17 @@ impl Pause {
         if let MenuInput::Select = input {
             visual_effects.noise = visual_effects.noise.max(5.0);
             audio::play("menu_click");
-            match self.highlighted {
-                0 => {
-                    // Resume
+            match self.options[self.highlighted as usize] {
+                PauseOption::Resume => {
                     return PauseResult::Unpause;
                 }
-                1 => {
-                    // Lobby
+                PauseOption::Lobby => {
                     return PauseResult::Lobby;
                 }
-                2 => {
-                    // Settings
+                PauseOption::Settings => {
                     self.settings_menu = Some(SettingsMenu::new());
                 }
-                3 => {
+                PauseOption::RebindControllers => {
                     #[cfg(feature = "steam")]
                     if (crate::input::using_steam_input()) {
                         if let Some(steam_controller_id) = steam_controller_id {
@@ -139,14 +171,8 @@ impl Pause {
                     // Feedback
                     //return PauseResult::Feedback;
                 }
-                4 => {
-                    // Exit
+                PauseOption::Exit => {
                     return PauseResult::Exit;
-                }
-                _ => {
-                    // @Unreachable
-                    debug_assert!(false);
-                    return PauseResult::Unpause;
                 }
             }
         }
@@ -178,12 +204,9 @@ impl Pause {
         draw_info.pos = V2::new(draw_info.dimensions.x * 0.5, draw_info.dimensions.y * 0.4);
         draw_info.pos.y += text_size.y + padding;
 
-        draw_info.text_center_incr_padding("Resume", padding, self.highlighted == 0);
-        draw_info.text_center_incr_padding("Lobby", padding, self.highlighted == 1);
-        draw_info.text_center_incr_padding("Settings", padding, self.highlighted == 2);
-        draw_info.text_center_incr_padding("Rebind Controllers", padding, self.highlighted == 3);
-        //draw_info.text_center_incr_padding("Submit Feedback", padding, self.highlighted == 3);
-        draw_info.text_center_incr_padding("Exit", padding, self.highlighted == 4);
+        for i in 0..self.options.len() {
+            draw_info.text_center_incr_padding(option_text(self.options[i]), padding, self.highlighted == i as i32);
+        }
     }
 }
 
