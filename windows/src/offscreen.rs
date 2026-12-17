@@ -31,6 +31,25 @@ pub fn offscreen_config() -> &'static OffscreenConfig {
 }
 
 const SCREEN_PX: f32 = 160.0;
+
+// The last margin that was good (check_config).
+static mut g_good_margin: f32 = 0.0;
+
+// After every config apply (config::check_values): the bubble's centre is kept margin in from each edge, so a
+// margin past half the screen (or not a number) puts the range backwards: clamp panics when drawing. Logs it and
+// keeps the last good one.
+pub fn check_config() {
+    unsafe {
+        let cfg = g_offscreen_config.assume_init_mut();
+        if cfg.margin.is_finite() && cfg.margin >= 0.0 && cfg.margin <= SCREEN_PX * 0.5 {
+            g_good_margin = cfg.margin;
+        }
+        else {
+            err!("[OffscreenConfig] margin = {} must be 0 to {} (half the screen), keeping {}", cfg.margin, SCREEN_PX * 0.5, g_good_margin);
+            cfg.margin = g_good_margin;
+        }
+    }
+}
 // Player sprites are 8 pixels square.
 const SPRITE_PX: f32 = 8.0;
 

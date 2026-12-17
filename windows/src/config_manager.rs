@@ -309,6 +309,9 @@ impl ConfigManager {
         for file in files.iter_mut() {
             apply_file(registrations, variants, file);
         }
+
+        // Road Toads: values that parse but would break something are checked after every apply.
+        crate::config::check_values();
     }
 
     /// True when every `k:v` in a `&`-joined variant list is currently set.

@@ -110,6 +110,12 @@ pub fn init_config_watcher() {
     }
 }
 
+// After every apply (ConfigManager::apply_all): values that parse but would break something (a panic, say) are
+// logged and put back to the last good value. One line per value that needs it; most need nothing.
+pub fn check_values() {
+    crate::offscreen::check_config();
+}
+
 // Once per frame: reloads changed files.
 pub fn tick() {
     unsafe {
