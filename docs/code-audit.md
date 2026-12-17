@@ -4,8 +4,9 @@
 
 **Status:** 1, 2, 3, 5 and 6 fixed (with the player state refactor: `docs/players-plan.md`, steps 6 and 7). 4: a
 networked game's pause menu has no Lobby and the local restart refuses online (leaving a session is an online
-decision, step 9). Smaller issues: the offscreen margin is checked (`config::check_values`). Open: the
-others.
+decision, step 9). Smaller issues: the offscreen margin is checked (`config::check_values`); the tick count
+stands still while paused, so recordings line up (needs checking by hand: it needs a real keyboard). Open: the two
+SFX volumes (a decision: which gain is right).
 
 **Fix push resolution and countdown joins first.** All three gameplay bugs below reproduced in the
 non-Steam client. They can change who wins even when every peer agrees on every frame. Before exposing

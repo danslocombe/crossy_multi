@@ -387,10 +387,23 @@ fn main() {
 
             // Drawing doesn't change state, so several ticks can run per drawn frame.
             let tick_block = timed_block!("Tick");
+            // Whether the count moved on this frame (captures are of game ticks).
+            let mut ticked = false;
             for _ in 0..ticks_per_frame {
-                tick += 1;
+                // The count is the game's ticks: while it's paused (the pause menu's open) the client ticks the menu
+                // but the count stands still, so scripted presses and recordings line up with the game, not the
+                // clock. (A recording saved a pause as idle ticks, and played back the game ran on through them; a
+                // scene played in the game lost the presses due while paused.)
+                let paused = client.pause.is_some();
+                if !paused {
+                    tick += 1;
+                    ticked = true;
+                }
                 scripted_input::set_tick(tick);
                 client.tick();
+                if paused {
+                    continue;
+                }
 
                 if scene::playing() {
                     scene::after_tick(tick, &mut client);
@@ -516,7 +529,7 @@ fn main() {
                 }
 
                 // Before the console so log lines don't end up in captures.
-                if launch_args.should_capture(tick) {
+                if ticked && launch_args.should_capture(tick) {
                     // Text and shapes wait in raylib's batch: draw them before reading the screen back.
                     raylib_sys::rlDrawRenderBatchActive();
                     capture_frame(&launch_args, tick, &framebuffer);
