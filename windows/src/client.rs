@@ -869,8 +869,8 @@ impl Client {
         Some(ReflectionScene { texture: target.texture, margin: margin as f32 })
     }}
 
-    // In a networked game: that it's waiting for a peer, or that one's gone (NetGame::screen_message), in wobbling
-    // letters near the top of the screen.
+    // In a networked game: that it's waiting for a peer, or that one's gone (NetGame::screen_message), in small
+    // wobbling letters above the middle of the screen (clear of the countdown's numbers, which are in the middle).
     fn draw_net_message(&self) {
         let Some(net) = self.net.as_ref() else {
             return;
@@ -878,13 +878,13 @@ impl Client {
         let Some(message) = net.screen_message() else {
             return;
         };
-        let (headline, line) = match message {
-            crate::net_game::NetMessage::Waiting => ("WAITING", "FOR A PEER"),
-            crate::net_game::NetMessage::Disconnected => ("PEER", "DISCONNECTED"),
+        let text = match message {
+            crate::net_game::NetMessage::Waiting => "WAITING
+FOR A PEER",
+            crate::net_game::NetMessage::Disconnected => "PEER
+DISCONNECTED",
         };
-        let y = 6.0;
-        crate::wobble_font::FONT_BLOB.draw_centered(headline, 80.0, y, self.t);
-        crate::wobble_font::FONT_SMALL.draw_centered(line, 80.0, y + crate::wobble_font::FONT_BLOB.height() + 3.0, self.t);
+        crate::wobble_font::FONT_SMALL.draw_centered(text, 80.0, 36.0, self.t);
     }
 
     // Where an entity meets the ground (world y), to reflect it about: the bottom of its tile, or a player's feet.
