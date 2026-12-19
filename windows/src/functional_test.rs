@@ -286,6 +286,8 @@ struct Snapshot {
     // The crowd in the stands (PropController: made for each round).
     spectators: usize,
     crowns: usize,
+    // A networked game's message on screen (NetGame::screen_message), if any.
+    net_message: Option<&'static str>,
 }
 
 // Which framebuffer a capture saves: the 160x160 game (pixel) or the window's image after the screen shader
@@ -551,6 +553,14 @@ fn state_name(fst: &CrossyRulesetFST) -> &'static str {
     }
 }
 
+fn net_message_name(client: &Client) -> Option<&'static str> {
+    let net = client.net.as_ref()?;
+    match net.screen_message()? {
+        crate::net_game::NetMessage::Waiting => Some("waiting"),
+        crate::net_game::NetMessage::Disconnected => Some("disconnected"),
+    }
+}
+
 fn play_name(play: PlayState) -> &'static str {
     match play {
         PlayState::Waiting => "Waiting",
@@ -644,6 +654,7 @@ fn take_snapshot(client: &Client, controllers: usize) -> Snapshot {
         corpses: client.entities.corpses.inner.len(),
         spectators: client.entities.spectators.inner.len(),
         crowns: client.entities.crowns.inner.len(),
+        net_message: net_message_name(client),
     }
 }
 
@@ -827,6 +838,7 @@ fn snapshot_json(tick: i64, s: &Snapshot) -> Value {
         "corpses": s.corpses,
         "spectators": s.spectators,
         "crowns": s.crowns,
+        "net_message": s.net_message,
     })
 }
 

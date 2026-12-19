@@ -58,6 +58,20 @@ const STATUS_INTERVAL: u64 = 120;
 
 const MS_PER_TICK: f32 = 1000.0 / 60.0;
 
+// What the screen says about the network (NetGame::screen_message, drawn by Client::draw): waiting, once the game's
+// been held up this long waiting for a peer's inputs (a peer gone quiet is waited for until the disconnect timeout,
+// 5s); and for this long after a peer's removed.
+const WAITING_MESSAGE_AFTER_TICKS: u32 = 30;
+const DISCONNECTED_MESSAGE_TICKS: u64 = 3 * 60;
+
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum NetMessage {
+    // The game's held up waiting for a peer.
+    Waiting,
+    // A peer's gone (not heard from for the disconnect timeout): their players left.
+    Disconnected,
+}
+
 // F3 steps through these one-way delays (jitter a quarter of the delay).
 const LAG_PRESETS_MS: [u32; 5] = [0, 30, 60, 100, 150];
 
@@ -81,6 +95,10 @@ pub struct NetGame {
     logged_removed: [bool; MAX_PEERS],
     lost_session: bool,
     last_desyncs: u32,
+    // Updates in a row that didn't advance the game: it's waiting for a peer's inputs (screen_message).
+    stalled_updates: u32,
+    // Until this tick, the screen says a peer's gone (screen_message).
+    disconnected_until: u64,
 
     outgoing: Vec<(PeerId, Vec<u8>)>,
     gone: Vec<PlayerId>,
@@ -179,6 +197,8 @@ impl NetGame {
             logged_removed: [false; MAX_PEERS],
             lost_session: false,
             last_desyncs: 0,
+            stalled_updates: 0,
+            disconnected_until: 0,
             outgoing: Vec::new(),
             gone: Vec::new(),
             receive_buffer: vec![0; 64 * 1024],
@@ -197,7 +217,13 @@ impl NetGame {
         self.receive();
         self.deliver_held_in();
 
-        self.peer.update(inputs, &mut self.gone);
+        let result = self.peer.update(inputs, &mut self.gone);
+        if result.advanced {
+            self.stalled_updates = 0;
+        }
+        else {
+            self.stalled_updates += 1;
+        }
 
         self.peer.drain_outgoing(&mut self.outgoing);
         let mut outgoing = std::mem::take(&mut self.outgoing);
@@ -425,6 +451,7 @@ impl NetGame {
         for p in 0..self.args.peers.len() {
             if p != self.local_peer && !self.logged_removed[p] && self.peer.session.lives()[p].is_removed() {
                 self.logged_removed[p] = true;
+                self.disconnected_until = self.tick + DISCONNECTED_MESSAGE_TICKS;
                 log_info(&format!("net: peer {} is gone (not heard from for {}s), its players left", p, self.peer.session.config.disconnect_timeout / 60));
             }
         }
@@ -472,6 +499,20 @@ impl NetGame {
     // and bots, which act on the present, and the map, which it generates ahead).
     pub fn mirror(&self, timeline: &mut Timeline) {
         timeline.show_state(self.peer.predicted());
+    }
+
+    // What to say on screen, if anything: waiting while the game's held up, else that a peer's gone for a while after.
+    pub fn screen_message(&self) -> Option<NetMessage> {
+        if self.peer.session.is_removed() {
+            return None;
+        }
+        if self.stalled_updates >= WAITING_MESSAGE_AFTER_TICKS {
+            return Some(NetMessage::Waiting);
+        }
+        if self.tick < self.disconnected_until {
+            return Some(NetMessage::Disconnected);
+        }
+        None
     }
 
     // A short line for the top of the window (main.rs, F2).

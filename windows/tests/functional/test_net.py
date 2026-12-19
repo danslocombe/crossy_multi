@@ -149,6 +149,18 @@ class NetLoopback(unittest.TestCase):
         self.assertGreater(net["frame"], run.ticks - 400, net)
         last_hop = run.last("hop", controller=1)
         self.assertGreater(last_hop["tick"], 8 * 60 + 360, last_hop)
+        # The screen says so: waiting while it's held up (from half a second in), then that a peer's gone, then nothing.
+        self.assertIsNone(run.state_at(8 * 60 - 1)["net_message"])
+        self.assertEqual(run.state_at(8 * 60 + 60)["net_message"], "waiting")
+        removed = None
+        for state in run.data["states"]:
+            if state["tick"] > 8 * 60 and state["net_message"] == "disconnected":
+                removed = state["tick"]
+                break
+        self.assertIsNotNone(removed)
+        self.assertLess(removed, 8 * 60 + 360)
+        self.assertEqual(run.state_at(removed + 170)["net_message"], "disconnected")
+        self.assertIsNone(run.state_at(removed + 200)["net_message"])
         # Leaving isn't dying: the stopped machine's player goes without a corpse (the client used to play a death
         # for anyone gone from the game). Nobody dies between the stop and a second after the removal.
         for state in run.data["states"]:

@@ -47,6 +47,7 @@ mod audio;
 mod bot_config;
 mod antenna;
 mod offscreen;
+mod wobble_font;
 mod rope;
 mod grass;
 mod wear;
