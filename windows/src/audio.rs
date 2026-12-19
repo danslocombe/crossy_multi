@@ -70,7 +70,7 @@ fn load_sfx(filename: &str, base_volume: f32) {
 pub fn update_volumes() {
     unsafe {
         for (_k, v) in SFX.assume_init_ref() {
-            raylib_sys::SetSoundVolume(v.sound, v.base_volume * g_sfx_volume * 0.5);
+            raylib_sys::SetSoundVolume(v.sound, v.base_volume * g_sfx_volume);
         }
     }
 }
