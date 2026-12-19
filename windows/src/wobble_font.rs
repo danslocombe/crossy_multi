@@ -6,11 +6,6 @@ use crossy_multi_core::math::V2;
 
 use crate::sprites::get_sprite;
 
-pub const FONT_BLOB : WobbleFont = WobbleFont {
-    font_spr_0: "font_blob",
-    font_spr_1: "font_blob_2",
-};
-
 pub const FONT_SMALL : WobbleFont = WobbleFont {
     font_spr_0: "font_small",
     font_spr_1: "font_small_2",

@@ -111,8 +111,6 @@ pub fn init_sprites() {
 
         load_frames("spr_font_linsenn_m5x7_numbers.png", Some(10));
         // Letters A to Z (wobble_font.rs), two frames of each.
-        load_frames("spr_font_blob.png", Some(26));
-        load_frames("spr_font_blob_2.png", Some(26));
         load_frames("spr_font_small.png", Some(26));
         load_frames("spr_font_small_2.png", Some(26));
 
