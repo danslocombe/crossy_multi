@@ -79,11 +79,8 @@ pub struct PathDescr {
     pub wall_width : u32,
 }
 
-// How far above the top of the screen (the rules' screen_y) the map is generated, in rows. Map reads never
-// generate: Sim::tick generates this far ahead after each tick (Map::generate_ahead), and everything that
-// reads the map (the simulation, the client, bots) must stay within it. Players move at most a row per hop and the
-// screen only follows them, so a tick's reads move by much less than a row; the margin is for the furthest reader:
-// the client reads about 13 rows above its camera (cars and logs near the screen, up a road or river's rows), and
+// How far above the top of the screen (the rules' screen_y) the map is generated, in rows.
+// The client reads about 13 rows above its camera (cars and logs near the screen, up a road or river's rows), and
 // its camera pans down from up to 44 rows above the start before a round (CAMERA_MAX_ROWS_ABOVE_SCREEN).
 pub const GENERATE_AHEAD_ROWS : i32 = 64;
 
@@ -121,9 +118,6 @@ struct MapRound {
     rows : Vec<MapRow>,
 }
 
-// The level for every round of a game, generated from the seed as far as Map::generate_ahead has been asked to
-// go. Reading it never generates (it's plain data, &self), so the simulation, the client and bots can all read it
-// freely; only Sim, which owns it, generates more, between ticks.
 #[derive(Clone, Debug)]
 pub struct Map {
     seed : u32,
@@ -174,7 +168,6 @@ impl Map {
         round.rows.get((LEVEL_BOTTOM_Y - y) as usize)
     }
 
-    // The row at y, reporting a read of a row that isn't generated: that's a bug (see GENERATE_AHEAD_ROWS).
     fn map_row(&self, round_id : u8, y : i32) -> Option<&MapRow> {
         let row = self.try_map_row(round_id, y);
         if row.is_none() {

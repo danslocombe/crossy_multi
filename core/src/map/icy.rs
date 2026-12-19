@@ -151,15 +151,12 @@ pub fn verify_ice(block_map: &BlockMap) -> bool {
     }
 
     let mut timeout = 8;
-    let mut iter = 0;
     while timeout > 0 {
-        //println!("At Iter {}", iter);
         //for node in &nodes {
         //    println!("{:?}", node);
         //}
         ////println!("---------");
         timeout -= 1;
-        iter += 1;
 
         let mut projected_positions: Vec<(CoordPos, Input)> = Vec::new();
         for node in &nodes {
