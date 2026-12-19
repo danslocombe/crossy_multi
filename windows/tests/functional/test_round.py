@@ -21,6 +21,9 @@ class CarDeath(unittest.TestCase):
     def test_run_over_on_the_road(self):
         run = rt.run("car_death.rtt")
         self.assertEqual(run.rows(1)[4], "Road")
+        # The round's crowd is there from the start, though start_round fast-forwards to it (it used to be made only
+        # when the client saw the countdown start).
+        self.assertGreater(run.state_at(1)["spectators"], 0)
 
         death, hop = death_during_hop(self, run, 1)
         self.assertEqual(death["cause"], "road")

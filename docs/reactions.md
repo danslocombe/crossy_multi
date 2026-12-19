@@ -112,10 +112,10 @@ in `policy`; its effects go in `react_to_event`.
 
 ## Later
 
-- No effect compares states any more. What still compares committed rules states from tick to tick
-  (`StateTransition`) rebuilds the scene rather than playing an effect: props (spectators, stands) cleared and
-  made for a round, and the camera snapping to a new round's start. Committed states never change, so that's safe
-  under rollback; it could move to events too if it ever needs to.
+- No effect compares states any more. The props (foliage, the stands and the crowd) follow the committed state
+  every tick (`PropScene`: made afresh when it's in another round or lobby than they were made for), so a
+  fast-forward (`goto`, `start_round`) or a window joining late gets them too. The only thing still comparing
+  committed rules states tick to tick (`StateTransition`) is the camera snapping to a new round's start.
 - Late speculative reactions: skip when too late (a remote player's hop is predicted only once their input
   arrives, a few frames in the past).
 - Withdrawing a speculative reaction that turned out wrong: the committed pass can see which fired keys never

@@ -2,7 +2,7 @@ use raylib_sys::Color;
 use strum::IntoEnumIterator;
 use strum_macros::EnumIter;
 
-use crossy_multi_core::{crossy_ruleset::RulesState, map::{Map, RowType}, math::V2, CoordPos, PlayerId, Pos};
+use crossy_multi_core::{crossy_ruleset::{CrossyRulesetFST, RulesState}, map::{Map, RowType}, math::V2, CoordPos, PlayerId, Pos};
 use froggy_rand::{FroggyGenArgs, FroggyRand};
 
 use fields_iter::FieldsInspect;
@@ -75,13 +75,35 @@ pub fn props_config() -> &'static PropsConfig {
     unsafe { g_props_config.assume_init_ref() }
 }
 
-use crate::{client::StateTransition, player_local::{PlayerLocal, Skin}, raft::RaftSail, sprites};
+use crate::{player_local::{PlayerLocal, Skin}, raft::RaftSail, sprites};
 use crossy_multi_core::skin::PlayerSkin;
 
+// What the props are made for: a round (the stands and the crowd, and foliage along the way), or a game's lobby
+// (foliage), which the winner and all-left screens are on too.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum PropScene {
+    Lobby { game_id: u32 },
+    Round { game_id: u32, round_id: u8 },
+}
+
+impl PropScene {
+    pub fn of(rules_state: &RulesState) -> Self {
+        match &rules_state.fst {
+            CrossyRulesetFST::RoundWarmup(_) | CrossyRulesetFST::Round(_) | CrossyRulesetFST::RoundCooldown(_) => {
+                PropScene::Round { game_id: rules_state.game_id, round_id: rules_state.fst.get_round_id() }
+            }
+            CrossyRulesetFST::Lobby { .. } | CrossyRulesetFST::EndWinner(_) | CrossyRulesetFST::EndAllLeft(_) => {
+                PropScene::Lobby { game_id: rules_state.game_id }
+            }
+        }
+    }
+}
+
 pub struct PropController {
+    // Foliage is made for rows down from here (rows come on screen from the top).
     gen_to : i32,
-    last_generated_round: i32,
-    last_generated_game: i32,
+    // What the props are made for, if anything yet.
+    made_for: Option<PropScene>,
     pub t: i32,
 }
 
@@ -89,8 +111,7 @@ impl PropController {
     pub fn new() -> Self {
         Self {
             gen_to: 20,
-            last_generated_game: -1,
-            last_generated_round: -1,
+            made_for: None,
             t: 0,
         }
     }
@@ -127,7 +148,10 @@ impl PropController {
         (stand_left_pos, stand_right_pos)
     }
 
-    pub fn tick(&mut self, rules_state: &RulesState, map: &Map, entities: &mut EntityManager, transitions: &StateTransition, screen_y: i32) {
+    // rules_state: the committed frame's. The props follow it every tick: when it's in another round or lobby than
+    // they were made for (or none were made yet: a window joining, the game fast-forwarded by goto), they're made
+    // afresh. Not from changes seen tick to tick, which a fast-forward or a window joining late never sees.
+    pub fn tick(&mut self, rules_state: &RulesState, map: &Map, entities: &mut EntityManager, screen_y: i32) {
         self.t += 1;
 
         let round_id = rules_state.fst.get_round_id() as i32;
@@ -135,76 +159,87 @@ impl PropController {
 
         let rand = FroggyRand::from_hash((map.get_seed(), (round_id, game_id)));
 
-        if (transitions.into_lobby) {
+        let scene = PropScene::of(rules_state);
+        if self.made_for != Some(scene) {
             entities.clear_round_entities();
-            //_ = Self::create_stands(entities);
-        }
-        if (transitions.into_winner) {
-            entities.clear_round_entities();
-        }
-
-        if (transitions.into_round_warmup) {
-            entities.clear_round_entities();
-            crate::console::info(&format!("PropController Resetting, gameid {} roundid {}", game_id, round_id));
-
-            self.last_generated_game = game_id;
-            self.last_generated_round = round_id;
-
+            self.made_for = Some(scene);
             self.gen_to = 20;
-
-            let (stand_left_pos, stand_right_pos) = Self::create_stands(entities);
-
-            let props = props_config();
-            let prob_stands = props.spectator_stands_chance;
-            let ymin = stand_left_pos.y as f32 * 8.0 + 8.0;
-            for ix in 0..4 {
-                for iy in 0..4 {
-                    let x = stand_left_pos.x as f32 * 8.0 + ix as f32 * 8.0 + 4.0;
-                    let y = ymin + x / 2.0 + 4.0 + 8.0 * iy as f32;// + 2.0;
-                    Spectator::rand(rand, V2::new(x + 4.0, y), false, prob_stands, entities);
-                }
-            }
-
-            for ix in 0..4 {
-                for iy in 0..4 {
-                    let x = stand_right_pos.x as f32 * 8.0 + ix as f32 * 8.0 - 4.0;
-                    let y = ymin - 4.0 * ix as f32 + 16.0 + 8.0 * iy as f32;// + 2.0;
-                    Spectator::rand(rand, V2::new(x + 4.0, y), true, prob_stands, entities);
-                }
-            }
-
-            let prob_front = props.spectator_front_chance;
-            for iy in 0..7 {
-                // In front of left stand
-                let yy = 13.0 * 8.0 + iy as f32 * 8.0;
-                let xx = stand_left_pos.x as f32 * 8.0 + 4.0 * 8.0 + 8.0;
-                Spectator::rand(rand, V2::new(xx, yy), false, prob_front, entities);
-
-                // In front of right stand
-                let xx = 14.0 * 8.0;
-                Spectator::rand(rand, V2::new(xx, yy), true, prob_front, entities);
-            }
-
-            let prob_below = props.spectator_below_chance;
-            for ix in 0..5 {
-                for iy in 0..2 {
-                    let yy = 18.0 * 8.0 + iy as f32 * 8.0;
-
-                    // Below left stand
-                    let xx = stand_left_pos.x as f32 + ix as f32 * 8.0 - 8.0 + 4.0;
-                    Spectator::rand(rand, V2::new(xx, yy), false, prob_below, entities);
-
-                    // Below right stand
-                    let xx = 15.0 * 8.0 + ix as f32 * 8.0;
-                    Spectator::rand(rand, V2::new(xx, yy), true, prob_below, entities);
-                }
+            if let PropScene::Round { .. } = scene {
+                Self::create_crowd(rand, entities);
             }
         }
 
+        self.generate_foliage(rand, rules_state, map, entities);
+
+        let rows = map.get_row_view(rules_state.fst.get_round_id(), screen_y);
+        for row in &rows {
+            if let RowType::IcyRow(_icy_state) = &row.row.row_type {
+                if rand.gen_unit((self.t, row.y, "snow")) < particles_config().snowflake_spawn_chance {
+                    let x = rand.gen_unit((self.t, row.y, "x")) * 160.0;
+                    entities.snowflakes.create(Pos::Absolute(V2::new(x, row.y as f32 * 8.0 - 32.0)));
+                }
+            }
+        }
+    }
+
+    // A round's stands, and spectators in them, in front of them and below them.
+    fn create_crowd(rand: FroggyRand, entities: &mut EntityManager) {
+        let (stand_left_pos, stand_right_pos) = Self::create_stands(entities);
+
+        let props = props_config();
+        let prob_stands = props.spectator_stands_chance;
+        let ymin = stand_left_pos.y as f32 * 8.0 + 8.0;
+        for ix in 0..4 {
+            for iy in 0..4 {
+                let x = stand_left_pos.x as f32 * 8.0 + ix as f32 * 8.0 + 4.0;
+                let y = ymin + x / 2.0 + 4.0 + 8.0 * iy as f32;// + 2.0;
+                Spectator::rand(rand, V2::new(x + 4.0, y), false, prob_stands, entities);
+            }
+        }
+
+        for ix in 0..4 {
+            for iy in 0..4 {
+                let x = stand_right_pos.x as f32 * 8.0 + ix as f32 * 8.0 - 4.0;
+                let y = ymin - 4.0 * ix as f32 + 16.0 + 8.0 * iy as f32;// + 2.0;
+                Spectator::rand(rand, V2::new(x + 4.0, y), true, prob_stands, entities);
+            }
+        }
+
+        let prob_front = props.spectator_front_chance;
+        for iy in 0..7 {
+            // In front of left stand
+            let yy = 13.0 * 8.0 + iy as f32 * 8.0;
+            let xx = stand_left_pos.x as f32 * 8.0 + 4.0 * 8.0 + 8.0;
+            Spectator::rand(rand, V2::new(xx, yy), false, prob_front, entities);
+
+            // In front of right stand
+            let xx = 14.0 * 8.0;
+            Spectator::rand(rand, V2::new(xx, yy), true, prob_front, entities);
+        }
+
+        let prob_below = props.spectator_below_chance;
+        for ix in 0..5 {
+            for iy in 0..2 {
+                let yy = 18.0 * 8.0 + iy as f32 * 8.0;
+
+                // Below left stand
+                let xx = stand_left_pos.x as f32 + ix as f32 * 8.0 - 8.0 + 4.0;
+                Spectator::rand(rand, V2::new(xx, yy), false, prob_below, entities);
+
+                // Below right stand
+                let xx = 15.0 * 8.0 + ix as f32 * 8.0;
+                Spectator::rand(rand, V2::new(xx, yy), true, prob_below, entities);
+            }
+        }
+    }
+
+    // Foliage on the path rows (and the lobby's), for rows coming on screen: down to 32 rows above the rules' screen.
+    fn generate_foliage(&mut self, rand: FroggyRand, rules_state: &RulesState, map: &Map, entities: &mut EntityManager) {
+        let round_id = rules_state.fst.get_round_id();
         let gen_to_target = rules_state.fst.get_screen_y();
         //while (self.gen_to > gen_to_target - 4) {
         while (self.gen_to > gen_to_target - 32) {
-            let row = map.get_row(round_id as u8, self.gen_to);
+            let row = map.get_row(round_id, self.gen_to);
             match &row.row_type {
                 RowType::Path{wall_width} => {
                     for xu in *wall_width..(19-*wall_width) {
@@ -253,16 +288,6 @@ impl PropController {
             }
 
             self.gen_to -= 1;
-        }
-
-        let rows = map.get_row_view(rules_state.fst.get_round_id(), screen_y);
-        for row in &rows {
-            if let RowType::IcyRow(_icy_state) = &row.row.row_type {
-                if rand.gen_unit((self.t, row.y, "snow")) < particles_config().snowflake_spawn_chance {
-                    let x = rand.gen_unit((self.t, row.y, "x")) * 160.0;
-                    entities.snowflakes.create(Pos::Absolute(V2::new(x, row.y as f32 * 8.0 - 32.0)));
-                }
-            }
         }
     }
 }

@@ -283,6 +283,8 @@ struct Snapshot {
     // One per controller, None if it has no player.
     players: Vec<Option<PlayerSnapshot>>,
     corpses: usize,
+    // The crowd in the stands (PropController: made for each round).
+    spectators: usize,
     crowns: usize,
 }
 
@@ -640,6 +642,7 @@ fn take_snapshot(client: &Client, controllers: usize) -> Snapshot {
         title: client.title_screen.is_some(),
         players,
         corpses: client.entities.corpses.inner.len(),
+        spectators: client.entities.spectators.inner.len(),
         crowns: client.entities.crowns.inner.len(),
     }
 }
@@ -822,6 +825,7 @@ fn snapshot_json(tick: i64, s: &Snapshot) -> Value {
         "title": s.title,
         "players": players,
         "corpses": s.corpses,
+        "spectators": s.spectators,
         "crowns": s.crowns,
     })
 }

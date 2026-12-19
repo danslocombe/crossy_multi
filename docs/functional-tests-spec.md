@@ -153,7 +153,7 @@ startup.
         { "controller": 1, "player_id": 1, "pos": [7, 8], "on_log": false, "moving": false, "pushed_by": null,
           "play": "Playing", "wins": 0, "skin": "Frog" }
       ],
-      "corpses": 0, "crowns": 0 }
+      "corpses": 0, "crowns": 0, "spectators": 30 }
   ]
 }
 ```

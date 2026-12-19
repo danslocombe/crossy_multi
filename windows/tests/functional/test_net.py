@@ -165,6 +165,10 @@ class NetLoopback(unittest.TestCase):
         self.assertEqual([e["state"] for e in after_stop], ["EndAllLeft", "Lobby"], after_stop)
         self.assertLess(after_stop[0]["tick"], 8 * 60 + 360, after_stop)
         self.assertGreater(run.last("hop", controller=1)["tick"], after_stop[1]["tick"])
+        # The round's crowd went with it: the all-left screen is the lobby (it used to keep the crowd on it).
+        self.assertGreater(run.state_at(after_stop[0]["tick"] - 1)["spectators"], 0)
+        for tick in range(after_stop[0]["tick"], after_stop[1]["tick"] + 1):
+            self.assertEqual(run.state_at(tick)["spectators"], 0, tick)
 
     def test_losing_the_coordinator_falls_back_to_a_local_lobby(self):
         # This window is peer 1; the coordinator's machine (peer 0, a bot) stops dead 8 seconds in. There's no host

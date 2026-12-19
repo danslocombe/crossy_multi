@@ -554,7 +554,6 @@ impl Client {
             &committed.rules_state,
             self.timeline.map(),
             &mut self.entities,
-            &transitions,
             self.camera.y as i32 / 8);
 
         sync_outfit_switchers(&committed.rules_state.fst, &mut self.entities.outfit_switchers);
@@ -1675,40 +1674,15 @@ pub fn committed_state<'a>(timeline: &'a Timeline, net: &'a Option<NetGame>) -> 
 
 #[derive(Default)]
 pub struct StateTransition {
-    pub into_lobby: bool,
-    pub into_round_warmup: bool,
+    // The committed rules state went into a round this tick (the camera snaps to its start).
     pub into_round: bool,
-    pub into_round_cooldown: bool,
-    pub into_winner: bool,
-
-    pub leaving_lobby: bool,
 }
 
 impl StateTransition {
     pub fn new(current: &CrossyRulesetFST, prev: &Option<CrossyRulesetFST>) -> Self {
-        let mut transitions = Self::default();
-        transitions.into_lobby =
-            matches!(current, CrossyRulesetFST::Lobby { .. })
-            && !matches!(prev, Some(CrossyRulesetFST::Lobby { .. }));
-        transitions.leaving_lobby =
-            !matches!(current, CrossyRulesetFST::Lobby { .. })
-            && matches!(prev, Some(CrossyRulesetFST::Lobby { .. }));
-
-        transitions.into_round_warmup =
-            matches!(current, CrossyRulesetFST::RoundWarmup { .. })
-            && !matches!(prev, Some(CrossyRulesetFST::RoundWarmup { .. }));
-        transitions.into_round =
-            matches!(current, CrossyRulesetFST::Round { .. })
-            && !matches!(prev, Some(CrossyRulesetFST::Round { .. }));
-        transitions.into_round_cooldown =
-            matches!(current, CrossyRulesetFST::RoundCooldown { .. })
-            && !matches!(prev, Some(CrossyRulesetFST::RoundCooldown { .. }));
-        transitions.into_winner =
-            matches!(current, CrossyRulesetFST::EndWinner { .. })
-            && !matches!(prev, Some(CrossyRulesetFST::EndWinner { .. }));
-
-
-        transitions
+        Self {
+            into_round: matches!(current, CrossyRulesetFST::Round { .. }) && !matches!(prev, Some(CrossyRulesetFST::Round { .. })),
+        }
     }
 }
 
