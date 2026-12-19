@@ -151,3 +151,60 @@ fn joining_during_the_countdown_waits_for_the_next_lineup() {
         assert_eq!(pos.y, 16, "{:?}", id);
     }
 }
+
+// A game of `players` (bypassing the lobby) ticked until its rules are in the phase `in_phase` says.
+fn game_in(players : u8, in_phase : fn(&CrossyRulesetFST) -> bool) -> Sim {
+    let mut config = GameConfig::default();
+    config.bypass_lobby = true;
+    config.invincible = true;
+    let mut state = GameState::new(config);
+    for i in 0..players {
+        state = state.add_player(PlayerId(i), Pos::new_coord(5 + i as i32 * 2, 8));
+    }
+    let mut sim = Sim::new(state, Map::new("leave_phases"));
+    for _ in 0..3000 {
+        if in_phase(&sim.state.rules_state.fst) {
+            return sim;
+        }
+        sim.tick(PlayerInputs::default());
+    }
+    panic!("never got there: {:?}", sim.state.rules_state.fst);
+}
+
+fn in_warmup(fst : &CrossyRulesetFST) -> bool {
+    matches!(fst, RoundWarmup(_))
+}
+
+fn in_round(fst : &CrossyRulesetFST) -> bool {
+    matches!(fst, Round(_))
+}
+
+fn leave(sim : &mut Sim, id : PlayerId) {
+    let mut inputs = PlayerInputs::default();
+    inputs.leaves.push(id);
+    sim.tick(inputs);
+}
+
+// Someone leaving in a game: with enough players left it goes on, without it goes back to the lobby at once (through
+// the all-left screen), whatever the phase. It used to be checked only in a round, so a countdown ran on to "go"
+// with one player left.
+#[test]
+fn a_game_goes_on_after_a_leave_while_it_has_enough_players() {
+    let phases : [fn(&CrossyRulesetFST) -> bool; 2] = [in_warmup, in_round];
+    for in_phase in phases {
+        let mut sim = game_in(3, in_phase);
+        leave(&mut sim, PlayerId(2));
+        assert!(in_phase(&sim.state.rules_state.fst), "{:?}", sim.state.rules_state.fst);
+
+        let mut sim = game_in(2, in_phase);
+        leave(&mut sim, PlayerId(1));
+        assert!(matches!(sim.state.rules_state.fst, EndAllLeft(_)), "{:?}", sim.state.rules_state.fst);
+    }
+
+    // The cooldown: a round over, its last tick due, with only one player left.
+    let mut sim = game_in(2, in_round);
+    let round_state = RoundState { screen_y : 0, round_id : 1 };
+    sim.state.rules_state.fst = RoundCooldown(CooldownState { remaining_ticks : 30, round_state });
+    leave(&mut sim, PlayerId(1));
+    assert!(matches!(sim.state.rules_state.fst, EndAllLeft(_)), "{:?}", sim.state.rules_state.fst);
+}

@@ -251,6 +251,9 @@ impl CrossyRulesetFST
                 }
             },
             RoundWarmup(state) => {
+                if not_enough_players(player_states, game_config) {
+                    return end_all_left(player_states);
+                }
                 match state.remaining_ticks.checked_sub(1) {
                     Some(remaining_ticks) => {
                         // The last three seconds count down: 3, 2, 1 (seconds_left 2, 1, 0), then the round starts.
@@ -275,16 +278,8 @@ impl CrossyRulesetFST
                 }
             },
             Round(state) => {
-                if (player_states.count_populated() < game_config.minimum_players as usize)
-                {
-                    // No longer enough players in the game, because people left. Back on the lobby's map (round 0),
-                    // so whoever's left goes back to the lobby's line, as for the winner screen: left where they
-                    // were, they'd stand (or float on a log) in the round's rows, which a machine joining now has never
-                    // generated.
-                    reset_positions(player_states, ResetPositionTarget::LobbyPositions);
-                    set_wins(player_states, 0);
-                    set_play(player_states, PlayState::Playing);
-                    return EndAllLeft(EndAllLeftState::default());
+                if not_enough_players(player_states, game_config) {
+                    return end_all_left(player_states);
                 }
 
                 let mut new_state = state.clone();
@@ -306,6 +301,9 @@ impl CrossyRulesetFST
                 }
             },
             RoundCooldown(state) => {
+                if not_enough_players(player_states, game_config) {
+                    return end_all_left(player_states);
+                }
                 let mut new_state = state.clone();
                 new_state.round_state.screen_y = update_screen_y(new_state.round_state.screen_y, player_states);
                 if !game_config.invincible {
@@ -471,6 +469,23 @@ pub const SCREEN_Y_BUFFER : i32 = 6;
 
 // A player dies once they're more than this many rows below the bottom of the screen.
 pub const SCREEN_KILL_BUFFER : i32 = 4;
+
+// Fewer players in the game than it needs, because people left (a game only starts with enough). Waiting players
+// count: they're in the next lineup.
+fn not_enough_players(player_states : &PlayerIdMap<PlayerState>, game_config : &GameConfig) -> bool {
+    player_states.count_populated() < game_config.minimum_players as usize
+}
+
+// The game's over because too many left (in the countdown, a round or its cooldown): back to the lobby, through the
+// all-left screen. On the lobby's map (round 0), so whoever's left goes back to the lobby's line, as for the winner
+// screen: left where they were, they'd stand (or float on a log) in the round's rows, which a machine joining now has
+// never generated. Nobody wins.
+fn end_all_left(player_states : &mut PlayerIdMap<PlayerState>) -> CrossyRulesetFST {
+    reset_positions(player_states, ResetPositionTarget::LobbyPositions);
+    set_wins(player_states, 0);
+    set_play(player_states, PlayState::Playing);
+    EndAllLeft(EndAllLeftState::default())
+}
 
 // Every player's play.
 fn set_play(player_states : &mut PlayerIdMap<PlayerState>, play : PlayState) {

@@ -155,6 +155,31 @@ class NetLoopback(unittest.TestCase):
             if 8 * 60 <= state["tick"] <= 8 * 60 + 360 + 60:
                 self.assertEqual(state["corpses"], 0, state["tick"])
 
+    def test_the_other_machine_going_sends_a_two_player_game_back_to_the_lobby(self):
+        # Two machines, one player each: the bot's machine stops dead 8 seconds in (in the countdown). Once it's removed
+        # (the 5s timeout) there aren't enough players to go on, so the game goes back to the lobby at once (through
+        # the all-left screen; it used to run the countdown on to "go" first), and this window plays on there.
+        run = rt.run("net_loopback.rtt", extra_args=["-c", "net_stop 1 8"], tag="stop_two")
+        self.assertEqual(run.data["net"]["peers_removed"], [False, True, False, False], run.data["net"])
+        after_stop = [e for e in run.events("state") if e["tick"] > 8 * 60]
+        self.assertEqual([e["state"] for e in after_stop], ["EndAllLeft", "Lobby"], after_stop)
+        self.assertLess(after_stop[0]["tick"], 8 * 60 + 360, after_stop)
+        self.assertGreater(run.last("hop", controller=1)["tick"], after_stop[1]["tick"])
+
+    def test_losing_the_coordinator_falls_back_to_a_local_lobby(self):
+        # This window is peer 1; the coordinator's machine (peer 0, a bot) stops dead 8 seconds in. There's no host
+        # migration: after the timeout the session's over for this window, which goes back to a local game in the
+        # lobby. Its player joins again with their next press and plays on.
+        run = rt.run("net_loopback.rtt", extra_args=["--net", "1", "-c", "net_stop 0 8"], tag="lost_coordinator")
+        after_stop = [e for e in run.events("state") if e["tick"] > 8 * 60]
+        self.assertEqual([e["state"] for e in after_stop], ["Lobby"], after_stop)
+        fell_back = after_stop[0]["tick"]
+        self.assertLess(fell_back, 8 * 60 + 360)
+        self.assertEqual(run.first("leave", controller=1)["tick"], fell_back)
+        rejoined = [e for e in run.events("join", controller=1) if e["tick"] > fell_back]
+        self.assertEqual(len(rejoined), 1, run.events("join"))
+        self.assertGreater(run.last("hop", controller=1)["tick"], rejoined[0]["tick"])
+        self.assertEqual(run.data["states"][-1]["state"], "Lobby")
 
 @unittest.skipUnless(os.environ.get("RT_NET") == "1", "two real windows over UDP: set RT_NET=1")
 class NetWindows(unittest.TestCase):

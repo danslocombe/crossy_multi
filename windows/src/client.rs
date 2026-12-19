@@ -355,6 +355,23 @@ impl Client {
         }
     }
 
+    // A networked game whose session is over for this window (the coordinator's gone: there's no host migration; or
+    // the coordinator removed this window) falls back to a new local game in the lobby, where its players join again
+    // by pressing. True if it did.
+    fn leave_lost_session(&mut self) -> bool {
+        let Some(net) = self.net.as_ref() else {
+            return false;
+        };
+        if !net.peer.session.is_removed() {
+            return false;
+        }
+
+        crate::console::info("net: the session's over: back to a local lobby");
+        self.net = None;
+        self.goto_loby_seed(&crate::shitty_rand_seed(), Some(false));
+        true
+    }
+
     // A new local game in the lobby. Not in a networked game: its session would carry on over the new local game (a
     // different map from the simulation's, the controls lost), and leaving a session isn't built yet.
     pub fn goto_loby_seed(&mut self, seed: &str, bypass_lobby: Option<bool>) {
@@ -416,6 +433,7 @@ impl Client {
                 }
                 net.mirror(&mut self.timeline);
             }
+            self.leave_lost_session();
             crate::reactions::skip(self);
 
             return;
@@ -467,7 +485,10 @@ impl Client {
             net.mirror(&mut self.timeline);
             net_players = Some((PeerId(net.local_peer as u8), net.args.hops));
         }
-        else {
+        if self.leave_lost_session() {
+            return;
+        }
+        if self.net.is_none() {
             let _b = crate::timed_block!("TimelineTick");
             self.timeline.tick(inputs);
             // Whatever drove a player that's gone (left, drowned in the lobby, or turned away when full) is free.

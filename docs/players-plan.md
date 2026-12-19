@@ -119,9 +119,11 @@ mix of machines, with nothing a client can mispredict on screen.
      game they wait for (bots shoved each other less, so rounds ran longer; random players got no winner): 180s
      and 240s. Captures of every other scene identical, the lobby drowning's too.
 8. **Steam peer to peer transport** (see `docs/online-status.md`).
-9. **Online decisions**: pausing, disconnects, host migration, input delay, prediction window, leaving a session
-   (for now a networked game's pause menu has no Lobby and `Client::goto_loby_seed` refuses: it restarted the
-   local game under the session, audit 4).
+9. **Online decisions**: pausing, input delay, prediction window, leaving a session (for now a networked game's
+   pause menu has no Lobby and `Client::goto_loby_seed` refuses: it restarted the local game under the session,
+   audit 4). Decided: no host migration. A machine going: the game goes on if enough players are left, otherwise
+   back to the lobby (the countdown, round and cooldown all check). The coordinator going ends the session for the
+   others: each falls back to a local game in the lobby (`Client::leave_lost_session`).
 
 Steps 1-4 in order (each makes the next smaller); 5 anywhere; 8 after 3.
 
