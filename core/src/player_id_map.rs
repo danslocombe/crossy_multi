@@ -10,10 +10,11 @@ pub const MAX_PLAYERS : usize = 8;
 //
 // MAX_PLAYERS buckets of (id, value), found by looking through them. A player keeps their bucket while they're in
 // the map, a newcomer takes the first free one, and iteration is in bucket order: the order players step in, which
-// decides who wins when two hop into the same place on the same tick.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+// decides who wins when two hop into the same place on the same tick. A fixed array: no allocation, and Copy when
+// the values are (copying a GameState is a copy, which the bot search and rollback do a lot).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub struct PlayerIdMap<T> {
-    inner : Vec<Option<(PlayerId, T)>>,
+    inner : [Option<(PlayerId, T)>; MAX_PLAYERS],
 }
 
 impl<T> Default for PlayerIdMap<T> {
@@ -24,11 +25,7 @@ impl<T> Default for PlayerIdMap<T> {
 
 impl<T> PlayerIdMap<T> {
     pub fn new() -> Self {
-        let mut inner = Vec::with_capacity(MAX_PLAYERS);
-        for _ in 0..MAX_PLAYERS {
-            inner.push(None);
-        }
-        PlayerIdMap { inner }
+        PlayerIdMap { inner : [const { None }; MAX_PLAYERS] }
     }
 
     pub fn from_definition(definition : Vec<(PlayerId, T)>) -> Self {
