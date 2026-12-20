@@ -733,7 +733,7 @@ fn fidget(params : &BotParams, state : &GameState, map : &Map, player : &PlayerS
             continue;
         }
         if let Some(target) = map.try_apply_input(state.frame_id, &state.rules_state, &player.pos, input) {
-            if !ctx.occupied(target, Some(player.id), map) {
+            if !ctx.occupied(target, Some(player.id)) {
                 options[count] = (input, weight);
                 count += 1;
                 total += weight;

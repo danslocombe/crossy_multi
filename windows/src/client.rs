@@ -869,10 +869,11 @@ impl Client {
         Some(ReflectionScene { texture: target.texture, margin: margin as f32 })
     }}
 
-    // The flies minigame (core's flies.rs), in the world under the players: each toad's tongue (from where its sprite
-    // is to the end of the tiles it covers) and the flies (gliding as they step, buzzing about). From the view: where
-    // things are.
+    // The flies minigame (core's flies.rs), in the world under the players: each toad's tongue (out to the tiles it
+    // covers, or holding whatever's yanking them), the flies (gliding as they step, buzzing about) and the prize (on a
+    // leash in its holder's colour). From the view: where things are.
     fn draw_flies_world(&self) {
+        use crossy_multi_core::flies;
         let view = self.view();
         let CrossyRulesetFST::Flies(state) = &view.rules_state.fst else {
             return;
@@ -882,53 +883,73 @@ impl Client {
             if player.play != PlayState::Playing {
                 continue;
             }
-            let (tiles, count) = crossy_multi_core::flies::tongue_tiles(player, view.frame_id, &state.rules, &view.player_states, map);
-            if count == 0 {
-                continue;
-            }
-            let mut mouth = None;
-            for local in self.entities.players.inner.iter() {
-                if local.player_id == id {
-                    mouth = Some(local.pos * 8.0 + V2::new(4.0, 4.0));
-                }
-            }
-            let Some(mouth) = mouth else {
+            let Some(mouth) = self.flies_mouth(id) else {
                 continue;
             };
-            let tip = V2::new(tiles[count - 1].x as f32, tiles[count - 1].y as f32) * 8.0 + V2::new(4.0, 4.0);
-            unsafe {
-                raylib_sys::DrawLineEx(to_vector2(mouth), to_vector2(tip), 2.0, PINK);
-                raylib_sys::DrawCircleV(to_vector2(tip), 2.0, RED);
+            let mut yank = None;
+            if let crossy_multi_core::player::MinigamePlayer::Flies(flies_player) = &player.minigame {
+                yank = flies_player.yank;
+            }
+            match yank {
+                Some(yank) => match yank.by {
+                    // Yanked by a wall: their tongue's on it.
+                    None => draw_tongue(mouth, tile_centre(yank.anchor)),
+                    // By a toad: that toad's tongue's on them.
+                    Some(by) => {
+                        if let Some(by_mouth) = self.flies_mouth(by) {
+                            draw_tongue(by_mouth, mouth);
+                        }
+                    }
+                },
+                None => {
+                    if let Some(tip) = tongue_tip(player, mouth, view.frame_id, &state.prize, &view.player_states, map) {
+                        draw_tongue(mouth, tip);
+                    }
+                    else if let Some(tip) = hop_tongue_tip(player, mouth, view.frame_id, map) {
+                        draw_tongue(mouth, tip);
+                    }
+                }
             }
         }
 
-        for slot in 0..crossy_multi_core::flies::MAX_FLIES {
+        for slot in 0..flies::MAX_FLIES {
             let Some(fly) = state.flies[slot] else {
                 continue;
             };
             let t = fly.step_t(view.frame_id);
             let from = V2::new(fly.pos.x as f32, fly.pos.y as f32);
             let to = V2::new(fly.to.x as f32, fly.to.y as f32);
-            let buzz_t = (self.t + slot as i32 * 13) as f32;
-            let buzz = V2::new((buzz_t * 0.7).sin() * 1.2, (buzz_t * 0.53).cos() * 0.8);
-            let pos = (from + (to - from) * t) * 8.0 + V2::new(4.0, 3.0) + buzz;
-            let (x, y) = (pos.x.round() as i32, pos.y.round() as i32);
-            let (body, size) = if fly.golden { (YELLOW, 3) } else { (BLACK, 2) };
-            unsafe {
-                // Wings flicker up and down.
-                let wing_y = if (self.t / 2) % 2 == 0 { y - 2 } else { y - 1 };
-                raylib_sys::DrawPixel(x - 1, wing_y, WHITE);
-                raylib_sys::DrawPixel(x + size, wing_y, WHITE);
-                raylib_sys::DrawRectangle(x, y, size, size, body);
-                if fly.golden {
-                    raylib_sys::DrawPixel(x + 1, y + 1, ORANGE);
+            draw_fly(from + (to - from) * t, self.t + slot as i32 * 13, false);
+        }
+
+        // The prize glides from tile to tile over a hop's time.
+        let prize = &state.prize;
+        let t = (view.frame_id.saturating_sub(prize.moved_at) as f32 / crossy_multi_core::player::MOVE_TICKS as f32).min(1.0);
+        let from = V2::new(prize.from.x as f32, prize.from.y as f32);
+        let to = V2::new(prize.pos.x as f32, prize.pos.y as f32);
+        let pos = from + (to - from) * t;
+        if let Some(holder) = prize.holder {
+            if let (Some(mouth), Some(player)) = (self.flies_mouth(holder), view.get_player(holder)) {
+                unsafe {
+                    raylib_sys::DrawLineV(to_vector2(mouth + V2::new(0.0, 2.0)), to_vector2(pos * 8.0 + V2::new(4.0, 4.0)), Skin::from_enum(player.skin).color);
                 }
             }
         }
+        draw_fly(pos, self.t, true);
     }
 
-    // The flies minigame's scores (each toad's colour and count, along the top wall), its clock, and the golden fly's
-    // sudden death. Outcomes, from the committed frame.
+    // Where a toad's tongue comes from: the middle of their sprite.
+    fn flies_mouth(&self, id: crossy_multi_core::PlayerId) -> Option<V2> {
+        for local in self.entities.players.inner.iter() {
+            if local.player_id == id {
+                return Some(local.pos * 8.0 + V2::new(4.0, 4.0));
+            }
+        }
+        None
+    }
+
+    // The flies minigame's flies eaten (each toad's colour and count, along the top wall; the prize's holder with a
+    // golden pip), its clock, and OVERTIME. Outcomes, from the committed frame.
     fn draw_flies_hud(&self) {
         let committed = self.committed();
         let fst = &committed.rules_state.fst;
@@ -937,26 +958,37 @@ impl Client {
             return;
         }
 
+        let mut holder = None;
+        if let CrossyRulesetFST::Flies(state) = fst {
+            holder = state.prize.holder;
+        }
+
         let mut x = 3;
-        for (_, player) in committed.player_states.iter() {
+        for (id, player) in committed.player_states.iter() {
             if player.play != PlayState::Playing {
                 continue;
             }
             unsafe {
                 raylib_sys::DrawRectangle(x, 2, 5, 5, Skin::from_enum(player.skin).color);
             }
-            let end = draw_number(player.score as u32, x + 7, 0);
+            let mut end = draw_number(player.score as u32, x + 7, 0);
+            if holder == Some(id) {
+                unsafe {
+                    raylib_sys::DrawRectangle(end, 3, 3, 3, YELLOW);
+                }
+                end += 4;
+            }
             x = end + 5;
         }
 
         if let CrossyRulesetFST::Flies(state) = fst {
-            if state.golden_score.is_none() {
+            if state.overtime {
+                crate::wobble_font::FONT_SMALL.draw_centered("OVERTIME", 80.0, 22.0, self.t);
+            }
+            else {
                 let seconds = (state.remaining_ticks + TICKS_PER_SECOND - 1) / TICKS_PER_SECOND;
                 let width = number_width(seconds);
                 draw_number(seconds, 157 - width, 0);
-            }
-            else {
-                crate::wobble_font::FONT_SMALL.draw_centered("GOLDEN FLY", 80.0, 36.0, self.t);
             }
         }
     }
@@ -1108,10 +1140,10 @@ DISCONNECTED",
                 }
             }
 
-            // The flies arena: its walls and blocks.
+            // The flies arena: trees on its walls next to the room, and its pillars.
             if let RowType::Arena { blocks } = &row.row_type {
                 for x in 0..20 {
-                    if blocks & (1 << x) != 0 {
+                    if blocks & (1 << x) != 0 && arena_wall_shows(self.timeline.map(), x, y) {
                         sprites::draw("tree_top", 1, x as f32 * 8.0, y as f32 * 8.0);
                     }
                 }
@@ -1804,6 +1836,107 @@ impl StateTransition {
     pub fn new(current: &CrossyRulesetFST, prev: &Option<CrossyRulesetFST>) -> Self {
         Self {
             into_round: matches!(current, CrossyRulesetFST::Round { .. }) && !matches!(prev, Some(CrossyRulesetFST::Round { .. })),
+        }
+    }
+}
+
+// Whether a blocked tile of the flies arena is next to an open one (sideways or diagonally): the walls drawn.
+fn arena_wall_shows(map: &Map, x: i32, y: i32) -> bool {
+    for dy in -1..=1 {
+        for dx in -1..=1 {
+            if !map.arena_blocked(crossy_multi_core::CoordPos::new(x + dx, y + dy)) {
+                return true;
+            }
+        }
+    }
+    false
+}
+
+// Where a standing toad's tongue tip is drawn: going out smoothly between whole tiles (core's tongue_progress), or
+// where it's stopped (short of a wall or toad, or on the prize).
+fn tongue_tip(player: &crossy_multi_core::player::PlayerState, mouth: V2, frame_id: u32, prize: &crossy_multi_core::flies::Prize, player_states: &crossy_multi_core::player_id_map::PlayerIdMap<crossy_multi_core::player::PlayerState>, map: &Map) -> Option<V2> {
+    use crossy_multi_core::flies;
+    let tongue = flies::tongue(player, frame_id, prize, player_states, map);
+    let mut tiles = flies::tongue_progress(player, prize, frame_id);
+    let stopped = tongue.hit != flies::TongueHit::Nothing || (tongue.count as i32) < flies::tongue_length(player, prize, frame_id);
+    if stopped {
+        tiles = tongue.count as f32;
+    }
+    if tiles <= 0.0 {
+        return None;
+    }
+    Some(mouth + facing_step(player.facing)? * tiles)
+}
+
+// A tile's step the way a toad faces, in pixels.
+fn facing_step(facing: crossy_multi_core::Input) -> Option<V2> {
+    match facing {
+        crossy_multi_core::Input::Up => Some(V2::new(0.0, -8.0)),
+        crossy_multi_core::Input::Down => Some(V2::new(0.0, 8.0)),
+        crossy_multi_core::Input::Left => Some(V2::new(-8.0, 0.0)),
+        crossy_multi_core::Input::Right => Some(V2::new(8.0, 0.0)),
+        crossy_multi_core::Input::None => None,
+    }
+}
+
+// With tongue_out_on_landing, over a toad's own hop: their tongue growing from their mouth towards a tile ahead, on
+// the clock it'll have when they land (core's tongue_start_frame), up to that first tile. Not if that tile's a wall: it
+// won't be out.
+fn hop_tongue_tip(player: &crossy_multi_core::player::PlayerState, mouth: V2, frame_id: u32, map: &Map) -> Option<V2> {
+    use crossy_multi_core::flies;
+    if !flies::flies_config().tongue_out_on_landing {
+        return None;
+    }
+    let crossy_multi_core::player::MoveState::Moving(moving) = &player.move_state else {
+        return None;
+    };
+    if moving.push_info.pushed_by.is_some() {
+        return None;
+    }
+    let crossy_multi_core::Pos::Coord(target) = moving.target else {
+        return None;
+    };
+    if map.arena_blocked(target.apply_input(player.facing)) {
+        return None;
+    }
+    let step = facing_step(player.facing)?;
+    // They land on the tick after their hop's last.
+    let landing = frame_id + moving.remaining_ticks + 1;
+    let start = flies::tongue_start_frame(landing, true);
+    if frame_id <= start {
+        return None;
+    }
+    let progress = (frame_id - start) as f32 / flies::tongue_tile_ticks(1).max(1) as f32;
+    Some(mouth + step * progress.min(1.0))
+}
+
+fn tile_centre(tile: crossy_multi_core::CoordPos) -> V2 {
+    V2::new(tile.x as f32, tile.y as f32) * 8.0 + V2::new(4.0, 4.0)
+}
+
+// A flies minigame tongue, from a mouth to its tip.
+fn draw_tongue(mouth: V2, tip: V2) {
+    unsafe {
+        raylib_sys::DrawLineEx(to_vector2(mouth), to_vector2(tip), 2.0, PINK);
+        raylib_sys::DrawCircleV(to_vector2(tip), 2.0, RED);
+    }
+}
+
+// A fly at a tile position (fractional while it moves), buzzing about with t; the golden one bigger.
+fn draw_fly(tile_pos: V2, t: i32, golden: bool) {
+    let buzz_t = t as f32;
+    let buzz = V2::new((buzz_t * 0.7).sin() * 1.2, (buzz_t * 0.53).cos() * 0.8);
+    let pos = tile_pos * 8.0 + V2::new(4.0, 3.0) + buzz;
+    let (x, y) = (pos.x.round() as i32, pos.y.round() as i32);
+    let (body, size) = if golden { (YELLOW, 3) } else { (BLACK, 2) };
+    unsafe {
+        // Wings flicker up and down.
+        let wing_y = if (t / 2) % 2 == 0 { y - 2 } else { y - 1 };
+        raylib_sys::DrawPixel(x - 1, wing_y, WHITE);
+        raylib_sys::DrawPixel(x + size, wing_y, WHITE);
+        raylib_sys::DrawRectangle(x, y, size, size, body);
+        if golden {
+            raylib_sys::DrawPixel(x + 1, y + 1, ORANGE);
         }
     }
 }

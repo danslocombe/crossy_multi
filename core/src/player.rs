@@ -29,7 +29,7 @@ pub struct PlayerState {
 
     // The way they last hopped (Up to start with).
     pub facing: Input,
-    // Points in a minigame (flies caught); 0 outside one.
+    // Points in a minigame (flies: flies eaten, each a tile more tongue); 0 outside one.
     pub score: u16,
     // What only one minigame has.
     pub minigame: MinigamePlayer,
@@ -161,14 +161,9 @@ impl<'a> StepContext<'a> {
         self.rules_state.fst.get_round_id()
     }
 
-    // Whether a player's body is at pos (standing there or hopping there), or (in flies with tongue_blocks) their
-    // tongue, but ignore_id's. Only Playing players' bodies are on the board: the others are hidden and pass through
-    // everything.
-    pub fn occupied(&self, pos : Pos, ignore_id : Option<PlayerId>, map : &Map) -> bool {
-        if self.tongue_at(pos, ignore_id, map) {
-            return true;
-        }
-
+    // Whether a player's body is at pos (standing there or hopping there), but ignore_id's. Only Playing players'
+    // bodies are on the board: the others are hidden and pass through everything.
+    pub fn occupied(&self, pos : Pos, ignore_id : Option<PlayerId>) -> bool {
         for (id, player) in self.player_states.iter() {
             if Some(id) == ignore_id || player.play != PlayState::Playing {
                 continue;
@@ -185,39 +180,6 @@ impl<'a> StepContext<'a> {
             }
         }
 
-        false
-    }
-
-    // The flies minigame's rules, if this is a game of flies.
-    pub fn flies_rules(&self) -> Option<crate::flies::FliesRules> {
-        match &self.rules_state.fst {
-            CrossyRulesetFST::Flies(state) => Some(state.rules),
-            _ => None,
-        }
-    }
-
-    // In flies with tongue_blocks: whether a tongue (but ignore_id's) covers pos, so no other toad can go there.
-    pub fn tongue_at(&self, pos : Pos, ignore_id : Option<PlayerId>, map : &Map) -> bool {
-        let Some(rules) = self.flies_rules() else {
-            return false;
-        };
-        if !rules.tongue_blocks {
-            return false;
-        }
-        let Pos::Coord(tile) = pos else {
-            return false;
-        };
-        for (id, player) in self.player_states.iter() {
-            if Some(id) == ignore_id || player.play != PlayState::Playing {
-                continue;
-            }
-            let (tiles, count) = crate::flies::tongue_tiles(player, self.frame_id, &rules, self.player_states, map);
-            for i in 0..count {
-                if tiles[i] == tile {
-                    return true;
-                }
-            }
-        }
         false
     }
 
@@ -317,13 +279,13 @@ impl PlayerState {
             }
         }
 
-        // Flies: a hop that turns flicks the tongue out (Flick), and coming to a stop starts it growing (Stand).
+        // Flies: coming to a stop (a hop or a yank over) starts the tongue growing (with tongue_out_on_landing, it
+        // started during the move).
         if let MinigamePlayer::Flies(flies_player) = &mut new.minigame {
-            if start == MoveStart::Hop && input != self.facing {
-                flies_player.flick = Some(ctx.frame_id);
-            }
             if self.move_state != MoveState::Stationary && new.move_state == MoveState::Stationary {
-                flies_player.still_since = ctx.frame_id;
+                flies_player.tongue_start = crate::flies::tongue_start_frame(ctx.frame_id, true);
+                flies_player.tongue_spent = false;
+                flies_player.yank = None;
             }
         }
         if start == MoveStart::Hop {
@@ -345,7 +307,7 @@ impl PlayerState {
         }
 
         let to = map.try_apply_input(ctx.frame_id, ctx.rules_state, &from, dir)?;
-        if ctx.occupied(to, Some(self.id), map) {
+        if ctx.occupied(to, Some(self.id)) {
             return None;
         }
         Some(to)
@@ -372,10 +334,6 @@ impl PlayerState {
         let mut push_info = PushInfo::empty_at_frame(ctx.frame_id);
         let mut push = None;
         let new_pos = map.try_apply_input(ctx.frame_id, ctx.rules_state, &self.pos, input)?;
-        // Another toad's tongue is in the way (flies, with tongue_blocks).
-        if ctx.tongue_at(new_pos, Some(self.id), map) {
-            return None;
-        }
 
         for (id, other_player) in ctx.player_states.iter() {
             // Skip over self and players not in the round.

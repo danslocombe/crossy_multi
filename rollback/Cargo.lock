@@ -27,6 +27,8 @@ checksum = "34fb07aac3b9f547c7af8dc897dfe73c10847b6c71130c364bdd7891d979c816"
 name = "crossy_multi_core"
 version = "0.1.0"
 dependencies = [
+ "fields-iter",
+ "fields-iter-macros",
  "froggy-rand",
  "num-derive",
  "num-traits",
@@ -47,6 +49,25 @@ name = "deterministic-hash"
 version = "1.0.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "11277822c27bde750de02c5dc5159b91e88bf2661a2c1d98106f2fb1c5c6f590"
+
+[[package]]
+name = "fields-iter"
+version = "0.0.3"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "3edfbdc0f742f479dece939ba9c3999962c95d324849ae764dfcebd419fb884b"
+dependencies = [
+ "fields-iter-macros",
+]
+
+[[package]]
+name = "fields-iter-macros"
+version = "0.0.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "c0d7d1a714a91ae8b40f541b455eb63c84157511ec30bee8649ca8db27453412"
+dependencies = [
+ "quote",
+ "syn 1.0.109",
+]
 
 [[package]]
 name = "froggy-rand"
@@ -149,6 +170,17 @@ name = "smallvec"
 version = "1.16.6"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "3244542535d5de959d90ec55d1b5ff0fd2bb7b1310223907d5f11932847f7b59"
+
+[[package]]
+name = "syn"
+version = "1.0.109"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "72b64191b275b66ffe2469e8af2c1cfe3bafa67b529ead792a6d0160888b4237"
+dependencies = [
+ "proc-macro2",
+ "quote",
+ "unicode-ident",
+]
 
 [[package]]
 name = "syn"

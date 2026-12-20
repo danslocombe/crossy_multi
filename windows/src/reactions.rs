@@ -114,7 +114,9 @@ fn policy(event: &Event, local_peer: Option<PeerId>) -> Policy {
         | Event::GameWon { .. }
         | Event::BackToLobby
         | Event::FlyCaught { .. }
-        | Event::GoldenFly { .. } => Policy::Committed,
+        | Event::PrizeTaken { .. }
+        | Event::Yanked { .. }
+        | Event::Overtime => Policy::Committed,
     }
 }
 
@@ -269,8 +271,10 @@ fn react_to_event(frame: &Frame, event: &Event, effects: &mut Effects) {
             effects.visual_effects.screenshake();
             reset_players(effects);
         }
-        Event::FlyCaught { player, pos, golden } => react_to_fly_caught(frame, *player, *pos, *golden, effects),
-        Event::GoldenFly { .. } => {
+        Event::FlyCaught { player, pos } => react_to_fly_caught(frame, *player, *pos, effects),
+        Event::PrizeTaken { player, from, pos } => react_to_prize_taken(frame, *player, *from, *pos, effects),
+        Event::Yanked { player, from, .. } => react_to_yank(frame, *player, *from, effects),
+        Event::Overtime => {
             effects.visual_effects.noise();
             effects.visual_effects.screenshake();
             audio::play("countdown_go");
@@ -368,26 +372,54 @@ fn react_to_join(frame: &Frame, id: PlayerId, effects: &mut Effects) {
     }
 }
 
-// The flies minigame: a player catches a fly: a pop of dust in their colour where it was, and a sound (the golden one:
-// a flash and a shake too).
-fn react_to_fly_caught(frame: &Frame, id: PlayerId, pos: crossy_multi_core::CoordPos, golden: bool, effects: &mut Effects) {
+// The flies minigame: a player eats a fly: a pop of dust in their colour where it was, and a sound.
+fn react_to_fly_caught(frame: &Frame, id: PlayerId, pos: crossy_multi_core::CoordPos, effects: &mut Effects) {
     let Some(entity) = player_entity(effects.players, id) else {
         return;
     };
     let color = entity.skin.color;
     rumble(effects, id);
     audio::play("menu_click");
-    let centre = V2::new(pos.x as f32, pos.y as f32) * 8.0 + V2::new(4.0, 4.0);
     let rand = FroggyRand::from_hash((id.0, frame.next.frame_id, "fly"));
     let particles = crate::entities::particles_config();
     for i in 0..particles.hop_dust_count * 2 {
-        create_dust(rand.subrand(i), effects.dust, particles.hop_dust_offset, centre, color);
+        create_dust(rand.subrand(i), effects.dust, particles.hop_dust_offset, tile_centre(pos), color);
     }
-    if golden {
-        effects.visual_effects.whiteout();
-        effects.visual_effects.screenshake();
-        audio::play("win");
+}
+
+// A player takes the prize: a burst of dust in their colour where it was, a shake and a sound; stolen from someone,
+// they rumble too.
+fn react_to_prize_taken(frame: &Frame, id: PlayerId, from: Option<PlayerId>, pos: crossy_multi_core::CoordPos, effects: &mut Effects) {
+    let Some(entity) = player_entity(effects.players, id) else {
+        return;
+    };
+    let color = entity.skin.color;
+    rumble(effects, id);
+    if let Some(from) = from {
+        rumble(effects, from);
     }
+    effects.visual_effects.screenshake();
+    audio::play("join");
+    let rand = FroggyRand::from_hash((id.0, frame.next.frame_id, "prize"));
+    let particles = crate::entities::particles_config();
+    for i in 0..particles.hop_dust_count * 3 {
+        create_dust(rand.subrand(i), effects.dust, particles.hop_dust_offset, tile_centre(pos), color);
+    }
+}
+
+// A tongue yanks a player: a puff of dust where they were, a rumble and a sound.
+fn react_to_yank(frame: &Frame, id: PlayerId, from: crossy_multi_core::CoordPos, effects: &mut Effects) {
+    rumble(effects, id);
+    audio::play("push");
+    let rand = FroggyRand::from_hash((id.0, frame.next.frame_id, "yank"));
+    let particles = crate::entities::particles_config();
+    for i in 0..particles.hop_dust_count {
+        create_dust(rand.subrand(i), effects.dust, particles.hop_dust_offset, tile_centre(from), crate::WHITE);
+    }
+}
+
+fn tile_centre(tile: crossy_multi_core::CoordPos) -> V2 {
+    V2::new(tile.x as f32, tile.y as f32) * 8.0 + V2::new(4.0, 4.0)
 }
 
 // A player takes an outfit switcher's skin: their greeting in it, a shake, a flash and a sound. (The entity's skin

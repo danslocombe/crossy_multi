@@ -208,6 +208,12 @@ def format_event(e):
         detail = "won the game"
     elif t == "skin":
         detail = "skin %s" % e["skin"]
+    elif t == "fly":
+        detail = "ate a fly %s" % format_pos(e["pos"])
+    elif t == "prize":
+        detail = "took the prize %s%s" % (format_pos(e["pos"]), " from p%d" % e["from"] if e["from"] is not None else "")
+    elif t == "yank":
+        detail = "yanked %s->%s by %s" % (format_pos(e["from"]), format_pos(e["to"]), "p%d" % e["by"] if e["by"] is not None else "a wall")
     else:
         detail = t
     return "t=%-6d %s%s" % (e["tick"], who, detail)

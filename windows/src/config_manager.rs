@@ -9,10 +9,9 @@ use fields_iter::FieldsInspect;
 use crossy_multi_core::math::{AARectangle, V2};
 use crate::config_types::{ConfigColor, V3};
 
-pub struct ConfigRegistration {
-    pub name: String,
-    pub data: &'static mut dyn FieldsInspect,
-}
+// Road Toads: ConfigRegistration is core's (core/src/config.rs, as Crunda's core has it), so core can register its
+// own configs.
+pub use crossy_multi_core::config::ConfigRegistration;
 
 /// One ini file. `base` is the text on disk (or bundled into publish builds); `data` is
 /// the base with the in-game `ConfigEdit`s spliced into it, and is what gets applied.

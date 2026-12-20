@@ -38,11 +38,14 @@ pub enum Event {
     GameWon { player : PlayerId },
     // Back to the lobby after a game.
     BackToLobby,
-    // The flies minigame (flies.rs): a player catches a fly on pos (with their tongue or their body), the golden one
-    // too (which wins).
-    FlyCaught { player : PlayerId, pos : CoordPos, golden : bool },
-    // The flies minigame's time is up with a tie at `score`: the golden fly appears for the tied to race for.
-    GoldenFly { score : u16 },
+    // The flies minigame (flies.rs): a player eats a fly on pos (with their tongue or their body).
+    FlyCaught { player : PlayerId, pos : CoordPos },
+    // A player takes the prize, from where it was (from: who had it, None if it was loose).
+    PrizeTaken { player : PlayerId, from : Option<PlayerId>, pos : CoordPos },
+    // A tongue yanks a player from one tile to another: another player's (by), or their own reaching a wall (None).
+    Yanked { player : PlayerId, by : Option<PlayerId>, from : CoordPos, to : CoordPos },
+    // The time's up with the prize loose: the first to take it wins.
+    Overtime,
 }
 
 // Why the rules killed a player (crossy_ruleset::kill_cause).

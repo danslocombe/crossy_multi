@@ -88,6 +88,11 @@ pub const GENERATE_AHEAD_ROWS : i32 = 64;
 
 // The flies minigame's arena (flies.rs) is a round of the map of its own, under this id (no race gets this far).
 pub const ARENA_ROUND_ID : u8 = 255;
+// The arena's room, inclusive: 11 by 11 tiles, with walls (four tiles or more) round it.
+pub const ARENA_LEFT : i32 = 4;
+pub const ARENA_RIGHT : i32 = 14;
+pub const ARENA_TOP : i32 = 5;
+pub const ARENA_BOTTOM : i32 = 15;
 
 // The bottom of the level: rows below it are never generated (and asking for them is a bug).
 pub const LEVEL_BOTTOM_Y : i32 = SCREEN_SIZE;
@@ -495,8 +500,8 @@ impl MapRound {
         self.push_row(RowType::LobbyRiverBankLower, RowObstacles::None);
     }
 
-    // The flies arena: a room the size of the screen (rows 0 to 19), walls round it and four 2x2 blocks inside
-    // (ARENA_BLOCKS). Everything above it is wall too (generate_to_y).
+    // The flies arena: an 11x11 room in the middle of the screen (ARENA_LEFT..=ARENA_RIGHT, ARENA_TOP..=ARENA_BOTTOM),
+    // walled all round, with four pillars inside (ARENA_PILLARS). Everything above it is wall too (generate_to_y).
     fn generate_arena(&mut self) {
         // From the bottom of the level (y 20) up to the top of the screen (y 0).
         for y in (0..=LEVEL_BOTTOM_Y).rev() {
@@ -645,19 +650,21 @@ impl RowId {
 
 
 const ARENA_ALL_BLOCKS : u32 = (1 << SCREEN_SIZE) - 1;
-// Blocks in the arena as (x, y) of each 2x2 block's top left.
-const ARENA_BLOCKS : [(i32, i32); 4] = [(5, 5), (13, 5), (5, 13), (13, 13)];
+// The arena's pillars, single tiles: two tiles diagonally from the middle (9, 10).
+const ARENA_PILLARS : [(i32, i32); 4] = [(7, 8), (11, 8), (7, 12), (11, 12)];
 
-// The arena's blocks on row y: everything on its top and bottom rows (0 and 19) and below, its side walls (columns 0
-// and 19) and the blocks inside.
+// The arena's blocks on row y: everything outside the room, and the pillars.
 fn arena_blocks(y : i32) -> u32 {
-    if y <= 0 || y >= SCREEN_SIZE - 1 {
+    if y < ARENA_TOP || y > ARENA_BOTTOM {
         return ARENA_ALL_BLOCKS;
     }
-    let mut blocks = 1 | (1 << (SCREEN_SIZE - 1));
-    for (bx, by) in ARENA_BLOCKS {
-        if y == by || y == by + 1 {
-            blocks |= (1 << bx) | (1 << (bx + 1));
+    let mut blocks = ARENA_ALL_BLOCKS;
+    for x in ARENA_LEFT..=ARENA_RIGHT {
+        blocks &= !(1 << x);
+    }
+    for (px, py) in ARENA_PILLARS {
+        if y == py {
+            blocks |= 1 << px;
         }
     }
     blocks

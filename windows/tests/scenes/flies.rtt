@@ -1,13 +1,16 @@
-# The flies minigame (docs/flies.md): two toads in the arena, each circling a 2x2 square with a turn on every hop, so
-# their tongues flick out all the time (flick, the default); flies wander about; p2 presses in the countdown (nothing
-# happens). The game, then the results, then the lobby.
+# The flies minigame (docs/flies.md): two toads. p1 walks down onto the loose prize in the middle and takes it; p2
+# stands two tiles below and its tongue yanks p1 off it, a tile towards p2 (the prize trails p1). p2 goes round to
+# the right of the prize and faces it, and its tongue steals it. p2 holds it till the time's up and wins. Flies wander
+# about meanwhile. The game, then the results, then the lobby.
 seed flies1
 ticks 3300
 controllers 2
 start lobby
 command flies 2
 mark go on state 2
-mark first_fly on fly
+mark take on prize p1
+mark yank on yank p1
+mark steal on prize p2
 mark end on state 3
-p1 185d8s8a8w8d8s8a8w8d8s8a8w8d8s8a8w8d8s8a8w8d8s8a8w8d8s8a8w8d8s8a8w8d8s8a8w8d8s8a8w8d8s8a8w8d8s8a8w8d8s8a8w8d8s8a8w8d8s8a8w8d8s8a8w8d8s8a8w8d8s8a8w8d8s8a8w8d8s8a8w8d8s8a8w8d8s8a8w8d8s8a8w8d8s8a8w8d8s8a8w8d8s8a8w8d8s8a8w8d8s8a8w8d8s8a8w8d8s8a8w8d8s8a8w8d8s8a8w8d8s8a8w8d8s8a8w8d8s8a8w8d8s8a8w8d8s8a8w8d8s8a8w8d8s8a8w8d8s8a8w8d8s8a8w8d8s8a8w8d8s8a8w8d8s8a8w8d8s8a8w8d8s8a8w8d8s8a8w8d8s8a8w8d8s8a8w8d8s8a8w8d8s8a8w8d8s8a8w8d8s8a8w8d8s8a8w8d8s8a8w8d8s8a8w8d8s8a8w8d8s8a8w8d8s8a8w8d8s8a8w8d8s8a8w8d8s8a8w8d8s8a8w8d8s8a8w8d8s8a8w8d8s8a8w8d8s8a8w8d8s8a8w8d8s8a8w8d8s8a8w8
-p2 100a89a8w8d8s8a8w8d8s8a8w8d8s8a8w8d8s8a8w8d8s8a8w8d8s8a8w8d8s8a8w8d8s8a8w8d8s8a8w8d8s8a8w8d8s8a8w8d8s8a8w8d8s8a8w8d8s8a8w8d8s8a8w8d8s8a8w8d8s8a8w8d8s8a8w8d8s8a8w8d8s8a8w8d8s8a8w8d8s8a8w8d8s8a8w8d8s8a8w8d8s8a8w8d8s8a8w8d8s8a8w8d8s8a8w8d8s8a8w8d8s8a8w8d8s8a8w8d8s8a8w8d8s8a8w8d8s8a8w8d8s8a8w8d8s8a8w8d8s8a8w8d8s8a8w8d8s8a8w8d8s8a8w8d8s8a8w8d8s8a8w8d8s8a8w8d8s8a8w8d8s8a8w8d8s8a8w8d8s8a8w8d8s8a8w8d8s8a8w8d8s8a8w8d8s8a8w8d8s8a8w8d8s8a8w8d8s8a8w8d8s8a8w8d8s8a8w8d8s8a8w8d8s8a8w8d8s8a8w8d8s8a8w8d8s8a8w8d8s8a8w8d8s8a8w8d8s8a8w8d8s8a8w8d8s8a8w8d8s8a8w8d8s8a8w8d8s8a8w8d8s8
+p1 185d8d8d8d8s8s8s8s
+p2 185a8a8a8a8w8w60d8w8w8w8d8d8s8a

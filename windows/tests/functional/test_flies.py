@@ -25,25 +25,34 @@ class Flies(unittest.TestCase):
         go = states[1][0]
         end = states[2][0]
 
-        # Nobody moves in the countdown (p2 presses in it).
-        for controller in (1, 2):
-            self.assertEqual(run.player_at(1, controller)["pos"], run.player_at(go - 1, controller)["pos"])
-
         # Flies come, never more than FLY_COUNT.
         counts = [run.state_at(t)["flies"] for t in range(go, end)]
         self.assertEqual(max(counts), FLY_COUNT)
 
-        # Each catch is a point for whoever made it.
-        catches = run.events("fly")
-        self.assertGreater(len(catches), 0)
+        # p1 steps onto the loose prize in the middle; p2's tongue yanks p1 a tile off it; p2 goes round and steals
+        # it with its tongue, from two tiles off, and comes out of it the holder: nobody takes it back.
+        taken = run.events("prize")
+        self.assertEqual([(e["controller"], e["from"], e["pos"]) for e in taken], [
+            (1, None, [9, 10]),
+            (2, 1, [9, 10]),
+        ])
+        yanks = run.events("yank")
+        self.assertEqual([(e["controller"], e["by"], e["from"], e["to"]) for e in yanks], [(1, 2, [9, 10], [9, 11])])
+        self.assertLess(taken[0]["tick"], yanks[0]["tick"])
+        self.assertEqual(run.player_at(taken[1]["tick"], 2)["pos"], [11, 10])
+
+        # Each fly eaten is a tile more tongue (the score).
         for controller in (1, 2):
-            caught = len([e for e in catches if e["controller"] == controller])
-            self.assertEqual(run.player_at(end - 1, controller)["score"], caught, controller)
+            eaten = len(run.events("fly", controller=controller))
+            self.assertEqual(run.player_at(end - 1, controller)["score"], eaten, controller)
 
         # Back in the lobby: on the line, scores gone.
         for controller in (1, 2):
             player = run.player_at(run.ticks, controller)
             self.assertEqual((player["score"], player["play"], player["pos"][1]), (0, "Playing", 11), player)
+
+    def test_deterministic(self):
+        rt.assert_deterministic("flies.rtt")
 
 
 if __name__ == "__main__":

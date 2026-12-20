@@ -585,13 +585,10 @@ fn do_set_skin(args: &[&str], client: &mut Client) {
     }
 }
 
-// flies [players] [flick|stand] [block]: from the lobby, everyone into the flies minigame (core's flies.rs,
-// docs/flies.md). With a number, first joins players bound to arrows, wasd, pad0.. until there are that many (as
-// start_round). The tongue flicks out on a hop that turns (flick, the default) or grows standing still (stand); with
-// block, tongues are obstacles to other toads. Local games only (it sets the state: nothing else would know).
+// flies [players]: from the lobby, everyone into the flies minigame (core's flies.rs, docs/flies.md). With a number,
+// first joins players bound to arrows, wasd, pad0.. until there are that many (as start_round). Local games only (it
+// sets the state: nothing else would know).
 fn do_flies(args: &[&str], client: &mut Client) {
-    use crossy_multi_core::flies::{FliesRules, TongueMode};
-
     if client.net.is_some() {
         err!("flies: local games only");
         return;
@@ -600,20 +597,18 @@ fn do_flies(args: &[&str], client: &mut Client) {
         err!("flies: only from the lobby");
         return;
     }
-    let mut rules = FliesRules { tongue: TongueMode::Flick, tongue_blocks: false };
     let mut player_count = 0;
-    for arg in args.iter() {
-        match arg.to_ascii_lowercase().as_str() {
-            "flick" => rules.tongue = TongueMode::Flick,
-            "stand" => rules.tongue = TongueMode::Stand,
-            "block" => rules.tongue_blocks = true,
-            other => match other.parse::<usize>() {
-                Ok(count) if count >= 1 && count <= crate::input::JOIN_ORDER.len() => player_count = count,
-                _ => {
-                    err!("Usage: flies [players] [flick|stand] [block]");
-                    return;
-                }
-            },
+    if args.len() > 1 {
+        err!("Usage: flies [players]");
+        return;
+    }
+    if let Some(arg) = args.first() {
+        match arg.parse::<usize>() {
+            Ok(count) if count >= 1 && count <= crate::input::JOIN_ORDER.len() => player_count = count,
+            _ => {
+                err!("Usage: flies [players]");
+                return;
+            }
         }
     }
 
@@ -637,10 +632,10 @@ fn do_flies(args: &[&str], client: &mut Client) {
     client.title_screen = None;
     client.pause = None;
     let mut state = client.timeline.top_state().clone();
-    state.rules_state.fst = crossy_multi_core::flies::start(&mut state.player_states, rules);
+    state.rules_state.fst = crossy_multi_core::flies::start(&mut state.player_states);
     // Shown as the top state, which generates the arena's rows before anything reads them.
     client.timeline.show_state(&state);
-    info!("flies: {:?}", rules);
+    info!("flies");
 }
 
 fn do_win(args: &[&str], client: &mut Client) {

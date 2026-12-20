@@ -5,8 +5,8 @@ Notes to pick up from. Delete or fold into `docs/todo.md` once read.
 ## Branches
 
 - **`main`** (pushed, `5e76e3d`): everything from the code audit and after. Stable.
-- **`flies`** (pushed, branched from `main`): the flies minigame test, one commit plus these notes. Not merged: play
-  it first. `docs/flies.md` has the rules, numbers and what's not done.
+- **`flies`** (pushed, branched from `main`): the flies minigame test. Not merged: play it first. `docs/flies.md` has
+  the rules, numbers and what's not done.
 
 ## Done on `main` lately
 
@@ -24,15 +24,21 @@ Notes to pick up from. Delete or fold into `docs/todo.md` once read.
 
 ## Flies: next
 
-1. Play it (`git checkout flies`, `cargo g`, in the lobby `flies 2`, `flies 2 stand`, `flies 2 flick block`) and
-   decide: flick or stand, block or not, the numbers (`core/src/flies.rs` constants; `docs/flies.md` table).
-2. Art: flies, golden fly, tongue (placeholders drawn in `Client::draw_flies_world`).
-3. Bots: they stand still in flies. Plan: `BotGoal { Climb, Flies }` chosen by phase, a distance field from the
-   flies, a catch test in the search (the tongue comes for free: the search steps core's `PlayerState::step`), and
-   replanning when the target fly moves.
-4. Online: the `flies` command is local only (it sets the state). Starting it online needs it to be an input, then a
+Decided after the first look: movement stays exactly the race's; only the tongue changes. Rebuilt as: the tongue grows
+standing still; reaching a wall yanks the toad to it, reaching a toad yanks them in front; one prize (the golden fly)
+that trails its holder, taken by tongues, held at the end to win (overtime if loose); flies make the tongue longer
+(the holder's is held short). 11x11 arena with four pillars. Flick and block modes are gone.
+
+1. Play it (`cargo g`, in the lobby `flies 2`) and tune: reach, growth speed, yank speed, grace, whether the holder's
+   tongue is held short (`windows/config/minigames.ini`, live; `docs/flies.md` table). Watch
+   whether people ignore the prize till the end (then: total time held instead).
+2. Road and river rows in the arena, with deaths as a setback (respawn, upgrades lost, prize dropped).
+3. Art: flies, prize, tongue (placeholders drawn in `Client::draw_flies_world`).
+4. Bots: they stand still in flies. Plan: `BotGoal { Climb, Flies }` chosen by phase, goals from the prize and flies,
+   a tongue test in the search, replanning when things move.
+5. Online: the `flies` command is local only (it sets the state). Starting it online needs it to be an input, then a
    rollback harness scenario (the harness already has a `flies` phase).
-5. Small things seen: the countdown's "GO!" stays up a while after the start; a press in the countdown is buffered by
+6. Small things seen: the countdown's "GO!" stays up a while after the start; a press in the countdown is buffered by
    the client and comes through as a hop just after go (fair start, but worth knowing).
 
 ## Other open things

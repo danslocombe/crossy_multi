@@ -778,11 +778,27 @@ fn event_json(event: &Event, tick: i64, client: &Client, controllers: usize, pre
             let controller = event_controller(client, controllers, prev, *player)?;
             Some(json!({ "tick": tick, "type": "game_won", "controller": controller }))
         }
-        Event::FlyCaught { player, pos, golden } => {
+        Event::FlyCaught { player, pos } => {
             let controller = event_controller(client, controllers, prev, *player)?;
-            Some(json!({ "tick": tick, "type": "fly", "controller": controller, "pos": [pos.x, pos.y], "golden": golden }))
+            Some(json!({ "tick": tick, "type": "fly", "controller": controller, "pos": [pos.x, pos.y] }))
         }
-        Event::GoldenFly { score } => Some(json!({ "tick": tick, "type": "golden_fly", "score": score })),
+        Event::PrizeTaken { player, from, pos } => {
+            let controller = event_controller(client, controllers, prev, *player)?;
+            let mut from_controller = None;
+            if let Some(from) = from {
+                from_controller = event_controller(client, controllers, prev, *from);
+            }
+            Some(json!({ "tick": tick, "type": "prize", "controller": controller, "from": from_controller, "pos": [pos.x, pos.y] }))
+        }
+        Event::Yanked { player, by, from, to } => {
+            let controller = event_controller(client, controllers, prev, *player)?;
+            let mut by_controller = None;
+            if let Some(by) = by {
+                by_controller = event_controller(client, controllers, prev, *by);
+            }
+            Some(json!({ "tick": tick, "type": "yank", "controller": controller, "by": by_controller, "from": [from.x, from.y], "to": [to.x, to.y] }))
+        }
+        Event::Overtime => Some(json!({ "tick": tick, "type": "overtime" })),
         // Joins and leaves are reported by controller, from the snapshots (record_events).
         Event::Joined { .. } | Event::Left { .. } => None,
         Event::RoundCountdown { .. } | Event::Countdown { .. } | Event::RoundStarted { .. } | Event::RoundEnded { .. } | Event::BackToLobby => None,

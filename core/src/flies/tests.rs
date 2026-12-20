@@ -3,25 +3,52 @@ use crate::crossy_ruleset::GameConfig;
 use crate::game::{GameState, PlayerInputs};
 use crate::sim::Sim;
 
-const FLICK : FliesRules = FliesRules { tongue : TongueMode::Flick, tongue_blocks : false };
-const STAND : FliesRules = FliesRules { tongue : TongueMode::Stand, tongue_blocks : false };
+// The config, at its defaults (the game registers it with the rest; here nothing has).
+fn cfg() -> &'static FliesConfig {
+    static INIT : std::sync::Once = std::sync::Once::new();
+    INIT.call_once(|| unsafe {
+        g_flies_config = MaybeUninit::new(FliesConfig::default());
+    });
+    flies_config()
+}
 
-// A game of flies with `players` toads (ids 0.., on START_TILES by bucket), at the end of its countdown: the next
-// tick starts it.
-fn flies_sim(players : u8, rules : FliesRules) -> Sim {
+// Where parked flies sit (out of the way of every test): still, in three of the arena's corners.
+const PARKED_FLIES : [(i32, i32); 3] = [(14, 5), (4, 15), (14, 15)];
+
+// A game of flies with `players` toads (ids 0.., on START_TILES by bucket), just started (the countdown over), with
+// parked flies (so no new ones come).
+fn flies_sim(players : u8) -> Sim {
+    cfg();
     let mut state = GameState::new(GameConfig::default());
     for i in 0..players {
         state = state.add_player(PlayerId(i), Pos::new_coord(5 + i as i32 * 2, 8));
     }
     let mut sim = Sim::new(state, Map::new("flies_test"));
-    sim.state.rules_state.fst = start(&mut sim.state.player_states, rules);
+    sim.state.rules_state.fst = start(&mut sim.state.player_states);
     let state = sim.state.clone();
     sim.set_state(&state);
-    for _ in 0..COUNTDOWN_TICKS + 1 {
+    for _ in 0..cfg().countdown_ticks + 1 {
         sim.tick(PlayerInputs::default());
     }
     assert!(matches!(sim.state.rules_state.fst, CrossyRulesetFST::Flies(_)), "{:?}", sim.state.rules_state.fst);
+    let frame = sim.state.frame_id;
+    for slot in 0..PARKED_FLIES.len() {
+        let tile = CoordPos::new(PARKED_FLIES[slot].0, PARKED_FLIES[slot].1);
+        flies_state_mut(&mut sim).flies[slot] = Some(Fly { pos : tile, to : tile, step_start : frame, next_step : u32::MAX });
+    }
     sim
+}
+
+// A toad standing on (x, y) facing that way, with `score` flies eaten, their tongue in (growing from now).
+fn place(sim : &mut Sim, id : u8, x : i32, y : i32, facing : Input, score : u16) {
+    let frame = sim.state.frame_id;
+    let player = sim.state.get_player_mut(PlayerId(id)).unwrap();
+    player.reset_to_pos(Pos::new_coord(x, y));
+    player.facing = facing;
+    player.score = score;
+    player.minigame = MinigamePlayer::Flies(FliesPlayer { tongue_start : frame, tongue_spent : false, yank : None });
+    let state = sim.state.clone();
+    sim.set_state(&state);
 }
 
 fn press(id : u8, input : Input) -> PlayerInputs {
@@ -30,11 +57,15 @@ fn press(id : u8, input : Input) -> PlayerInputs {
     inputs
 }
 
-// Ticks until the player's standing still and can move again.
-fn settle(sim : &mut Sim) {
-    for _ in 0..20 {
+fn wait(sim : &mut Sim, ticks : u32) {
+    for _ in 0..ticks {
         sim.tick(PlayerInputs::default());
     }
+}
+
+// Ticks until something's done moving.
+fn settle(sim : &mut Sim) {
+    wait(sim, 12);
 }
 
 fn flies_state(sim : &Sim) -> &FliesState {
@@ -58,231 +89,266 @@ fn tile_of(sim : &Sim, id : u8) -> CoordPos {
     }
 }
 
+fn standing(sim : &Sim, id : u8) -> bool {
+    sim.state.get_player(PlayerId(id)).unwrap().move_state == MoveState::Stationary
+}
+
 fn tongue_of(sim : &Sim, id : u8) -> Vec<CoordPos> {
-    let rules = flies_state(sim).rules;
     let player = sim.state.get_player(PlayerId(id)).unwrap();
-    let (tiles, count) = tongue_tiles(player, sim.state.frame_id, &rules, &sim.state.player_states, &sim.map);
-    tiles[..count].to_vec()
+    let state = flies_state(sim);
+    let tongue = tongue(player, sim.state.frame_id, &state.prize, &sim.state.player_states, &sim.map);
+    tongue.tiles[..tongue.count].to_vec()
 }
 
-// A still fly on tile, in the first free slot (no new ones from spawning while FLY_COUNT are about).
-fn put_fly(sim : &mut Sim, tile : CoordPos) {
-    let frame = sim.state.frame_id;
-    let state = flies_state_mut(sim);
-    for slot in 0..MAX_FLIES {
-        if state.flies[slot].is_none() {
-            state.flies[slot] = Some(Fly { pos : tile, to : tile, step_start : frame, next_step : u32::MAX, golden : false });
-            return;
+// Ticks up to `ticks`, until a Yanked event: it, if any.
+fn wait_for_yank(sim : &mut Sim, ticks : u32) -> Option<Event> {
+    for _ in 0..ticks {
+        sim.tick(PlayerInputs::default());
+        for event in sim.events.iter() {
+            if let Event::Yanked { .. } = event {
+                return Some(event.clone());
+            }
         }
     }
-    panic!("no room for a fly");
+    None
 }
 
-fn fly_count(state : &FliesState) -> usize {
-    let mut count = 0;
-    for slot in 0..MAX_FLIES {
-        if state.flies[slot].is_some() {
-            count += 1;
-        }
-    }
-    count
-}
-
-fn clear_flies(sim : &mut Sim) {
-    flies_state_mut(sim).flies = [None; MAX_FLIES];
+fn coord(x : i32, y : i32) -> CoordPos {
+    CoordPos::new(x, y)
 }
 
 #[test]
-fn the_arena_is_walled_with_four_blocks_inside() {
+fn the_arena_is_an_eleven_tile_room_with_four_pillars() {
     let mut map = Map::new("flies_test");
     map.generate_ahead(ARENA_ROUND_ID, 0);
-    for i in 0..20 {
-        assert!(map.arena_blocked(CoordPos::new(i, 0)), "top wall at {}", i);
-        assert!(map.arena_blocked(CoordPos::new(i, 19)), "bottom wall at {}", i);
-        assert!(map.arena_blocked(CoordPos::new(0, i)), "left wall at {}", i);
-        assert!(map.arena_blocked(CoordPos::new(19, i)), "right wall at {}", i);
+    let mut open = 0;
+    for y in -2..22 {
+        for x in -2..22 {
+            if !map.arena_blocked(coord(x, y)) {
+                open += 1;
+                assert!(x >= ARENA_LEFT && x <= ARENA_RIGHT && y >= ARENA_TOP && y <= ARENA_BOTTOM, "{:?}", (x, y));
+            }
+        }
     }
-    assert!(map.arena_blocked(CoordPos::new(5, 5)));
-    assert!(map.arena_blocked(CoordPos::new(14, 14)));
-    assert!(!map.arena_blocked(CoordPos::new(9, 9)));
-    for (x, y) in START_TILES {
-        assert!(!map.arena_blocked(CoordPos::new(x, y)), "start tile {:?}", (x, y));
+    assert_eq!(open, 11 * 11 - 4);
+    for (x, y) in [(7, 8), (11, 8), (7, 12), (11, 12)] {
+        assert!(map.arena_blocked(coord(x, y)));
+    }
+    assert!(!map.arena_blocked(coord(PRIZE_START.0, PRIZE_START.1)));
+    for (x, y, _) in START_TILES {
+        assert!(!map.arena_blocked(coord(x, y)), "start tile {:?}", (x, y));
     }
 }
 
 #[test]
-fn toads_start_on_their_tiles_and_wait_out_the_countdown() {
+fn toads_start_on_their_tiles_facing_in_and_wait_out_the_countdown() {
+    cfg();
     let mut state = GameState::new(GameConfig::default());
     for i in 0..3 {
         state = state.add_player(PlayerId(i), Pos::new_coord(5 + i as i32 * 2, 8));
     }
     let mut sim = Sim::new(state, Map::new("flies_test"));
-    sim.state.rules_state.fst = start(&mut sim.state.player_states, FLICK);
+    sim.state.rules_state.fst = start(&mut sim.state.player_states);
     let state = sim.state.clone();
     sim.set_state(&state);
     for i in 0..3u8 {
-        assert_eq!(tile_of(&sim, i), CoordPos::new(START_TILES[i as usize].0, START_TILES[i as usize].1));
+        let (x, y, facing) = START_TILES[i as usize];
+        assert_eq!(tile_of(&sim, i), coord(x, y));
+        assert_eq!(sim.state.get_player(PlayerId(i)).unwrap().facing, facing);
     }
 
     // Pressing in the countdown does nothing.
     sim.tick(press(0, Input::Down));
     settle(&mut sim);
-    assert_eq!(tile_of(&sim, 0), CoordPos::new(START_TILES[0].0, START_TILES[0].1));
+    assert_eq!(tile_of(&sim, 0), coord(START_TILES[0].0, START_TILES[0].1));
     assert!(matches!(sim.state.rules_state.fst, CrossyRulesetFST::FliesWarmup(_)));
+
+    // The prize starts loose in the middle.
+    wait(&mut sim, cfg().countdown_ticks);
+    let prize = flies_state(&sim).prize;
+    assert_eq!((prize.holder, prize.pos), (None, coord(PRIZE_START.0, PRIZE_START.1)));
 }
 
 #[test]
-fn flies_appear_away_from_the_toads_and_wander_a_tile_at_a_time() {
-    let mut sim = flies_sim(4, FLICK);
-    let mut last : [Option<CoordPos>; MAX_FLIES] = [None; MAX_FLIES];
+fn flies_appear_in_the_arena_away_from_the_toads_and_wander_a_tile_at_a_time() {
+    let mut sim = flies_sim(4);
+    flies_state_mut(&mut sim).flies = [None; MAX_FLIES];
     for _ in 0..600 {
         let before = flies_state(&sim).flies;
         sim.tick(PlayerInputs::default());
         let state = flies_state(&sim);
-        let mut count = 0;
         for slot in 0..MAX_FLIES {
             let Some(fly) = state.flies[slot] else {
-                last[slot] = None;
                 continue;
             };
-            count += 1;
-            assert!(!fly.golden);
             assert!(!sim.map.arena_blocked(fly.to), "{:?}", fly);
             let manhattan = (fly.to.x - fly.pos.x).abs() + (fly.to.y - fly.pos.y).abs();
             assert!(manhattan <= 1, "a step is to a neighbour: {:?}", fly);
             if before[slot].is_none() {
-                // Just appeared: far enough from every toad.
                 for (_, player) in sim.state.player_states.iter() {
                     let Pos::Coord(pos) = player.pos else { continue; };
-                    assert!((pos.x - fly.to.x).abs() + (pos.y - fly.to.y).abs() >= SPAWN_MIN_DISTANCE);
+                    assert!((pos.x - fly.to.x).abs() + (pos.y - fly.to.y).abs() >= cfg().spawn_min_distance);
                 }
             }
-            last[slot] = Some(fly.to);
         }
-        assert!(count <= FLY_COUNT);
     }
-    assert_eq!(fly_count(flies_state(&sim)), FLY_COUNT);
 }
 
 #[test]
-fn a_hop_that_turns_flicks_the_tongue_out_and_back() {
-    let mut sim = flies_sim(1, FLICK);
-    clear_flies(&mut sim);
-    // From (2, 2) facing up: hopping down turns, so the tongue flicks down from the tile hopped to.
-    sim.tick(press(0, Input::Down));
+fn standing_still_grows_the_tongue_to_its_reach_and_moving_takes_it_in() {
+    let mut sim = flies_sim(1);
+    place(&mut sim, 0, 5, 14, Input::Up, 0);
+    assert!(tongue_of(&sim, 0).is_empty());
+    wait(&mut sim, cfg().tongue_step_ticks);
+    assert_eq!(tongue_of(&sim, 0), vec![coord(5, 13)]);
+    wait(&mut sim, cfg().tongue_step_ticks * 4);
+    // base_reach with no flies eaten.
+    assert_eq!(tongue_of(&sim, 0), vec![coord(5, 13), coord(5, 12)]);
+
+    sim.tick(press(0, Input::Right));
+    assert!(tongue_of(&sim, 0).is_empty());
+
+    // Three flies eaten: five tiles (max_reach), and no further for more.
+    for score in [3, 9] {
+        place(&mut sim, 0, 5, 14, Input::Up, score);
+        wait(&mut sim, cfg().tongue_step_ticks * 8);
+        assert_eq!(tongue_of(&sim, 0), vec![coord(5, 13), coord(5, 12), coord(5, 11), coord(5, 10), coord(5, 9)]);
+    }
+}
+
+#[test]
+fn the_tongue_eats_flies() {
+    let mut sim = flies_sim(1);
+    place(&mut sim, 0, 5, 14, Input::Up, 0);
     let frame = sim.state.frame_id;
-    let mut longest = 0;
-    for _ in 0..FLICK_OUT_TICKS + FLICK_HOLD_TICKS + FLICK_BACK_TICKS + 2 {
-        let tongue = tongue_of(&sim, 0);
-        longest = longest.max(tongue.len());
-        for (i, tile) in tongue.iter().enumerate() {
-            assert_eq!(*tile, CoordPos::new(2, 3 + 1 + i as i32));
-        }
+    flies_state_mut(&mut sim).flies[0] = Some(Fly { pos : coord(5, 12), to : coord(5, 12), step_start : frame, next_step : u32::MAX });
+    let mut eaten = false;
+    for _ in 0..cfg().tongue_step_ticks * 2 + 1 {
         sim.tick(PlayerInputs::default());
-    }
-    assert_eq!(longest, TONGUE_REACH as usize);
-    assert!(tongue_of(&sim, 0).is_empty(), "back in by frame {}", frame + 20);
-
-    // Hopping the same way again doesn't.
-    settle(&mut sim);
-    sim.tick(press(0, Input::Down));
-    sim.tick(PlayerInputs::default());
-    assert!(tongue_of(&sim, 0).is_empty());
-}
-
-#[test]
-fn the_tongue_stops_at_walls_and_toads() {
-    let mut sim = flies_sim(2, FLICK);
-    clear_flies(&mut sim);
-    // Player 0 at (2, 2) turns left: the wall's at x 0, so one tile.
-    sim.tick(press(0, Input::Left));
-    for _ in 0..FLICK_OUT_TICKS + 1 {
-        sim.tick(PlayerInputs::default());
-    }
-    // Hopped to (1, 2) facing left: the wall's straight ahead, no room for a tongue.
-    assert!(tongue_of(&sim, 0).is_empty());
-
-    // A toad in the way stops it short of them.
-    settle(&mut sim);
-    sim.state.get_player_mut(PlayerId(1)).unwrap().pos = Pos::new_coord(1, 5);
-    let state = sim.state.clone();
-    sim.set_state(&state);
-    sim.tick(press(0, Input::Down));
-    for _ in 0..FLICK_OUT_TICKS + 1 {
-        sim.tick(PlayerInputs::default());
-    }
-    // Player 0 hopped from (1, 2) down to (1, 3); player 1's at (1, 5).
-    assert_eq!(tongue_of(&sim, 0), vec![CoordPos::new(1, 4)]);
-}
-
-#[test]
-fn standing_still_grows_the_tongue_and_moving_takes_it_in() {
-    let mut sim = flies_sim(1, STAND);
-    clear_flies(&mut sim);
-    assert!(tongue_of(&sim, 0).is_empty());
-    for _ in 0..STAND_TICKS_PER_TILE * 2 {
-        sim.tick(PlayerInputs::default());
-    }
-    // Facing up from (2, 2): (2, 1), then the wall.
-    assert_eq!(tongue_of(&sim, 0), vec![CoordPos::new(2, 1)]);
-
-    sim.tick(press(0, Input::Down));
-    assert!(tongue_of(&sim, 0).is_empty());
-    settle(&mut sim);
-    for _ in 0..STAND_TICKS_PER_TILE * 3 {
-        sim.tick(PlayerInputs::default());
-    }
-    // Facing down from (2, 3) now: three tiles.
-    assert_eq!(tongue_of(&sim, 0), vec![CoordPos::new(2, 4), CoordPos::new(2, 5), CoordPos::new(2, 6)]);
-}
-
-#[test]
-fn the_tongue_catches_a_fly() {
-    let mut sim = flies_sim(1, FLICK);
-    clear_flies(&mut sim);
-    put_fly(&mut sim, CoordPos::new(2, 6));
-    // Flick down from (2, 3): reaches (2, 6).
-    sim.tick(press(0, Input::Down));
-    let mut caught = false;
-    for _ in 0..FLICK_OUT_TICKS + FLICK_HOLD_TICKS {
         for event in sim.events.iter() {
-            if let Event::FlyCaught { player, pos, golden } = event {
-                assert_eq!((*player, *pos, *golden), (PlayerId(0), CoordPos::new(2, 6), false));
-                caught = true;
+            if let Event::FlyCaught { player, pos } = event {
+                assert_eq!((*player, *pos), (PlayerId(0), coord(5, 12)));
+                eaten = true;
             }
         }
-        sim.tick(PlayerInputs::default());
     }
-    assert!(caught);
+    assert!(eaten);
     assert_eq!(sim.state.get_player(PlayerId(0)).unwrap().score, 1);
+    assert_eq!(reach(sim.state.get_player(PlayerId(0)).unwrap(), &flies_state(&sim).prize), cfg().base_reach + 1);
 }
 
 #[test]
-fn a_tongue_blocks_other_toads_only_with_tongue_blocks() {
-    for blocks in [false, true] {
-        let rules = FliesRules { tongue : TongueMode::Stand, tongue_blocks : blocks };
-        let mut sim = flies_sim(2, rules);
-        clear_flies(&mut sim);
-        // Player 0 at (2, 2) faces right; player 1 just below the tongue's second tile.
-        sim.state.get_player_mut(PlayerId(0)).unwrap().facing = Input::Right;
-        sim.state.get_player_mut(PlayerId(1)).unwrap().pos = Pos::new_coord(4, 3);
-        let state = sim.state.clone();
-        sim.set_state(&state);
-        for _ in 0..STAND_TICKS_PER_TILE * 3 {
-            sim.tick(PlayerInputs::default());
+fn a_tongue_reaching_a_wall_yanks_the_toad_to_it() {
+    let mut sim = flies_sim(1);
+    // Four tiles from the left wall (x 3), reach five.
+    place(&mut sim, 0, 8, 10, Input::Left, 3);
+    let yank = wait_for_yank(&mut sim, cfg().tongue_step_ticks * 5 + 1);
+    assert_eq!(yank, Some(Event::Yanked { player : PlayerId(0), by : None, from : coord(8, 10), to : coord(4, 10) }));
+    // In one move of yank_ticks (and the tick landing).
+    wait(&mut sim, cfg().yank_ticks);
+    assert!(!standing(&sim, 0));
+    sim.tick(PlayerInputs::default());
+    assert!(standing(&sim, 0));
+    assert_eq!(tile_of(&sim, 0), coord(4, 10));
+
+    // Right up against it: nothing to pull.
+    let yank = wait_for_yank(&mut sim, 120);
+    assert_eq!(yank, None);
+    assert_eq!(tile_of(&sim, 0), coord(4, 10));
+}
+
+#[test]
+fn a_tongue_reaching_a_toad_yanks_them_in_front() {
+    let mut sim = flies_sim(2);
+    place(&mut sim, 0, 5, 6, Input::Right, 2);
+    place(&mut sim, 1, 9, 6, Input::Down, 0);
+    let yank = wait_for_yank(&mut sim, cfg().tongue_step_ticks * 4 + 1);
+    assert_eq!(yank, Some(Event::Yanked { player : PlayerId(1), by : Some(PlayerId(0)), from : coord(9, 6), to : coord(6, 6) }));
+    settle(&mut sim);
+    assert_eq!((tile_of(&sim, 0), tile_of(&sim, 1)), (coord(5, 6), coord(6, 6)));
+    // The tongue went back in, and nothing's to be pulled from right in front.
+    assert!(tongue_of(&sim, 0).is_empty());
+}
+
+#[test]
+fn two_tongues_reaching_each_other_at_once_yank_both_to_the_middle() {
+    let mut sim = flies_sim(2);
+    place(&mut sim, 0, 5, 6, Input::Right, 2);
+    place(&mut sim, 1, 9, 6, Input::Left, 2);
+    wait(&mut sim, cfg().tongue_step_ticks * 4 + 1);
+    settle(&mut sim);
+    assert_eq!((tile_of(&sim, 0), tile_of(&sim, 1)), (coord(6, 6), coord(8, 6)));
+}
+
+#[test]
+fn a_tongue_stops_short_of_a_toad_hopping() {
+    let mut sim = flies_sim(2);
+    place(&mut sim, 0, 5, 6, Input::Right, 2);
+    place(&mut sim, 1, 9, 7, Input::Down, 0);
+    wait(&mut sim, cfg().tongue_step_ticks * 4 - 2);
+    // Player 1 hops up into the tongue's way as it reaches them: it stops short, and pulls once they've landed.
+    sim.tick(press(1, Input::Up));
+    sim.tick(PlayerInputs::default());
+    assert_eq!(tongue_of(&sim, 0), vec![coord(6, 6), coord(7, 6), coord(8, 6)]);
+    let yank = wait_for_yank(&mut sim, 20);
+    assert_eq!(yank, Some(Event::Yanked { player : PlayerId(1), by : Some(PlayerId(0)), from : coord(9, 6), to : coord(6, 6) }));
+}
+
+#[test]
+fn stepping_onto_the_loose_prize_takes_it_and_it_trails_behind() {
+    let mut sim = flies_sim(1);
+    place(&mut sim, 0, 9, 9, Input::Left, 0);
+    sim.tick(press(0, Input::Down));
+    let prize = flies_state(&sim).prize;
+    assert_eq!((prize.holder, prize.pos), (Some(PlayerId(0)), coord(9, 9)));
+
+    settle(&mut sim);
+    sim.tick(press(0, Input::Right));
+    assert_eq!(flies_state(&sim).prize.pos, coord(9, 10));
+    settle(&mut sim);
+    sim.tick(press(0, Input::Down));
+    assert_eq!(flies_state(&sim).prize.pos, coord(10, 10));
+}
+
+#[test]
+fn a_tongue_takes_the_prize_to_in_front_and_steals_it_once_the_grace_is_over() {
+    let mut sim = flies_sim(2);
+    place(&mut sim, 0, 9, 12, Input::Up, 0);
+    place(&mut sim, 1, 13, 14, Input::Left, 0);
+    let mut taken = None;
+    for _ in 0..cfg().tongue_step_ticks * 2 + 1 {
+        sim.tick(PlayerInputs::default());
+        for event in sim.events.iter() {
+            if let Event::PrizeTaken { .. } = event {
+                taken = Some(event.clone());
+            }
         }
-        assert_eq!(tongue_of(&sim, 0), vec![CoordPos::new(3, 2), CoordPos::new(4, 2), CoordPos::new(5, 2)]);
-
-        sim.tick(press(1, Input::Up));
-        let moved = sim.state.get_player(PlayerId(1)).unwrap().move_state != MoveState::Stationary;
-        assert_eq!(moved, !blocks, "tongue_blocks {}", blocks);
     }
+    assert_eq!(taken, Some(Event::PrizeTaken { player : PlayerId(0), from : None, pos : coord(9, 10) }));
+    let prize = flies_state(&sim).prize;
+    assert_eq!((prize.holder, prize.pos), (Some(PlayerId(0)), coord(9, 11)));
+
+    // The holder's held to base_reach however many flies they've eaten.
+    sim.state.get_player_mut(PlayerId(0)).unwrap().score = 3;
+    assert_eq!(reach(sim.state.get_player(PlayerId(0)).unwrap(), &flies_state(&sim).prize), cfg().base_reach);
+
+    // Player 1 two tiles off it the moment it's taken: their tongue's there before the grace is over, and takes it
+    // once it is.
+    place(&mut sim, 0, 8, 11, Input::Left, 0);
+    place(&mut sim, 1, 9, 13, Input::Up, 0);
+    flies_state_mut(&mut sim).prize.taken_at = sim.state.frame_id;
+    wait(&mut sim, cfg().tongue_step_ticks * 2);
+    assert_eq!(tongue_of(&sim, 1), vec![coord(9, 12), coord(9, 11)]);
+    assert_eq!(flies_state(&sim).prize.holder, Some(PlayerId(0)));
+    wait(&mut sim, cfg().prize_grace_ticks - cfg().tongue_step_ticks * 2);
+    let prize = flies_state(&sim).prize;
+    assert_eq!((prize.holder, prize.pos), (Some(PlayerId(1)), coord(9, 12)));
 }
 
 #[test]
-fn the_most_caught_wins_when_the_time_is_up() {
-    let mut sim = flies_sim(2, FLICK);
-    sim.state.get_player_mut(PlayerId(1)).unwrap().score = 2;
+fn whoever_holds_the_prize_when_the_time_is_up_wins() {
+    let mut sim = flies_sim(2);
+    flies_state_mut(&mut sim).prize.holder = Some(PlayerId(1));
     flies_state_mut(&mut sim).remaining_ticks = 0;
     sim.tick(PlayerInputs::default());
     let CrossyRulesetFST::FliesEnd(end) = &sim.state.rules_state.fst else {
@@ -291,9 +357,7 @@ fn the_most_caught_wins_when_the_time_is_up() {
     assert_eq!(end.winner, Some(PlayerId(1)));
 
     // Then back to the lobby, scores gone.
-    for _ in 0..END_TICKS + 1 {
-        sim.tick(PlayerInputs::default());
-    }
+    wait(&mut sim, cfg().end_ticks + 1);
     assert!(sim.state.rules_state.fst.in_lobby());
     for (_, player) in sim.state.player_states.iter() {
         assert_eq!((player.score, player.minigame), (0, MinigamePlayer::None));
@@ -301,50 +365,17 @@ fn the_most_caught_wins_when_the_time_is_up() {
 }
 
 #[test]
-fn a_tie_is_raced_for_with_the_golden_fly_which_only_the_tied_can_catch() {
-    let mut sim = flies_sim(3, FLICK);
-    sim.state.get_player_mut(PlayerId(0)).unwrap().score = 1;
-    sim.state.get_player_mut(PlayerId(1)).unwrap().score = 1;
+fn nobody_holding_it_when_the_time_is_up_is_overtime_till_someone_takes_it() {
+    let mut sim = flies_sim(2);
+    place(&mut sim, 0, 9, 9, Input::Left, 0);
     flies_state_mut(&mut sim).remaining_ticks = 0;
     sim.tick(PlayerInputs::default());
-    let state = flies_state(&sim);
-    assert_eq!(state.golden_score, Some(1));
-    let golden = CoordPos::new(GOLDEN_TILE.0, GOLDEN_TILE.1);
-    let fly = state.flies[0].unwrap();
-    assert_eq!((fly.to, fly.golden), (golden, true));
-    assert_eq!(fly_count(state), 1);
-
-    // Player 2 (not tied) turning to flick at it from below: their tongue covers it, and nothing happens.
-    sim.state.get_player_mut(PlayerId(2)).unwrap().pos = Pos::new_coord(9, 11);
-    sim.state.get_player_mut(PlayerId(2)).unwrap().facing = Input::Down;
-    let state = sim.state.clone();
-    sim.set_state(&state);
-    sim.tick(press(2, Input::Up));
-    let mut covered = false;
-    for _ in 0..FLICK_OUT_TICKS + FLICK_HOLD_TICKS {
-        sim.tick(PlayerInputs::default());
-        if tongue_of(&sim, 2).contains(&golden) {
-            covered = true;
-        }
-    }
-    assert!(covered);
+    assert!(sim.events.contains(&Event::Overtime));
+    assert!(flies_state(&sim).overtime);
+    wait(&mut sim, 60);
     assert!(matches!(sim.state.rules_state.fst, CrossyRulesetFST::Flies(_)));
 
-    // Player 0 (tied) does it: they win.
-    settle(&mut sim);
-    sim.state.get_player_mut(PlayerId(2)).unwrap().pos = Pos::new_coord(15, 15);
-    sim.state.get_player_mut(PlayerId(0)).unwrap().pos = Pos::new_coord(9, 11);
-    let state = sim.state.clone();
-    sim.set_state(&state);
     sim.tick(press(0, Input::Down));
-    settle(&mut sim);
-    sim.tick(press(0, Input::Up));
-    for _ in 0..FLICK_OUT_TICKS + FLICK_HOLD_TICKS {
-        sim.tick(PlayerInputs::default());
-        if matches!(sim.state.rules_state.fst, CrossyRulesetFST::FliesEnd(_)) {
-            break;
-        }
-    }
     let CrossyRulesetFST::FliesEnd(end) = &sim.state.rules_state.fst else {
         panic!("{:?}", sim.state.rules_state.fst);
     };

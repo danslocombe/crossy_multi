@@ -127,6 +127,8 @@ dependencies = [
 name = "crossy_multi_core"
 version = "0.1.0"
 dependencies = [
+ "fields-iter",
+ "fields-iter-macros",
  "froggy-rand 0.2.1",
  "num-derive",
  "num-traits",
