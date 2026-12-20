@@ -109,7 +109,8 @@ pub fn init_sprites() {
         load_frames("spr_raft.png", Some(1));
         load_frames("spr_raft_sail_frame.png", Some(1));
 
-        load_frames("spr_font_linsenn_m5x7_numbers.png", Some(10));
+        // '/' then 0 to 9 (digit d is frame d + 1).
+        load_frames("spr_font_linsenn_m5x7_numbers.png", Some(11));
         // Letters A to Z (wobble_font.rs), two frames of each.
         load_frames("spr_font_small.png", Some(26));
         load_frames("spr_font_small_2.png", Some(26));

@@ -1,4 +1,4 @@
-use crate::game::{PlayerId, Pos};
+use crate::game::{CoordPos, PlayerId, Pos};
 use crate::skin::PlayerSkin;
 
 // What happened in a tick: an output of the simulation next to the new state (Sim::events, GameState::simulate_events),
@@ -38,6 +38,11 @@ pub enum Event {
     GameWon { player : PlayerId },
     // Back to the lobby after a game.
     BackToLobby,
+    // The flies minigame (flies.rs): a player catches a fly on pos (with their tongue or their body), the golden one
+    // too (which wins).
+    FlyCaught { player : PlayerId, pos : CoordPos, golden : bool },
+    // The flies minigame's time is up with a tie at `score`: the golden fly appears for the tied to race for.
+    GoldenFly { score : u16 },
 }
 
 // Why the rules killed a player (crossy_ruleset::kill_cause).

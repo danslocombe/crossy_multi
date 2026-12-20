@@ -59,6 +59,7 @@ The in-game console opens with backtick. It's ported from Crunda's `client_lib/c
 - `perf_dump [path]` — the debug events' timings as CSV (F1 shows them on screen).
 - `start_round [players]` — leave the title screen, join players bound to arrows, wasd, pad0.. and run the simulation (lobby bypassed, no inputs) until the round starts. Lowers `min_players` if fewer players are requested.
 - `add_bot [count]` — join players driven by bots (see Bots); they stand still in the lobby, so follow with `start_round`.
+- `flies [players] [flick|stand] [block]` — from the lobby, into the flies minigame (`core/src/flies.rs`, `docs/flies.md`; local games only).
 - `skip_title`, `lobby [seed]`, `restart`, `new [seed]`, `win [player]`, `min_players <n>`, `add_player`, `skin [player] <skin>`, `debug`, `trailer_mode`.
 - `start_recording <name>` / `stop_recording` — dump framebuffer PNG frames to `gifs/<name>/`.
 - `glitch <tear 0..1> [palette_scramble count]` — trigger the glitch pass.

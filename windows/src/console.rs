@@ -55,6 +55,7 @@ pub fn init_console() {
         Command::new("debug", Box::new(do_toggle_debug)),
         Command::new("skin", Box::new(do_set_skin)),
         Command::new("win", Box::new(do_win)),
+        Command::new("flies", Box::new(do_flies)),
         Command::new("min_players", Box::new(do_set_min_players)),
         Command::new("invincible", Box::new(do_invincible)),
         Command::new("glitch", Box::new(do_glitch)),
@@ -582,6 +583,64 @@ fn do_set_skin(args: &[&str], client: &mut Client) {
     else {
         err!("Could not find player with PlayerId {}", player_id.0);
     }
+}
+
+// flies [players] [flick|stand] [block]: from the lobby, everyone into the flies minigame (core's flies.rs,
+// docs/flies.md). With a number, first joins players bound to arrows, wasd, pad0.. until there are that many (as
+// start_round). The tongue flicks out on a hop that turns (flick, the default) or grows standing still (stand); with
+// block, tongues are obstacles to other toads. Local games only (it sets the state: nothing else would know).
+fn do_flies(args: &[&str], client: &mut Client) {
+    use crossy_multi_core::flies::{FliesRules, TongueMode};
+
+    if client.net.is_some() {
+        err!("flies: local games only");
+        return;
+    }
+    if !matches!(client.timeline.top_state().rules_state.fst, CrossyRulesetFST::Lobby { .. }) {
+        err!("flies: only from the lobby");
+        return;
+    }
+    let mut rules = FliesRules { tongue: TongueMode::Flick, tongue_blocks: false };
+    let mut player_count = 0;
+    for arg in args.iter() {
+        match arg.to_ascii_lowercase().as_str() {
+            "flick" => rules.tongue = TongueMode::Flick,
+            "stand" => rules.tongue = TongueMode::Stand,
+            "block" => rules.tongue_blocks = true,
+            other => match other.parse::<usize>() {
+                Ok(count) if count >= 1 && count <= crate::input::JOIN_ORDER.len() => player_count = count,
+                _ => {
+                    err!("Usage: flies [players] [flick|stand] [block]");
+                    return;
+                }
+            },
+        }
+    }
+
+    // Players to join first: bound to devices in join order, joined by a tick.
+    if player_count > 0 {
+        for device in crate::input::JOIN_ORDER {
+            if client.timeline.top_state().player_states.count_populated() + client.player_input_controller.pending_join_count() >= player_count {
+                break;
+            }
+            client.player_input_controller.join(device, client.timeline.top_state());
+        }
+        let mut inputs = PlayerInputs::default();
+        client.player_input_controller.take_pending_joins(&mut inputs);
+        client.timeline.tick(inputs);
+    }
+    if client.timeline.top_state().player_states.count_populated() == 0 {
+        err!("flies: nobody's joined");
+        return;
+    }
+
+    client.title_screen = None;
+    client.pause = None;
+    let mut state = client.timeline.top_state().clone();
+    state.rules_state.fst = crossy_multi_core::flies::start(&mut state.player_states, rules);
+    // Shown as the top state, which generates the arena's rows before anything reads them.
+    client.timeline.show_state(&state);
+    info!("flies: {:?}", rules);
 }
 
 fn do_win(args: &[&str], client: &mut Client) {

@@ -5,7 +5,7 @@ use crossy_multi_core::map::Map;
 use crossy_multi_core::events::Event;
 use crossy_rollback::{PeerId, Timeline};
 use crate::net_game::NetGame;
-use crate::{audio::{self, g_music_volume}, dan_lerp, entities::{self, create_dust, Entity, EntityContainer, EntityManager, IsEntity, OutfitSwitcher, PropController}, lerp_color_rgba, pause::{Pause, PauseResult}, player_local::{PlayerInputController, PlayerLocal, Skin}, sprites, title_screen::{ActorController, TitleScreen}, BLACK, WHITE};
+use crate::{audio::{self, g_music_volume}, dan_lerp, entities::{self, create_dust, Entity, EntityContainer, EntityManager, IsEntity, OutfitSwitcher, PropController}, lerp_color_rgba, pause::{Pause, PauseResult}, player_local::{PlayerInputController, PlayerLocal, Skin}, sprites, title_screen::{ActorController, TitleScreen}, to_vector2, BLACK, ORANGE, PINK, RED, WHITE, YELLOW};
 use froggy_rand::FroggyRand;
 use fields_iter::FieldsInspect;
 use std::mem::MaybeUninit;
@@ -869,6 +869,98 @@ impl Client {
         Some(ReflectionScene { texture: target.texture, margin: margin as f32 })
     }}
 
+    // The flies minigame (core's flies.rs), in the world under the players: each toad's tongue (from where its sprite
+    // is to the end of the tiles it covers) and the flies (gliding as they step, buzzing about). From the view: where
+    // things are.
+    fn draw_flies_world(&self) {
+        let view = self.view();
+        let CrossyRulesetFST::Flies(state) = &view.rules_state.fst else {
+            return;
+        };
+        let map = self.timeline.map();
+        for (id, player) in view.player_states.iter() {
+            if player.play != PlayState::Playing {
+                continue;
+            }
+            let (tiles, count) = crossy_multi_core::flies::tongue_tiles(player, view.frame_id, &state.rules, &view.player_states, map);
+            if count == 0 {
+                continue;
+            }
+            let mut mouth = None;
+            for local in self.entities.players.inner.iter() {
+                if local.player_id == id {
+                    mouth = Some(local.pos * 8.0 + V2::new(4.0, 4.0));
+                }
+            }
+            let Some(mouth) = mouth else {
+                continue;
+            };
+            let tip = V2::new(tiles[count - 1].x as f32, tiles[count - 1].y as f32) * 8.0 + V2::new(4.0, 4.0);
+            unsafe {
+                raylib_sys::DrawLineEx(to_vector2(mouth), to_vector2(tip), 2.0, PINK);
+                raylib_sys::DrawCircleV(to_vector2(tip), 2.0, RED);
+            }
+        }
+
+        for slot in 0..crossy_multi_core::flies::MAX_FLIES {
+            let Some(fly) = state.flies[slot] else {
+                continue;
+            };
+            let t = fly.step_t(view.frame_id);
+            let from = V2::new(fly.pos.x as f32, fly.pos.y as f32);
+            let to = V2::new(fly.to.x as f32, fly.to.y as f32);
+            let buzz_t = (self.t + slot as i32 * 13) as f32;
+            let buzz = V2::new((buzz_t * 0.7).sin() * 1.2, (buzz_t * 0.53).cos() * 0.8);
+            let pos = (from + (to - from) * t) * 8.0 + V2::new(4.0, 3.0) + buzz;
+            let (x, y) = (pos.x.round() as i32, pos.y.round() as i32);
+            let (body, size) = if fly.golden { (YELLOW, 3) } else { (BLACK, 2) };
+            unsafe {
+                // Wings flicker up and down.
+                let wing_y = if (self.t / 2) % 2 == 0 { y - 2 } else { y - 1 };
+                raylib_sys::DrawPixel(x - 1, wing_y, WHITE);
+                raylib_sys::DrawPixel(x + size, wing_y, WHITE);
+                raylib_sys::DrawRectangle(x, y, size, size, body);
+                if fly.golden {
+                    raylib_sys::DrawPixel(x + 1, y + 1, ORANGE);
+                }
+            }
+        }
+    }
+
+    // The flies minigame's scores (each toad's colour and count, along the top wall), its clock, and the golden fly's
+    // sudden death. Outcomes, from the committed frame.
+    fn draw_flies_hud(&self) {
+        let committed = self.committed();
+        let fst = &committed.rules_state.fst;
+        let in_flies = matches!(fst, CrossyRulesetFST::FliesWarmup(_) | CrossyRulesetFST::Flies(_) | CrossyRulesetFST::FliesEnd(_));
+        if !in_flies {
+            return;
+        }
+
+        let mut x = 3;
+        for (_, player) in committed.player_states.iter() {
+            if player.play != PlayState::Playing {
+                continue;
+            }
+            unsafe {
+                raylib_sys::DrawRectangle(x, 2, 5, 5, Skin::from_enum(player.skin).color);
+            }
+            let end = draw_number(player.score as u32, x + 7, 0);
+            x = end + 5;
+        }
+
+        if let CrossyRulesetFST::Flies(state) = fst {
+            if state.golden_score.is_none() {
+                let seconds = (state.remaining_ticks + TICKS_PER_SECOND - 1) / TICKS_PER_SECOND;
+                let width = number_width(seconds);
+                draw_number(seconds, 157 - width, 0);
+            }
+            else {
+                crate::wobble_font::FONT_SMALL.draw_centered("GOLDEN FLY", 80.0, 36.0, self.t);
+            }
+        }
+    }
+
     // In a networked game: that it's waiting for a peer, or that one's gone (NetGame::screen_message), in small
     // wobbling letters above the middle of the screen (clear of the countdown's numbers, which are in the middle).
     fn draw_net_message(&self) {
@@ -1013,6 +1105,15 @@ DISCONNECTED",
             if let RowType::LobbyRiverBankLower = &row.row_type {
                 for i in 0..20 {
                     sprites::draw("tree_top", 1, i as f32 * 8.0, y as f32 * 8.0);
+                }
+            }
+
+            // The flies arena: its walls and blocks.
+            if let RowType::Arena { blocks } = &row.row_type {
+                for x in 0..20 {
+                    if blocks & (1 << x) != 0 {
+                        sprites::draw("tree_top", 1, x as f32 * 8.0, y as f32 * 8.0);
+                    }
                 }
             }
 
@@ -1388,6 +1489,7 @@ DISCONNECTED",
 
         // The fumes under the cars and players, so they stay crisp on top.
         self.road_air.draw_fumes(camera_target);
+        self.draw_flies_world();
         let entities_block = crate::timed_block!("DrawEntities");
         self.draw_entities(true);
         drop(entities_block);
@@ -1402,6 +1504,7 @@ DISCONNECTED",
         // Players off the screen but still alive, in bubbles at its edge.
         let camera = self.camera.to_raylib();
         crate::offscreen::draw(&self.entities.players, V2::new(camera.target.x, camera.target.y));
+        self.draw_flies_hud();
 
         if let Some(t_leave_title_screen) = self.t_leave_title_screen && self.t > (t_leave_title_screen + 45) && self.entities.players.inner.len() == 0
         {
@@ -1703,6 +1806,23 @@ impl StateTransition {
             into_round: matches!(current, CrossyRulesetFST::Round { .. }) && !matches!(prev, Some(CrossyRulesetFST::Round { .. })),
         }
     }
+}
+
+// A number in the small digit sprites (font_linsenn_m5x7_numbers: digit d is frame d + 1, 6 pixels apart), its top
+// left at (x, y). Returns the x after it.
+fn draw_number(n: u32, x: i32, y: i32) -> i32 {
+    let digits = n.to_string();
+    let mut x = x;
+    for c in digits.chars() {
+        let d = c.to_digit(10).unwrap_or(0) as usize;
+        sprites::draw("font_linsenn_m5x7_numbers", d + 1, x as f32, y as f32);
+        x += 6;
+    }
+    x
+}
+
+fn number_width(n: u32) -> i32 {
+    n.to_string().len() as i32 * 6
 }
 
 // The lobby's outfit switchers (game state: CrossyRulesetFST::Lobby) as entities, drawn among the players: one for

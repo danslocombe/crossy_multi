@@ -8,6 +8,8 @@ use crate::events::{DeathCause, Event};
 use crate::skin::{PlayerSkin, ALL_SKINS};
 use froggy_rand::FroggyRand;
 use crate::player::MoveState;
+use crate::flies::{FliesEndState, FliesState, FliesWarmupState};
+use crate::map::ARENA_ROUND_ID;
 
 // An outfit switcher in the lobby: a player standing on it takes its skin, and it goes.
 #[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq)]
@@ -108,6 +110,10 @@ pub enum CrossyRulesetFST
     RoundCooldown(CooldownState),
     EndWinner(EndWinnerState),
     EndAllLeft(EndAllLeftState),
+    // The flies minigame (flies.rs): its countdown, the game, and its results.
+    FliesWarmup(FliesWarmupState),
+    Flies(FliesState),
+    FliesEnd(FliesEndState),
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
@@ -380,6 +386,17 @@ impl CrossyRulesetFST
                     }
                 }
             }
+            FliesWarmup(state) => crate::flies::tick_warmup(frame_id, state, player_states, events),
+            Flies(state) => crate::flies::tick(frame_id, state, player_states, map, events),
+            FliesEnd(state) => crate::flies::tick_end(state, player_states, events),
+        }
+    }
+
+    // Whether players can move: not in the flies minigame's countdown or results.
+    pub fn players_can_move(&self) -> bool {
+        match self {
+            FliesWarmup(_) | FliesEnd(_) => false,
+            _ => true,
         }
     }
 
@@ -388,6 +405,7 @@ impl CrossyRulesetFST
             RoundWarmup(x) => x.round_id,
             Round(x) => x.round_id,
             RoundCooldown(x) => x.round_state.round_id,
+            FliesWarmup(_) | Flies(_) | FliesEnd(_) => ARENA_ROUND_ID,
             _ => 0,
         }
     }
@@ -398,6 +416,7 @@ impl CrossyRulesetFST
         match self {
             Lobby{..} | EndAllLeft(_) => PlayState::Playing,
             RoundWarmup(_) | Round(_) | RoundCooldown(_) | EndWinner(_) => PlayState::Waiting,
+            FliesWarmup(_) | Flies(_) | FliesEnd(_) => PlayState::Waiting,
         }
     }
 
@@ -409,6 +428,7 @@ impl CrossyRulesetFST
             RoundCooldown(state) => state.round_state.screen_y,
             EndWinner(_) => 0,
             EndAllLeft(_) => 0,
+            FliesWarmup(_) | Flies(_) | FliesEnd(_) => 0,
         }
     }
 
@@ -420,6 +440,9 @@ impl CrossyRulesetFST
             (RoundCooldown(_), RoundCooldown(_)) => true,
             (EndWinner(_), EndWinner(_)) => true,
             (EndAllLeft(_), EndAllLeft(_)) => true,
+            (FliesWarmup(_), FliesWarmup(_)) => true,
+            (Flies(_), Flies(_)) => true,
+            (FliesEnd(_), FliesEnd(_)) => true,
             _ => false,
         }
     }
@@ -469,6 +492,14 @@ pub const SCREEN_Y_BUFFER : i32 = 6;
 
 // A player dies once they're more than this many rows below the bottom of the screen.
 pub const SCREEN_KILL_BUFFER : i32 = 4;
+
+// Back to the lobby from a minigame: everyone on the lobby's line, in, with no wins.
+pub fn back_to_lobby(player_states : &mut PlayerIdMap<PlayerState>) -> CrossyRulesetFST {
+    reset_positions(player_states, ResetPositionTarget::LobbyPositions);
+    set_wins(player_states, 0);
+    set_play(player_states, PlayState::Playing);
+    CrossyRulesetFST::start()
+}
 
 // Fewer players in the game than it needs, because people left (a game only starts with enough). Waiting players
 // count: they're in the next lineup.

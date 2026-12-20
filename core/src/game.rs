@@ -399,7 +399,7 @@ impl GameState {
         self.join_and_leave(events);
 
         for id in self.player_states.valid_ids() {
-            if self.player_states.get(id).unwrap().play != PlayState::Playing {
+            if self.player_states.get(id).unwrap().play != PlayState::Playing || !self.rules_state.fst.players_can_move() {
                 continue;
             }
 
@@ -555,6 +555,9 @@ mod tests {
                 pos : Pos::new_coord(5, 6),
                 play : PlayState::Playing,
                 wins : 0,
+                facing : Input::Up,
+                score : 0,
+                minigame : MinigamePlayer::None,
             }
         ];
 
@@ -588,6 +591,9 @@ mod tests {
                 pos : Pos::new_coord(5, 6),
                 play : PlayState::Playing,
                 wins : 0,
+                facing : Input::Up,
+                score : 0,
+                minigame : MinigamePlayer::None,
             },
             PlayerState {
                 id : PlayerId(1),
@@ -598,6 +604,9 @@ mod tests {
                 pos : Pos::new_coord(6, 6),
                 play : PlayState::Playing,
                 wins : 0,
+                facing : Input::Up,
+                score : 0,
+                minigame : MinigamePlayer::None,
             },
         ];
 
@@ -632,6 +641,9 @@ mod tests {
                 pos : Pos::new_coord(5, 6),
                 play : PlayState::Playing,
                 wins : 0,
+                facing : Input::Up,
+                score : 0,
+                minigame : MinigamePlayer::None,
             },
             PlayerState {
                 id : PlayerId(1),
@@ -642,6 +654,9 @@ mod tests {
                 pos : Pos::new_coord(5, 7),
                 play : PlayState::Playing,
                 wins : 0,
+                facing : Input::Up,
+                score : 0,
+                minigame : MinigamePlayer::None,
             },
         ];
 
@@ -669,6 +684,9 @@ mod tests {
                 pos : Pos::new_coord(5, 6),
                 play : PlayState::Playing,
                 wins : 0,
+                facing : Input::Up,
+                score : 0,
+                minigame : MinigamePlayer::None,
             },
             PlayerState {
                 id : PlayerId(1),
@@ -679,6 +697,9 @@ mod tests {
                 pos : Pos::new_coord(6, 7),
                 play : PlayState::Playing,
                 wins : 0,
+                facing : Input::Up,
+                score : 0,
+                minigame : MinigamePlayer::None,
             },
         ];
 

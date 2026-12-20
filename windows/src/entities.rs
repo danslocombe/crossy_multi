@@ -84,6 +84,8 @@ use crossy_multi_core::skin::PlayerSkin;
 pub enum PropScene {
     Lobby { game_id: u32 },
     Round { game_id: u32, round_id: u8 },
+    // The flies minigame's arena: nothing.
+    Arena,
 }
 
 impl PropScene {
@@ -95,6 +97,7 @@ impl PropScene {
             CrossyRulesetFST::Lobby { .. } | CrossyRulesetFST::EndWinner(_) | CrossyRulesetFST::EndAllLeft(_) => {
                 PropScene::Lobby { game_id: rules_state.game_id }
             }
+            CrossyRulesetFST::FliesWarmup(_) | CrossyRulesetFST::Flies(_) | CrossyRulesetFST::FliesEnd(_) => PropScene::Arena,
         }
     }
 }

@@ -112,7 +112,9 @@ fn policy(event: &Event, local_peer: Option<PeerId>) -> Policy {
         | Event::RoundEnded { .. }
         | Event::RoundWon { .. }
         | Event::GameWon { .. }
-        | Event::BackToLobby => Policy::Committed,
+        | Event::BackToLobby
+        | Event::FlyCaught { .. }
+        | Event::GoldenFly { .. } => Policy::Committed,
     }
 }
 
@@ -267,6 +269,12 @@ fn react_to_event(frame: &Frame, event: &Event, effects: &mut Effects) {
             effects.visual_effects.screenshake();
             reset_players(effects);
         }
+        Event::FlyCaught { player, pos, golden } => react_to_fly_caught(frame, *player, *pos, *golden, effects),
+        Event::GoldenFly { .. } => {
+            effects.visual_effects.noise();
+            effects.visual_effects.screenshake();
+            audio::play("countdown_go");
+        }
         Event::Slide { .. } | Event::Left { .. } | Event::RoundWon { .. } => {}
     }
 }
@@ -357,6 +365,28 @@ fn react_to_join(frame: &Frame, id: PlayerId, effects: &mut Effects) {
     }
     if let Some(entity) = player_entity(effects.players, id) {
         effects.big_text.trigger_dialogue(&entity.skin, entity.pos * 8.0);
+    }
+}
+
+// The flies minigame: a player catches a fly: a pop of dust in their colour where it was, and a sound (the golden one:
+// a flash and a shake too).
+fn react_to_fly_caught(frame: &Frame, id: PlayerId, pos: crossy_multi_core::CoordPos, golden: bool, effects: &mut Effects) {
+    let Some(entity) = player_entity(effects.players, id) else {
+        return;
+    };
+    let color = entity.skin.color;
+    rumble(effects, id);
+    audio::play("menu_click");
+    let centre = V2::new(pos.x as f32, pos.y as f32) * 8.0 + V2::new(4.0, 4.0);
+    let rand = FroggyRand::from_hash((id.0, frame.next.frame_id, "fly"));
+    let particles = crate::entities::particles_config();
+    for i in 0..particles.hop_dust_count * 2 {
+        create_dust(rand.subrand(i), effects.dust, particles.hop_dust_offset, centre, color);
+    }
+    if golden {
+        effects.visual_effects.whiteout();
+        effects.visual_effects.screenshake();
+        audio::play("win");
     }
 }
 

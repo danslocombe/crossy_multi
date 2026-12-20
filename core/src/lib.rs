@@ -63,5 +63,6 @@ pub mod bitmap;
 pub mod bot;
 pub mod events;
 pub mod skin;
+pub mod flies;
 
 pub use game::*;

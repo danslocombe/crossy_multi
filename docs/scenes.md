@@ -37,7 +37,7 @@ mark second_hop on hop p1 2     # p1's 2nd hop
 ```
 
 `mark <name> <tick>` or `mark <name> on <event> [p<N>] [<n>]`, where the event is one the test JSON already
-reports (`hop`, `death`, `push`, `join`, `leave`, `round_won`, `game_won`, `skin`, `state`, `title_left`).
+reports (`hop`, `death`, `push`, `join`, `leave`, `round_won`, `game_won`, `skin`, `state`, `title_left`, `fly`, `golden_fly`).
 That's deliberately as far as the format goes: no conditions, no expressions. Anything more belongs in the
 Python that reads the JSON.
 

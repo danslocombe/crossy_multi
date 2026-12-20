@@ -269,6 +269,8 @@ struct PlayerSnapshot {
     pushed_by: Option<usize>,
     play: &'static str,
     wins: u8,
+    // Points in a minigame (flies caught).
+    score: u16,
     skin: String,
     // Whether the client draws them (PlayerLocal::is_drawn).
     drawn: bool,
@@ -288,6 +290,8 @@ struct Snapshot {
     crowns: usize,
     // A networked game's message on screen (NetGame::screen_message), if any.
     net_message: Option<&'static str>,
+    // The flies minigame: how many flies are about.
+    flies: usize,
 }
 
 // Which framebuffer a capture saves: the 160x160 game (pixel) or the window's image after the screen shader
@@ -550,7 +554,22 @@ fn state_name(fst: &CrossyRulesetFST) -> &'static str {
         CrossyRulesetFST::RoundCooldown(_) => "RoundCooldown",
         CrossyRulesetFST::EndWinner(_) => "EndWinner",
         CrossyRulesetFST::EndAllLeft(_) => "EndAllLeft",
+        CrossyRulesetFST::FliesWarmup(_) => "FliesWarmup",
+        CrossyRulesetFST::Flies(_) => "Flies",
+        CrossyRulesetFST::FliesEnd(_) => "FliesEnd",
     }
+}
+
+fn flies_count(fst: &CrossyRulesetFST) -> usize {
+    let mut count = 0;
+    if let CrossyRulesetFST::Flies(state) = fst {
+        for fly in state.flies.iter() {
+            if fly.is_some() {
+                count += 1;
+            }
+        }
+    }
+    count
 }
 
 fn net_message_name(client: &Client) -> Option<&'static str> {
@@ -622,9 +641,11 @@ fn take_snapshot(client: &Client, controllers: usize) -> Snapshot {
                 // Outcomes from the committed frame: a player not there yet is waiting.
                 let mut play = PlayState::Waiting;
                 let mut wins = 0;
+                let mut score = 0;
                 if let Some(committed_state) = committed.get_player(id) {
                     play = committed_state.play;
                     wins = committed_state.wins;
+                    score = committed_state.score;
                 }
 
                 player = Some(PlayerSnapshot {
@@ -637,6 +658,7 @@ fn take_snapshot(client: &Client, controllers: usize) -> Snapshot {
                     pushed_by,
                     play: play_name(play),
                     wins,
+                    score,
                     skin,
                     drawn,
                 });
@@ -655,6 +677,7 @@ fn take_snapshot(client: &Client, controllers: usize) -> Snapshot {
         spectators: client.entities.spectators.inner.len(),
         crowns: client.entities.crowns.inner.len(),
         net_message: net_message_name(client),
+        flies: flies_count(fst),
     }
 }
 
@@ -755,6 +778,11 @@ fn event_json(event: &Event, tick: i64, client: &Client, controllers: usize, pre
             let controller = event_controller(client, controllers, prev, *player)?;
             Some(json!({ "tick": tick, "type": "game_won", "controller": controller }))
         }
+        Event::FlyCaught { player, pos, golden } => {
+            let controller = event_controller(client, controllers, prev, *player)?;
+            Some(json!({ "tick": tick, "type": "fly", "controller": controller, "pos": [pos.x, pos.y], "golden": golden }))
+        }
+        Event::GoldenFly { score } => Some(json!({ "tick": tick, "type": "golden_fly", "score": score })),
         // Joins and leaves are reported by controller, from the snapshots (record_events).
         Event::Joined { .. } | Event::Left { .. } => None,
         Event::RoundCountdown { .. } | Event::Countdown { .. } | Event::RoundStarted { .. } | Event::RoundEnded { .. } | Event::BackToLobby => None,
@@ -822,6 +850,7 @@ fn snapshot_json(tick: i64, s: &Snapshot) -> Value {
                 "pushed_by": p.pushed_by,
                 "play": p.play,
                 "wins": p.wins,
+                "score": p.score,
                 "skin": p.skin,
                 "drawn": p.drawn,
             }));
@@ -839,6 +868,7 @@ fn snapshot_json(tick: i64, s: &Snapshot) -> Value {
         "spectators": s.spectators,
         "crowns": s.crowns,
         "net_message": s.net_message,
+        "flies": s.flies,
     })
 }
 
