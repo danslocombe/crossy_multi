@@ -279,11 +279,11 @@ impl PlayerState {
             }
         }
 
-        // Flies: coming to a stop (a hop or a yank over) starts the tongue growing (with tongue_out_on_landing, it
-        // started during the move).
+        // Flies: coming to a stop (a hop or a yank over) arms the tongue again (it starts growing once it has a target).
         if let MinigameState::Flies(flies_player) = &mut new.minigame {
             if self.move_state != MoveState::Stationary && new.move_state == MoveState::Stationary {
-                flies_player.tongue_start = crate::flies::tongue_start_frame(ctx.frame_id, true);
+                flies_player.tongue_start = None;
+                flies_player.tongue_land_frame = ctx.frame_id;
                 flies_player.tongue_spent = false;
                 flies_player.retract = None;
                 flies_player.yank = None;

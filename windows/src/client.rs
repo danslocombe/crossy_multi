@@ -975,9 +975,6 @@ impl Client {
                     if let Some(tip) = tongue_tip(player, mouth, view.frame_id, state, &view.player_states, map) {
                         draw_tongue(mouth, tip);
                     }
-                    else if let Some(tip) = hop_tongue_tip(player, mouth, view.frame_id, map) {
-                        draw_tongue(mouth, tip);
-                    }
                 }
             }
         }
@@ -1958,11 +1955,10 @@ impl StateTransition {
     }
 }
 
-// Where a standing toad's tongue tip is drawn: going out smoothly between whole tiles (core's tongue_progress), or
+// Where a standing toad's tongue tip is drawn: growing smoothly between whole tiles (core's tongue_progress), or
 // where it's stopped (short of a wall or toad, or on the prize).
 fn tongue_tip(player: &crossy_multi_core::player::PlayerState, mouth: V2, frame_id: u32, state: &crossy_multi_core::flies::FliesState, player_states: &crossy_multi_core::player_id_map::PlayerIdMap<crossy_multi_core::player::PlayerState>, map: &Map) -> Option<V2> {
     use crossy_multi_core::flies;
-    let prize = &state.golden_fly;
     let tongue = flies::tongue(player, frame_id, state, player_states, map);
     let mut tiles = flies::tongue_progress(player, frame_id);
     let stopped = tongue.hit != flies::TongueHit::Nothing || (tongue.count as i32) < flies::tongue_length(player, frame_id);
@@ -1975,7 +1971,7 @@ fn tongue_tip(player: &crossy_multi_core::player::PlayerState, mouth: V2, frame_
     Some(mouth + facing_step(player.facing)? * tiles)
 }
 
-// Where a toad's tongue going back in is drawn (FliesPlayer::retract; the game has it in at once): from where it was,
+// Where a toad's tongue going back in is drawn (FliesPlayerState::retract; the game has it in at once): from where it was,
 // reeling in at tongue_retract_ticks_per_tile, while they stand; and whether there's a fly on its tip.
 fn retracting_tongue_tip(player: &crossy_multi_core::player::PlayerState, mouth: V2, frame_id: u32) -> Option<(V2, bool)> {
     let crossy_multi_core::player::MinigameState::Flies(flies_player) = &player.minigame else {
@@ -2002,37 +1998,6 @@ fn facing_step(facing: crossy_multi_core::Input) -> Option<V2> {
         crossy_multi_core::Input::Right => Some(V2::new(8.0, 0.0)),
         crossy_multi_core::Input::None => None,
     }
-}
-
-// With tongue_out_on_landing, over a toad's own hop: their tongue growing from their mouth towards a tile ahead, on
-// the clock it'll have when they land (core's tongue_start_frame), up to that first tile. Not if that tile's a wall: it
-// won't be out.
-fn hop_tongue_tip(player: &crossy_multi_core::player::PlayerState, mouth: V2, frame_id: u32, map: &Map) -> Option<V2> {
-    use crossy_multi_core::flies;
-    if !flies::flies_config().tongue_out_on_landing {
-        return None;
-    }
-    let crossy_multi_core::player::MoveState::Moving(moving) = &player.move_state else {
-        return None;
-    };
-    if moving.push_info.pushed_by.is_some() {
-        return None;
-    }
-    let crossy_multi_core::Pos::Coord(target) = moving.target else {
-        return None;
-    };
-    if map.arena_blocked(target.apply_input(player.facing)) {
-        return None;
-    }
-    let step = facing_step(player.facing)?;
-    // They land on the tick after their hop's last.
-    let landing = frame_id + moving.remaining_ticks + 1;
-    let start = flies::tongue_start_frame(landing, true);
-    if frame_id <= start {
-        return None;
-    }
-    let progress = (frame_id - start) as f32 / flies::tongue_tile_ticks(1).max(1) as f32;
-    Some(mouth + step * progress.min(1.0))
 }
 
 fn tile_centre(tile: crossy_multi_core::CoordPos) -> V2 {

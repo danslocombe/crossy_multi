@@ -1,22 +1,20 @@
-// The flies tongue's timing with tuned values: a delay before it goes out, speeding up as it goes (an exponent below
-// 1), and going back in at full reach, once a stop. Its own test binary, since FliesConfig is global and the unit tests (in
-// parallel, in theirs) use the defaults.
+// The flies tongue with tuned values: it only starts growing once it has a target in reach, waits a delay first,
+// speeds up as it goes (an exponent below 1), and goes back in at full reach, once a stop. Its own test binary, since
+// FliesConfig is global and the unit tests (in parallel, in theirs) use the defaults.
 
 use std::mem::MaybeUninit;
 
 use crossy_multi_core::crossy_ruleset::{CrossyRulesetFST, GameConfig};
-use crossy_multi_core::flies::{self, FliesConfig, FliesPlayer, Fly, MAX_FLIES};
+use crossy_multi_core::flies::{self, FliesConfig, FliesPlayerState, Fly, COUNTDOWN_TICKS, MAX_FLIES};
 use crossy_multi_core::game::{CoordPos, GameState, Input};
 use crossy_multi_core::map::arena;
 use crossy_multi_core::map::Map;
-use crossy_multi_core::player::{MinigamePlayer, MoveState};
+use crossy_multi_core::player::{MinigameState, MoveState};
 use crossy_multi_core::sim::Sim;
 use crossy_multi_core::{PlayerId, PlayerInputs, Pos};
 
-// Standing still, tiles at 5 (the delay) + round(8 * sqrt(n)) ticks: 13, 16, 19, 21, 23. Reach 2 with no flies
-// eaten, so full reach at 16, and back in 5 ticks later at 21. From a move, it starts 2 ticks into the move (8 ticks
-// from press to landing), so tiles at 2 + 8 = 10 and 2 + 11 = 13 ticks into it: 2 and 5 ticks after landing; back in
-// 5 after that.
+// Standing still with a target in reach, tiles at 5 (the delay) + round(8 * sqrt(n)) ticks: 13, 16, 19, 21, 23.
+// Reach 2 with no flies eaten, so full reach at 16, and back in 5 ticks later at 21.
 fn tuned() -> FliesConfig {
     let mut cfg = FliesConfig::default();
     cfg.tongue_delay_ticks = 5;
@@ -24,8 +22,7 @@ fn tuned() -> FliesConfig {
     cfg.tongue_step_exponent = 0.5;
     cfg.tongue_retract_at_max = true;
     cfg.tongue_hold_ticks = 5;
-    cfg.tongue_out_on_landing = true;
-    cfg.tongue_move_delay_ticks = 2;
+    cfg.tongue_out_on_landing = false;
     cfg
 }
 
@@ -51,7 +48,7 @@ fn flies_sim() -> Sim {
     sim.state.rules_state.fst = flies::start(&mut sim.state.player_states, &sim.map);
     let state = sim.state.clone();
     sim.set_state(&state);
-    for _ in 0..flies::flies_config().countdown_ticks + 1 {
+    for _ in 0..COUNTDOWN_TICKS + 1 {
         sim.tick(PlayerInputs::default());
     }
 
@@ -68,17 +65,19 @@ fn flies_sim() -> Sim {
     let player = sim.state.get_player_mut(PlayerId(0)).unwrap();
     player.reset_to_pos(Pos::new_coord(5, 14));
     player.facing = Input::Up;
-    player.minigame = MinigamePlayer::Flies(FliesPlayer { tongue_start : flies::tongue_start_frame(frame, false), tongue_spent : false, retract : None, yank : None });
+    player.minigame = MinigameState::Flies(FliesPlayerState { tongue_start : None, tongue_land_frame : u32::MAX, tongue_spent : false, retract : None, yank : None });
     let state = sim.state.clone();
     sim.set_state(&state);
     sim
 }
 
-fn tongue_length(sim : &Sim) -> i32 {
+fn tongue_of(sim : &Sim) -> Vec<CoordPos> {
     let CrossyRulesetFST::Flies(flies_state) = &sim.state.rules_state.fst else {
-        panic!("{:?}", sim.state.rules_state.fst);
+        panic!("not in a game of flies: {:?}", sim.state.rules_state.fst);
     };
-    flies::tongue_length(sim.state.get_player(PlayerId(0)).unwrap(), &flies_state.prize, sim.state.frame_id)
+    let player = sim.state.get_player(PlayerId(0)).unwrap();
+    let tongue = flies::tongue(player, sim.state.frame_id, flies_state, &sim.state.player_states, &sim.map);
+    tongue.tiles[..tongue.count].to_vec()
 }
 
 #[test]
@@ -89,44 +88,53 @@ fn tile_times_are_steps_speeding_up_after_the_delay() {
         times.push(flies::tongue_tile_ticks(n));
     }
     assert_eq!(times, vec![8, 11, 14, 16, 18]);
-    // Stopping at frame 100: from 105. Landing at 100 from a move: from 2 ticks into it (pressed at 92).
+    // Stopping at frame 100: from 105.
     assert_eq!(flies::tongue_start_frame(100, false), 105);
-    assert_eq!(flies::tongue_start_frame(100, true), 94);
 }
 
 #[test]
-fn the_tongue_waits_goes_out_faster_and_faster_then_back_in_at_full_reach_and_not_again_till_they_move() {
+fn the_tongue_waits_for_a_target_then_goes_out_faster_and_faster_and_back_in_at_full_reach_once_a_stop() {
     let mut sim = flies_sim();
-    let mut lengths = Vec::new();
-    for _ in 0..60 {
+    // Nothing in line: no tongue however long they stand.
+    for _ in 0..30 {
         sim.tick(PlayerInputs::default());
-        lengths.push(tongue_length(&sim));
+        assert!(tongue_of(&sim).is_empty());
     }
-    // Ticks 1 to 60 after stopping. Nothing till 13; a tile at 13, two at 16 (full reach); in at 21, held for 5;
-    // then nothing however long they stand.
+
+    // A fly two tiles up: acquired on the first tick, then the delay is 5, then a tile at 13 and two at 16 ticks
+    // after acquiring; eaten at tick 17 (the acquisition tick plus 16) and the tongue's back in. It stays in till
+    // they move (retract_at_max).
+    let CrossyRulesetFST::Flies(flies_state) = &mut sim.state.rules_state.fst else {
+        panic!("{:?}", sim.state.rules_state.fst);
+    };
+    flies_state.flies[0] = Some(Fly { pos : CoordPos::new(5, 12), to : CoordPos::new(5, 12), step_start : sim.state.frame_id, next_step : u32::MAX });
+    let mut lengths = Vec::new();
+    let mut eaten_at = None;
+    for tick in 1..=30u32 {
+        sim.tick(PlayerInputs::default());
+        lengths.push(tongue_of(&sim).len());
+        if sim.state.get_player(PlayerId(0)).unwrap().score > 0 && eaten_at.is_none() {
+            eaten_at = Some(tick);
+        }
+    }
     let mut expected = Vec::new();
-    for tick in 1..=60u32 {
-        let length = if tick >= 21 { 0 } else if tick >= 16 { 2 } else if tick >= 13 { 1 } else { 0 };
+    for tick in 1..=30u32 {
+        let length = if tick >= 17 { 0 } else if tick >= 14 { 1 } else { 0 };
         expected.push(length);
     }
     assert_eq!(lengths, expected);
+    assert_eq!(eaten_at, Some(17));
 
-    // A hop: in on landing, a tile 2 ticks later, two 5 ticks later, and back in 5 after that.
-    sim.tick(press(Input::Right));
-    while sim.state.get_player(PlayerId(0)).unwrap().move_state != MoveState::Stationary {
-        assert_eq!(tongue_length(&sim), 0);
-        sim.tick(PlayerInputs::default());
-    }
-    let mut lengths = vec![tongue_length(&sim)];
-    for _ in 0..10 {
-        sim.tick(PlayerInputs::default());
-        lengths.push(tongue_length(&sim));
-    }
-    assert_eq!(lengths, vec![0, 0, 1, 1, 1, 2, 2, 2, 2, 2, 0]);
-}
-
-fn press(input : Input) -> PlayerInputs {
+    // Hopping right arms it again; no target right: stays in.
     let mut inputs = PlayerInputs::default();
-    inputs.set(PlayerId(0), input);
-    inputs
+    inputs.set(PlayerId(0), Input::Right);
+    sim.tick(inputs);
+    while sim.state.get_player(PlayerId(0)).unwrap().move_state != MoveState::Stationary {
+        assert!(tongue_of(&sim).is_empty());
+        sim.tick(PlayerInputs::default());
+    }
+    for _ in 0..30 {
+        sim.tick(PlayerInputs::default());
+        assert!(tongue_of(&sim).is_empty());
+    }
 }

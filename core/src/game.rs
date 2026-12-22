@@ -557,7 +557,7 @@ mod tests {
                 wins : 0,
                 facing : Input::Up,
                 score : 0,
-                minigame : MinigamePlayer::None,
+                minigame : MinigameState::None,
             }
         ];
 
@@ -593,7 +593,7 @@ mod tests {
                 wins : 0,
                 facing : Input::Up,
                 score : 0,
-                minigame : MinigamePlayer::None,
+                minigame : MinigameState::None,
             },
             PlayerState {
                 id : PlayerId(1),
@@ -606,7 +606,7 @@ mod tests {
                 wins : 0,
                 facing : Input::Up,
                 score : 0,
-                minigame : MinigamePlayer::None,
+                minigame : MinigameState::None,
             },
         ];
 
@@ -643,7 +643,7 @@ mod tests {
                 wins : 0,
                 facing : Input::Up,
                 score : 0,
-                minigame : MinigamePlayer::None,
+                minigame : MinigameState::None,
             },
             PlayerState {
                 id : PlayerId(1),
@@ -656,7 +656,7 @@ mod tests {
                 wins : 0,
                 facing : Input::Up,
                 score : 0,
-                minigame : MinigamePlayer::None,
+                minigame : MinigameState::None,
             },
         ];
 
@@ -686,7 +686,7 @@ mod tests {
                 wins : 0,
                 facing : Input::Up,
                 score : 0,
-                minigame : MinigamePlayer::None,
+                minigame : MinigameState::None,
             },
             PlayerState {
                 id : PlayerId(1),
@@ -699,7 +699,7 @@ mod tests {
                 wins : 0,
                 facing : Input::Up,
                 score : 0,
-                minigame : MinigamePlayer::None,
+                minigame : MinigameState::None,
             },
         ];
 

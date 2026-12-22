@@ -1,16 +1,16 @@
 // Bots in the flies minigame (flies.rs, docs/flies.md). Much simpler than the race's search: the arena is small and
 // nothing in it kills, so a breadth-first search over where the bot can stand and which way it faces does.
 //
-// A toad faces the way it last hopped and its tongue goes out that way while it stands still, so the search is over
-// (tile, facing): a hop from a tile goes to its neighbour facing that way. Walls and other toads (where they stand and
-// where they're hopping to) are in the way.
+// A toad faces the way it last hopped and its tongue starts growing that way while it stands still once something's in
+// reach, so the search is over (tile, facing): a hop from a tile goes to its neighbour facing that way. Walls and other
+// toads (where they stand and where they're hopping to) are in the way.
 //
 //   - Holding the prize: it flees, a hop at a time: of staying and each open hop, the one with the least threat (other
 //     toads near it and near the prize, which trails to the tile it leaves; more for a toad whose tongue line the
 //     prize would be in).
 //   - Otherwise it goes for the prize (another's, or loose: stepping onto it counts too) or a fly, whichever's nearer
 //     (a fly by at least the bot's own greed less, and only while its tongue can grow): the nearest (tile, facing)
-//     whose tongue line reaches it, past nothing in the way. Once there it stands for its tongue to go out; with a
+//     whose tongue line reaches it, past nothing in the way. Once there it stands for its tongue to grow out; with a
 //     spent tongue (tongue_retract_at_max) where it stands isn't any use, so it goes to the next.
 //   - Nothing to go for: a hop somewhere random, now and then.
 //

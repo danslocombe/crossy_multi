@@ -14,7 +14,7 @@ fn the_arena_reads() {
 fn a_picture_reads_as_its_room_pillars_starts_and_river() {
     let layout = read_text(TEST_ARENA).unwrap();
     assert_eq!((layout.left, layout.right, layout.top, layout.bottom), (5, 14, 4, 15));
-    assert_eq!(layout.prize, CoordPos::new(9, 10));
+    assert_eq!(layout.golden_fly_start, CoordPos::new(9, 10));
     let expected = [
         ((5, 6), Input::Down), ((13, 14), Input::Up), ((13, 6), Input::Down), ((5, 14), Input::Up),
         ((9, 6), Input::Down), ((9, 14), Input::Up), ((5, 10), Input::Right), ((13, 10), Input::Left),
@@ -22,7 +22,7 @@ fn a_picture_reads_as_its_room_pillars_starts_and_river() {
     assert_eq!(layout.start_count, 8);
     for slot in 0..8 {
         let ((x, y), facing) = expected[slot];
-        assert_eq!(layout.starts[slot], (CoordPos::new(x, y), facing), "start {}", slot + 1);
+        assert_eq!(layout.player_starts[slot], (CoordPos::new(x, y), facing), "start {}", slot + 1);
     }
     // Pillars are blocked, the floor round them isn't.
     for (x, y) in [(7, 8), (11, 8), (7, 12), (11, 12)] {
@@ -48,12 +48,12 @@ fn small() -> [&'static str; ARENA_ROWS] {
 fn starts_face_the_prize_the_longer_way_up_or_down_if_even() {
     let layout = read(&small());
     assert_eq!((layout.left, layout.right, layout.top, layout.bottom), (8, 10, 8, 10));
-    assert_eq!(layout.prize, CoordPos::new(9, 9));
+    assert_eq!(layout.golden_fly_start, CoordPos::new(9, 9));
     assert_eq!(layout.start_count, 4);
-    assert_eq!(layout.starts[0], (CoordPos::new(8, 8), Input::Down));
-    assert_eq!(layout.starts[1], (CoordPos::new(10, 8), Input::Down));
-    assert_eq!(layout.starts[2], (CoordPos::new(8, 9), Input::Right));
-    assert_eq!(layout.starts[3], (CoordPos::new(10, 10), Input::Up));
+    assert_eq!(layout.player_starts[0], (CoordPos::new(8, 8), Input::Down));
+    assert_eq!(layout.player_starts[1], (CoordPos::new(10, 8), Input::Down));
+    assert_eq!(layout.player_starts[2], (CoordPos::new(8, 9), Input::Right));
+    assert_eq!(layout.player_starts[3], (CoordPos::new(10, 10), Input::Up));
     assert!(layout.blocks[10] & (1 << 9) != 0, "the pillar");
     assert!(layout.river[20] && !layout.river[19]);
 }

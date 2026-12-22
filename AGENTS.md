@@ -60,7 +60,7 @@ The in-game console opens with backtick. It's ported from Crunda's `client_lib/c
 - `start_round [players]` — leave the title screen, join players bound to arrows, wasd, pad0.. and run the simulation (lobby bypassed, no inputs) until the round starts. Lowers `min_players` if fewer players are requested.
 - `add_bot [count]` — join players driven by bots (see Bots); they stand still in the lobby, so follow with `start_round`.
 - `arena [file]` — from the lobby, the flies arena to play: a picture in a file (as `ARENA_LAYOUT` in `core/src/map/arena.rs`; `core/tests/arenas/test.txt` is the tests'), or the game's own. Local games only.
-- `flies [players] [bots]` — from the lobby, into the flies minigame (`core/src/flies.rs`, `docs/flies.md`: tongues that grow standing still, yank toads and grab the prize; local games only). `flies 1 3`: you against three bots.
+- `flies [players] [bots]` — from the lobby, into the flies minigame (`core/src/flies.rs`, `docs/flies.md`: tongues that grow out at targets in reach, yank toads and grab the prize; local games only). `flies 1 3`: you against three bots.
 - `skip_title`, `lobby [seed]`, `restart`, `new [seed]`, `win [player]`, `min_players <n>`, `add_player`, `skin [player] <skin>`, `debug`, `trailer_mode`.
 - `start_recording <name>` / `stop_recording` — dump framebuffer PNG frames to `gifs/<name>/`.
 - `glitch <tear 0..1> [palette_scramble count]` — trigger the glitch pass.

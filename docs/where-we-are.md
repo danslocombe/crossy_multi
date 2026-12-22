@@ -15,11 +15,12 @@ Notes to pick up from. Delete or fold into `docs/todo.md` once read.
 Toads in a walled arena fight over the golden fly with their tongues; whoever holds it when the 30 seconds are up wins
 (nobody: overtime, first to take it). Movement is exactly the race's; only the tongue is new.
 
-- **Tongue**: grows while standing still (a delay, then tiles at `step * n ^ exponent`; can start mid-hop with
-  `tongue_out_on_landing`), up to reach (base, plus a tile per fly eaten, to a max). Its tip reaching a wall yanks the
-  toad there; a standing toad gets yanked in front; the prize is taken; a fly is eaten and stops it dead. With
-  `tongue_retract_at_max` it goes out once a stop (held `tongue_hold_ticks` at full reach, then back in till they
-  move). Going back in is instant in the game; the client draws it reeling in, a caught fly on its tip.
+- **Tongue**: stays in while standing still until it has a valid target within reach in its line (a fly, the prize, or
+  a wall or standing toad two tiles off or more), then grows out at `step * n ^ exponent` up to reach (base, plus a
+  tile per fly eaten, to a max) and can be cancelled by moving before it strikes. Its tip reaching a wall yanks the
+  toad there; a standing toad gets yanked in front; the prize is taken; a fly is eaten. With `tongue_retract_at_max`
+  it goes out once a stop (back in till they move). Going back in is instant in the game; the client draws it reeling
+  in, a caught fly on its tip.
 - **Prize**: trails its holder a tile behind; only another's tongue takes it (after a grace); loose, stepping on it
   takes it. A yellow arrow bobs over it from the countdown on; a glow on the bloom layer; a leash to its holder.
 - **Flies**: wander, a few at a time; eaten by tongues or bodies; each is a tile more reach. Shadows under them.
