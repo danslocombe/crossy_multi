@@ -950,7 +950,7 @@ impl Client {
                 continue;
             };
             let mut yank = None;
-            if let crossy_multi_core::player::MinigamePlayer::Flies(flies_player) = &player.minigame {
+            if let crossy_multi_core::player::MinigameState::Flies(flies_player) = &player.minigame {
                 yank = flies_player.yank;
             }
             match yank {
@@ -992,7 +992,7 @@ impl Client {
             draw_fly(from + (to - from) * t, self.t + slot as i32 * 13, false);
         }
 
-        let prize = &state.prize;
+        let prize = &state.golden_fly;
         let Some(pos) = flies_prize_pos(&view.rules_state.fst, view.frame_id, self.timeline.map()) else {
             return;
         };
@@ -1962,10 +1962,10 @@ impl StateTransition {
 // where it's stopped (short of a wall or toad, or on the prize).
 fn tongue_tip(player: &crossy_multi_core::player::PlayerState, mouth: V2, frame_id: u32, state: &crossy_multi_core::flies::FliesState, player_states: &crossy_multi_core::player_id_map::PlayerIdMap<crossy_multi_core::player::PlayerState>, map: &Map) -> Option<V2> {
     use crossy_multi_core::flies;
-    let prize = &state.prize;
+    let prize = &state.golden_fly;
     let tongue = flies::tongue(player, frame_id, state, player_states, map);
-    let mut tiles = flies::tongue_progress(player, prize, frame_id);
-    let stopped = tongue.hit != flies::TongueHit::Nothing || (tongue.count as i32) < flies::tongue_length(player, prize, frame_id);
+    let mut tiles = flies::tongue_progress(player, frame_id);
+    let stopped = tongue.hit != flies::TongueHit::Nothing || (tongue.count as i32) < flies::tongue_length(player, frame_id);
     if stopped {
         tiles = tongue.count as f32;
     }
@@ -1978,7 +1978,7 @@ fn tongue_tip(player: &crossy_multi_core::player::PlayerState, mouth: V2, frame_
 // Where a toad's tongue going back in is drawn (FliesPlayer::retract; the game has it in at once): from where it was,
 // reeling in at tongue_retract_ticks_per_tile, while they stand; and whether there's a fly on its tip.
 fn retracting_tongue_tip(player: &crossy_multi_core::player::PlayerState, mouth: V2, frame_id: u32) -> Option<(V2, bool)> {
-    let crossy_multi_core::player::MinigamePlayer::Flies(flies_player) = &player.minigame else {
+    let crossy_multi_core::player::MinigameState::Flies(flies_player) = &player.minigame else {
         return None;
     };
     let retract = flies_player.retract?;
@@ -2107,13 +2107,13 @@ fn draw_flies_clock(remaining_ticks: u32) {
 fn flies_prize_pos(fst: &CrossyRulesetFST, frame_id: u32, map: &Map) -> Option<V2> {
     match fst {
         CrossyRulesetFST::FliesWarmup(_) => {
-            let prize = map.arena_layout().prize;
+            let prize = map.arena_layout().golden_fly_start;
             Some(V2::new(prize.x as f32, prize.y as f32))
         }
         CrossyRulesetFST::Flies(state) => {
-            let prize = &state.prize;
+            let prize = &state.golden_fly;
             let t = (frame_id.saturating_sub(prize.moved_at) as f32 / crossy_multi_core::player::MOVE_TICKS as f32).min(1.0);
-            let from = V2::new(prize.from.x as f32, prize.from.y as f32);
+            let from = V2::new(prize.prev_pos.x as f32, prize.prev_pos.y as f32);
             let to = V2::new(prize.pos.x as f32, prize.pos.y as f32);
             Some(from + (to - from) * t)
         }

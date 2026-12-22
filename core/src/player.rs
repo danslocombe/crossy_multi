@@ -31,15 +31,15 @@ pub struct PlayerState {
     pub facing: Input,
     // Points in a minigame (flies: flies eaten, each a tile more tongue); 0 outside one.
     pub score: u16,
-    // What only one minigame has.
-    pub minigame: MinigamePlayer,
+
+    pub minigame: MinigameState,
 }
 
 // A player's part in a minigame, for what only that one has (scores are PlayerState::score).
 #[derive(Serialize, Deserialize, Clone, Copy, PartialEq, Eq, Debug)]
-pub enum MinigamePlayer {
+pub enum MinigameState {
     None,
-    Flies(crate::flies::FliesPlayer),
+    Flies(crate::flies::FliesPlayerState),
 }
 
 // Whether a player's in the current round. Only Playing players' bodies are on the board: they move, block, push
@@ -218,7 +218,7 @@ impl PlayerState {
             wins : 0,
             facing : Input::Up,
             score : 0,
-            minigame : MinigamePlayer::None,
+            minigame : MinigameState::None,
         }
     }
 
@@ -281,7 +281,7 @@ impl PlayerState {
 
         // Flies: coming to a stop (a hop or a yank over) starts the tongue growing (with tongue_out_on_landing, it
         // started during the move).
-        if let MinigamePlayer::Flies(flies_player) = &mut new.minigame {
+        if let MinigameState::Flies(flies_player) = &mut new.minigame {
             if self.move_state != MoveState::Stationary && new.move_state == MoveState::Stationary {
                 flies_player.tongue_start = crate::flies::tongue_start_frame(ctx.frame_id, true);
                 flies_player.tongue_spent = false;
@@ -446,7 +446,6 @@ impl PlayerState {
     }
 }
 
-// Simple representation to convert to json
 #[derive(Debug, Default, Serialize)]
 pub struct PlayerStatePublic
 {

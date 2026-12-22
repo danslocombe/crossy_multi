@@ -22,7 +22,7 @@ use froggy_rand::FroggyRand;
 use crate::flies::{self, FliesState, MAX_FLIES};
 use crate::game::{CoordPos, GameState, Input, PlayerId, Pos};
 use crate::map::Map;
-use crate::player::{MinigamePlayer, PlayState, PlayerState};
+use crate::player::{MinigameState, PlayState, PlayerState};
 use crate::SCREEN_SIZE;
 
 use super::Bot;
@@ -66,7 +66,7 @@ pub fn think(bot : &Bot, state : &GameState, flies_state : &FliesState, map : &M
         }
     }
 
-    if flies_state.prize.holder == Some(player.id) {
+    if flies_state.golden_fly.holder == Some(player.id) {
         return flee(state, flies_state, player, here, &blocked, rand);
     }
 
@@ -75,9 +75,9 @@ pub fn think(bot : &Bot, state : &GameState, flies_state : &FliesState, map : &M
 
 // Goes for the prize or a fly: the first hop on the way to the nearest place its tongue would reach one.
 fn hunt(state : &GameState, flies_state : &FliesState, player : &PlayerState, here : CoordPos, blocked : &[bool; TILES], rand : &FroggyRand) -> Input {
-    let reach = flies::reach(player, &flies_state.prize);
+    let reach = flies::tongue_reach(player);
     let mut spent = false;
-    if let MinigamePlayer::Flies(flies_player) = &player.minigame {
+    if let MinigameState::Flies(flies_player) = &player.minigame {
         spent = flies_player.tongue_spent;
     }
     let can_grow = reach < flies::flies_config().max_reach;
@@ -90,7 +90,8 @@ fn hunt(state : &GameState, flies_state : &FliesState, player : &PlayerState, he
             fly_count += 1;
         }
     }
-    let prize = flies_state.prize;
+
+    let prize = flies_state.golden_fly;
     let prize_loose = prize.holder.is_none();
 
     // Breadth first over (tile, facing), from where it stands.
@@ -169,7 +170,7 @@ fn hunt(state : &GameState, flies_state : &FliesState, player : &PlayerState, he
 // Holding the prize: of staying and each open hop, the one with the least threat (ties: staying, then the first).
 fn flee(state : &GameState, flies_state : &FliesState, player : &PlayerState, here : CoordPos, blocked : &[bool; TILES], rand : &FroggyRand) -> Input {
     let mut best_input = Input::None;
-    let mut best_threat = threat(state, flies_state, player.id, here, flies_state.prize.pos);
+    let mut best_threat = threat(state, flies_state, player.id, here, flies_state.golden_fly.pos);
     // Start from a random direction so equal hops don't always go the same way.
     let first = rand.gen_usize_range(("flies_flee", state.frame_id), 0, 3);
     for i in 0..4 {
@@ -204,7 +205,7 @@ fn threat(state : &GameState, flies_state : &FliesState, holder : PlayerId, tile
             let close = (8 - d).max(0);
             total += close * close;
         }
-        let reach = flies::reach(other, &flies_state.prize) + 1;
+        let reach = flies::tongue_reach(other) + 1;
         for d in 1..=reach {
             if step_tiles(pos, other.facing, d) == prize_tile {
                 total += 40;

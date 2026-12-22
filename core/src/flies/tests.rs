@@ -39,7 +39,7 @@ fn flies_sim(players : u8) -> Sim {
     sim.state.rules_state.fst = start(&mut sim.state.player_states, &sim.map);
     let state = sim.state.clone();
     sim.set_state(&state);
-    for _ in 0..cfg().countdown_ticks + 1 {
+    for _ in 0..(COUNTDOWN_TICKS + 1) {
         sim.tick(PlayerInputs::default());
     }
     assert!(matches!(sim.state.rules_state.fst, CrossyRulesetFST::Flies(_)), "{:?}", sim.state.rules_state.fst);
@@ -58,7 +58,7 @@ fn place(sim : &mut Sim, id : u8, x : i32, y : i32, facing : Input, score : u16)
     player.reset_to_pos(Pos::new_coord(x, y));
     player.facing = facing;
     player.score = score;
-    player.minigame = MinigamePlayer::Flies(FliesPlayer { tongue_start : frame, tongue_spent : false, retract : None, yank : None });
+    player.minigame = MinigameState::Flies(FliesPlayerState { tongue_start : frame, tongue_spent : false, retract : None, yank : None });
     let state = sim.state.clone();
     sim.set_state(&state);
 }
@@ -151,9 +151,9 @@ fn the_arena_is_a_ten_by_twelve_room_with_four_pillars_and_a_river_below() {
         assert!(map.arena_blocked(coord(x, y)));
     }
     let layout = map.arena_layout();
-    assert!(!map.arena_blocked(layout.prize));
+    assert!(!map.arena_blocked(layout.golden_fly_start));
     for slot in 0..layout.start_count {
-        assert!(!map.arena_blocked(layout.starts[slot].0), "start tile {:?}", layout.starts[slot]);
+        assert!(!map.arena_blocked(layout.player_starts[slot].0), "start tile {:?}", layout.player_starts[slot]);
     }
 }
 
@@ -504,7 +504,7 @@ fn a_tongue_reaching_a_fly_eats_it_and_goes_back_in_without_reaching_past() {
 
 fn retract_of(sim : &Sim, id : u8) -> Option<Retract> {
     match &sim.state.get_player(PlayerId(id)).unwrap().minigame {
-        MinigamePlayer::Flies(flies_player) => flies_player.retract,
+        MinigameState::Flies(flies_player) => flies_player.retract,
         _ => None,
     }
 }

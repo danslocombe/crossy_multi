@@ -32,22 +32,18 @@ use crate::crossy_ruleset::CrossyRulesetFST;
 use crate::events::Event;
 use crate::game::{CoordPos, Input, PlayerId, Pos, TICKS_PER_SECOND};
 use crate::map::{Map, ARENA_ROUND_ID};
-use crate::player::{MinigamePlayer, MoveState, MovingState, PlayState, PlayerState, PushInfo, MOVE_TICKS};
+use crate::player::{MinigameState, MoveState, MovingState, PlayState, PlayerState, PushInfo, MOVE_TICKS};
 use crate::player_id_map::PlayerIdMap;
 
-// Most flies about at once and the longest tongue (the arrays' sizes): fly_count and max_reach above these count as
-// these.
 pub const MAX_FLIES : usize = 8;
 pub const MAX_TONGUE : usize = 10;
 
-// The numbers to tune: windows/config/minigames.ini, [FliesConfig] (hot reloaded, read live). Durations in ticks (60 a
-// second), distances in tiles. These are the simulation's, so edit them only in local games: two machines with
-// different ones play different games.
+pub const COUNTDOWN_TICKS : u32 = 3 * TICKS_PER_SECOND;
+
 #[derive(Debug, FieldsInspect)]
 pub struct FliesConfig {
-    // How long the game lasts, after a 3, 2, 1 countdown; how long the results show.
     pub game_ticks : u32,
-    pub countdown_ticks : u32,
+    // How long results show.
     pub end_ticks : u32,
 
     // Flies about at once, tiles tried a tick for a new one, and how far (in steps) a new one must be from every toad.
@@ -64,7 +60,6 @@ pub struct FliesConfig {
     // base_reach.
     pub base_reach : i32,
     pub max_reach : i32,
-    pub holder_base_reach : bool,
     // How it goes out once they stand still: nothing for tongue_delay_ticks, then it reaches tile n at
     // tongue_step_ticks * n ^ tongue_step_exponent after that (1: a tile every tongue_step_ticks; below 1 it speeds up
     // as it goes out): tongue_start_frame, tongue_tile_ticks. With tongue_retract_at_max, it goes out once a stop: at full reach it stays out for
@@ -93,7 +88,6 @@ impl Default for FliesConfig {
     fn default() -> Self {
         Self {
             game_ticks : 30 * TICKS_PER_SECOND,
-            countdown_ticks : 3 * TICKS_PER_SECOND,
             end_ticks : 4 * TICKS_PER_SECOND,
             fly_count : 3,
             spawn_tries : 8,
@@ -103,7 +97,6 @@ impl Default for FliesConfig {
             fly_wait_max_ticks : 90,
             base_reach : 2,
             max_reach : 5,
-            holder_base_reach : true,
             tongue_delay_ticks : 0,
             tongue_step_ticks : 10,
             tongue_step_exponent : 1.0,
@@ -125,13 +118,11 @@ pub fn flies_config() -> &'static FliesConfig {
 
 // A player's part in a game of flies (PlayerState::minigame).
 #[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq)]
-pub struct FliesPlayer {
+pub struct FliesPlayerState {
     // The frame their tongue starts growing from (tongue_start_frame, when they stop or it goes back in): its tiles
     // come tongue_tile_ticks after it. It can be ahead of now (waiting out a delay) or behind when they stop (it went
     // out during the move).
     pub tongue_start : u32,
-    // With tongue_retract_at_max: their tongue's been out and back in since they stopped, so it stays in till they've
-    // moved.
     pub tongue_spent : bool,
     // Their tongue last went back in from this far out (for drawing it reeling in: the game has it in at once).
     pub retract : Option<Retract>,
@@ -184,19 +175,17 @@ impl Fly {
 
 // The golden fly everyone's after.
 #[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq)]
-pub struct Prize {
-    // Who has it (None: loose).
+pub struct GoldenFly {
     pub holder : Option<PlayerId>,
-    // The tile it's on.
     pub pos : CoordPos,
-    // The tile it was on before, and when it moved (for drawing it gliding over).
-    pub from : CoordPos,
+    pub prev_pos : CoordPos,
+
     pub moved_at : u32,
     // When it was last taken.
     pub taken_at : u32,
 }
 
-impl Prize {
+impl GoldenFly {
     // Whether a toad's tongue can take it at frame: it's loose, or someone else's past their grace.
     pub fn takeable_by(&self, id : PlayerId, frame : u32) -> bool {
         match self.holder {
@@ -206,7 +195,7 @@ impl Prize {
     }
 
     fn move_to(&mut self, pos : CoordPos, frame : u32) {
-        self.from = self.pos;
+        self.prev_pos = self.pos;
         self.pos = pos;
         self.moved_at = frame;
     }
@@ -223,7 +212,7 @@ pub struct FliesState {
     // The time's up with the prize loose: the first to take it wins.
     pub overtime : bool,
     pub flies : [Option<Fly>; MAX_FLIES],
-    pub prize : Prize,
+    pub golden_fly : GoldenFly,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
@@ -238,15 +227,20 @@ pub fn start(player_states : &mut PlayerIdMap<PlayerState>, map : &Map) -> Cross
     for id in player_states.valid_ids() {
         let bucket = player_states.bucket_of(id).unwrap();
         let layout = map.arena_layout();
-        let (tile, facing) = layout.starts[bucket % layout.start_count];
+
+        let (tile, facing) = layout.player_starts[bucket % layout.start_count];
+
         let player = player_states.get_mut(id).unwrap();
+
         player.reset_to_pos(Pos::Coord(tile));
         player.play = PlayState::Playing;
         player.score = 0;
         player.facing = facing;
-        player.minigame = MinigamePlayer::Flies(FliesPlayer { tongue_start : 0, tongue_spent : false, retract : None, yank : None });
+        player.minigame = MinigameState::Flies(FliesPlayerState
+            { tongue_start : 0, tongue_spent : false, retract : None, yank : None });
     }
-    CrossyRulesetFST::FliesWarmup(FliesWarmupState { remaining_ticks : flies_config().countdown_ticks })
+
+    CrossyRulesetFST::FliesWarmup(FliesWarmupState { remaining_ticks : COUNTDOWN_TICKS })
 }
 
 pub fn tick_warmup(frame_id : u32, state : &FliesWarmupState, player_states : &mut PlayerIdMap<PlayerState>, map : &Map, events : &mut Vec<Event>) -> CrossyRulesetFST {
@@ -263,19 +257,28 @@ pub fn tick_warmup(frame_id : u32, state : &FliesWarmupState, player_states : &m
             CrossyRulesetFST::FliesWarmup(FliesWarmupState { remaining_ticks })
         }
         None => {
-            // Tongues start growing now (after the delay).
             for id in player_states.valid_ids() {
-                if let MinigamePlayer::Flies(flies_player) = &mut player_states.get_mut(id).unwrap().minigame {
+                if let MinigameState::Flies(flies_player) = &mut player_states.get_mut(id).unwrap().minigame {
                     flies_player.tongue_start = tongue_start_frame(frame_id, false);
                 }
             }
+
             events.push(Event::RoundStarted { round_id : ARENA_ROUND_ID });
-            let prize_pos = map.arena_layout().prize;
+            let golden_fly_pos = map.arena_layout().golden_fly_start;
+            let golden_fly = GoldenFly
+            {
+                holder : None,
+                pos : golden_fly_pos,
+                prev_pos : golden_fly_pos,
+                moved_at : frame_id,
+                taken_at : frame_id
+            };
+
             CrossyRulesetFST::Flies(FliesState {
                 remaining_ticks : flies_config().game_ticks,
                 overtime : false,
                 flies : [None; MAX_FLIES],
-                prize : Prize { holder : None, pos : prize_pos, from : prize_pos, moved_at : frame_id, taken_at : frame_id },
+                golden_fly,
             })
         }
     }
@@ -291,13 +294,13 @@ pub fn tick(frame_id : u32, state : &FliesState, player_states : &mut PlayerIdMa
     let mut state = state.clone();
 
     // The holder's gone: it's loose where it is.
-    if let Some(holder) = state.prize.holder {
+    if let Some(holder) = state.golden_fly.holder {
         let mut holding = false;
         if let Some(player) = player_states.get(holder) {
             holding = player.play == PlayState::Playing;
         }
         if !holding {
-            state.prize.holder = None;
+            state.golden_fly.holder = None;
         }
     }
 
@@ -312,12 +315,11 @@ pub fn tick(frame_id : u32, state : &FliesState, player_states : &mut PlayerIdMa
         eat_flies(frame_id, &mut state, player_states, tongues[i].0, &tongues[i].1, events);
     }
 
-    // Stepping onto the loose prize.
-    if state.prize.holder.is_none() {
+    if state.golden_fly.holder.is_none() {
         for i in 0..tongues.len() {
             let id = tongues[i].0;
-            if body_tile(player_states.get(id).unwrap()) == Pos::Coord(state.prize.pos) {
-                let pos = state.prize.pos;
+            if body_tile(player_states.get(id).unwrap()) == Pos::Coord(state.golden_fly.pos) {
+                let pos = state.golden_fly.pos;
                 take_prize(frame_id, &mut state, id, pos, events);
                 if state.overtime {
                     return end(Some(id), events);
@@ -342,7 +344,7 @@ pub fn tick(frame_id : u32, state : &FliesState, player_states : &mut PlayerIdMa
             // Eaten (eat_flies), and the tongue's gone back in.
             TongueHit::Nothing | TongueHit::Fly => {}
             TongueHit::Prize => {
-                if state.prize.takeable_by(id, frame_id) {
+                if state.golden_fly.takeable_by(id, frame_id) {
                     take_prize(frame_id, &mut state, id, tongue.tiles[0], events);
                     retract(player_states, id, frame_id, tongue.hit_distance, false);
                     if state.overtime {
@@ -377,6 +379,7 @@ pub fn tick(frame_id : u32, state : &FliesState, player_states : &mut PlayerIdMa
                     let tiles = (tongue.hit_distance - 1) / 2;
                     yank(frame_id, player_states, map, id, player.facing, tiles, Some(other), other_origin, events);
                     yank(frame_id, player_states, map, other, other_player.facing, tiles, Some(id), origin, events);
+
                     // The yank shows the tongues pulling: no reeling in after.
                     retract(player_states, id, frame_id, 0, false);
                     retract(player_states, other, frame_id, 0, false);
@@ -390,7 +393,7 @@ pub fn tick(frame_id : u32, state : &FliesState, player_states : &mut PlayerIdMa
     }
 
     retract_full_tongues(frame_id, &state, player_states, map);
-    follow_holder(frame_id, &mut state.prize, player_states);
+    follow_holder(frame_id, &mut state.golden_fly, player_states);
     step_flies(frame_id, &mut state, player_states, map);
     spawn_flies(frame_id, &mut state, player_states, map);
 
@@ -404,7 +407,7 @@ pub fn tick(frame_id : u32, state : &FliesState, player_states : &mut PlayerIdMa
                 }
             }
             None => {
-                if let Some(holder) = state.prize.holder {
+                if let Some(holder) = state.golden_fly.holder {
                     return end(Some(holder), events);
                 }
                 state.overtime = true;
@@ -432,24 +435,24 @@ fn back_to_lobby(player_states : &mut PlayerIdMap<PlayerState>, events : &mut Ve
     for id in player_states.valid_ids() {
         let player = player_states.get_mut(id).unwrap();
         player.score = 0;
-        player.minigame = MinigamePlayer::None;
+        player.minigame = MinigameState::None;
     }
     events.push(Event::BackToLobby);
     crate::crossy_ruleset::back_to_lobby(player_states)
 }
 
 fn take_prize(frame_id : u32, state : &mut FliesState, id : PlayerId, to : CoordPos, events : &mut Vec<Event>) {
-    events.push(Event::PrizeTaken { player : id, from : state.prize.holder, pos : state.prize.pos });
-    state.prize.holder = Some(id);
-    state.prize.taken_at = frame_id;
-    if to != state.prize.pos {
-        state.prize.move_to(to, frame_id);
+    events.push(Event::PrizeTaken { player : id, from : state.golden_fly.holder, pos : state.golden_fly.pos });
+    state.golden_fly.holder = Some(id);
+    state.golden_fly.taken_at = frame_id;
+    if to != state.golden_fly.pos {
+        state.golden_fly.move_to(to, frame_id);
     }
 }
 
 // As its holder moves, the prize goes to the tile behind where they're going (where they're leaving, for a hop).
-fn follow_holder(frame_id : u32, prize : &mut Prize, player_states : &PlayerIdMap<PlayerState>) {
-    let Some(holder) = prize.holder else {
+fn follow_holder(frame_id : u32, golden_fly : &mut GoldenFly, player_states : &PlayerIdMap<PlayerState>) {
+    let Some(holder) = golden_fly.holder else {
         return;
     };
     let Some(player) = player_states.get(holder) else {
@@ -462,15 +465,15 @@ fn follow_holder(frame_id : u32, prize : &mut Prize, player_states : &PlayerIdMa
         return;
     };
     let behind = CoordPos::new(target.x + (from.x - target.x).signum(), target.y + (from.y - target.y).signum());
-    if behind != target && behind != prize.pos {
-        prize.move_to(behind, frame_id);
+    if behind != target && behind != golden_fly.pos {
+        golden_fly.move_to(behind, frame_id);
     }
 }
 
 // A toad's tongue goes back in (and grows again from now, after the delay), from `tiles` out (drawn reeling in; 0:
 // not), with a fly on it or not. With tongue_retract_at_max, that's it till they've moved.
 fn retract(player_states : &mut PlayerIdMap<PlayerState>, id : PlayerId, frame_id : u32, tiles : i32, fly : bool) {
-    if let MinigamePlayer::Flies(flies_player) = &mut player_states.get_mut(id).unwrap().minigame {
+    if let MinigameState::Flies(flies_player) = &mut player_states.get_mut(id).unwrap().minigame {
         flies_player.tongue_start = tongue_start_frame(frame_id, false);
         flies_player.retract = if tiles > 0 { Some(Retract { frame : frame_id, tiles, fly }) } else { None };
         flies_player.tongue_spent = flies_config().tongue_retract_at_max;
@@ -506,7 +509,7 @@ fn yank(frame_id : u32, player_states : &mut PlayerIdMap<PlayerState>, map : &Ma
     moving.remaining_ticks = flies_config().yank_ticks;
     let player = player_states.get_mut(id).unwrap();
     player.move_state = MoveState::Moving(moving);
-    if let MinigamePlayer::Flies(flies_player) = &mut player.minigame {
+    if let MinigameState::Flies(flies_player) = &mut player.minigame {
         flies_player.yank = Some(Yank { by, anchor });
     }
     events.push(Event::Yanked { player : id, by, from, to });
@@ -666,13 +669,8 @@ fn step_tiles(from : CoordPos, dir : Input, tiles : i32) -> CoordPos {
     pos
 }
 
-// How far a toad's tongue can reach: a tile more than base_reach for each fly eaten, up to max_reach; the prize's
-// holder only base_reach (with holder_base_reach).
-pub fn reach(player : &PlayerState, prize : &Prize) -> i32 {
+pub fn tongue_reach(player : &PlayerState) -> i32 {
     let cfg = flies_config();
-    if cfg.holder_base_reach && prize.holder == Some(player.id) {
-        return cfg.base_reach;
-    }
     (cfg.base_reach + player.score as i32).min(cfg.max_reach)
 }
 
@@ -690,7 +688,7 @@ pub fn tongue_start_frame(frame_id : u32, moved : bool) -> u32 {
     frame_id + cfg.tongue_delay_ticks
 }
 
-// How many ticks after it starts (FliesPlayer::tongue_start) a tongue reaches its nth tile: tongue_step_ticks *
+// How many ticks after it starts (FliesPlayerState::tongue_start) a tongue reaches its nth tile: tongue_step_ticks *
 // n ^ tongue_step_exponent (in whole ticks).
 pub fn tongue_tile_ticks(n : i32) -> u32 {
     let cfg = flies_config();
@@ -700,7 +698,7 @@ pub fn tongue_tile_ticks(n : i32) -> u32 {
 // How many ticks a toad's tongue has been growing, if they're standing still in a game of flies with a tongue to put
 // out and it's started.
 fn tongue_ticks(player : &PlayerState, frame_id : u32) -> Option<u32> {
-    let MinigamePlayer::Flies(flies_player) = &player.minigame else {
+    let MinigameState::Flies(flies_player) = &player.minigame else {
         return None;
     };
     if player.move_state != MoveState::Stationary || flies_player.tongue_spent || frame_id < flies_player.tongue_start {
@@ -711,11 +709,11 @@ fn tongue_ticks(player : &PlayerState, frame_id : u32) -> Option<u32> {
 
 // How long a toad's tongue is this frame, before anything stops it: the tiles it's reached (tongue_tile_ticks), up to
 // their reach.
-pub fn tongue_length(player : &PlayerState, prize : &Prize, frame_id : u32) -> i32 {
+pub fn tongue_length(player : &PlayerState, frame_id : u32) -> i32 {
     let Some(ticks) = tongue_ticks(player, frame_id) else {
         return 0;
     };
-    let reach = reach(player, prize).min(MAX_TONGUE as i32);
+    let reach = tongue_reach(player).min(MAX_TONGUE as i32);
     let mut length = 0;
     while length < reach && tongue_tile_ticks(length + 1) <= ticks {
         length += 1;
@@ -725,12 +723,12 @@ pub fn tongue_length(player : &PlayerState, prize : &Prize, frame_id : u32) -> i
 
 // How far a toad's tongue has grown at frame_id, in tiles, between whole ones (for drawing it going out smoothly; the
 // game counts whole tiles, tongue_length): before walls and toads stop it, up to their reach.
-pub fn tongue_progress(player : &PlayerState, prize : &Prize, frame_id : u32) -> f32 {
+pub fn tongue_progress(player : &PlayerState, frame_id : u32) -> f32 {
     let Some(ticks) = tongue_ticks(player, frame_id) else {
         return 0.0;
     };
-    let length = tongue_length(player, prize, frame_id);
-    if length >= reach(player, prize).min(MAX_TONGUE as i32) {
+    let length = tongue_length(player, frame_id);
+    if length >= tongue_reach(player).min(MAX_TONGUE as i32) {
         return length as f32;
     }
     let from = tongue_tile_ticks(length);
@@ -755,14 +753,13 @@ fn retract_full_tongues(frame_id : u32, state : &FliesState, player_states : &mu
         let Some(ticks) = tongue_ticks(player, frame_id) else {
             continue;
         };
-        if ticks >= tongue_tile_ticks(reach(player, &state.prize)) + flies_config().tongue_hold_ticks {
+        if ticks >= tongue_tile_ticks(tongue_reach(player)) + flies_config().tongue_hold_ticks {
             let tiles = tongue(player, frame_id, state, player_states, map).count as i32;
             retract(player_states, id, frame_id, tiles, false);
         }
     }
 }
 
-// What a tongue's tip has reached.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum TongueHit {
     Nothing,
@@ -774,20 +771,16 @@ pub enum TongueHit {
 
 #[derive(Debug, Clone, Copy)]
 pub struct Tongue {
-    // The tiles it covers, out from the toad: count of them.
     pub tiles : [CoordPos; MAX_TONGUE],
     pub count : usize,
+
     pub hit : TongueHit,
-    // How many tiles from the toad what it hit is.
     pub hit_distance : i32,
 }
 
-// A toad's tongue at frame_id: out the way they face from where they stand, as long as it is (tongue_length), till
-// something stops it. A wall or a toad stops it short of them (and a hit if they're two tiles off or more: right in
-// front, there's no room to pull); the prize (if they can take it) or a fly (it's eaten, and the tongue goes back in)
-// at its tile.
+// Get tongue at specific frame_id.
 pub fn tongue(player : &PlayerState, frame_id : u32, state : &FliesState, player_states : &PlayerIdMap<PlayerState>, map : &Map) -> Tongue {
-    let prize = &state.prize;
+    let prize = &state.golden_fly;
     let mut tongue = Tongue {
         tiles : [CoordPos::new(0, 0); MAX_TONGUE],
         count : 0,
@@ -797,7 +790,7 @@ pub fn tongue(player : &PlayerState, frame_id : u32, state : &FliesState, player
     let Pos::Coord(origin) = player.pos else {
         return tongue;
     };
-    let length = tongue_length(player, prize, frame_id).min(MAX_TONGUE as i32);
+    let length = tongue_length(player, frame_id).min(MAX_TONGUE as i32);
     let mut tile = origin;
     for distance in 1..=length {
         tile = tile.apply_input(player.facing);
