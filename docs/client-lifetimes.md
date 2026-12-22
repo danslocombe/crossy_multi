@@ -1,7 +1,7 @@
 # Client lifetimes: game, scene and presentation
 
-Status: in progress on the `client-lifetimes` branch (after merging `flies` into `main`). Phases 1 and 2 are
-in place; Phase 3 (DTO removal) is next.
+Status: in progress on the `client-lifetimes` branch (after merging `flies` into `main`). Phases 1, 2 and 3 are
+in place.
 
 ## The problem
 

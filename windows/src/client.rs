@@ -360,10 +360,9 @@ impl Client {
                 continue;
             }
 
-            let public = state.to_public(committed.get_round_id(), committed.frame_id, map, &committed.rules_state.fst);
             let (controller_id, steam_controller_id) = self.session.player_input_controller.controller_ids(id);
             let player = self.scene.world.entities.players.create(Pos::Absolute(V2::default()));
-            player.set_from(&public);
+            player.set_from(state, map, committed.frame_id, &committed.rules_state.fst);
             player.skin = Skin::from_enum(state.skin);
             player.controller_id = controller_id;
             player.steam_controller_id = steam_controller_id;
@@ -541,7 +540,6 @@ impl Client {
         let mut to_remove = Vec::new();
         for local_player in self.scene.world.entities.players.inner.iter_mut() {
             if let Some(state) = view.player_states.get(local_player.player_id) {
-                let player_state = state.to_public(view.get_round_id(), view.frame_id, self.session.game.map(), &committed.rules_state.fst);
                 // In the round and the skin: the committed state's (an outfit switcher changes the skin: a reaction
                 // shows it).
                 let mut play = PlayState::Waiting;
@@ -552,10 +550,12 @@ impl Client {
                     }
                 }
                 local_player.tick(
-                    &player_state,
+                    state,
                     play,
                     view,
                     committed,
+                    self.session.game.map(),
+                    &committed.rules_state.fst,
                     &mut self.scene.world.entities.crowns);
             }
             else if !committed.player_states.contains(local_player.player_id) {
@@ -631,23 +631,23 @@ impl Client {
         // limit as the round goes on (and so would everything that loops over cars and logs).
         let near_rows_min = self.session.camera.y as i32 / 8 - NEAR_ROWS_ABOVE;
         let near_rows_max = self.session.camera.y as i32 / 8 + 20 + NEAR_ROWS_BELOW;
-        let pub_cars = self.session.game.map().get_cars_in_rows(view.get_round_id(), view.frame_id, near_rows_min, near_rows_max);
-        for pub_car in pub_cars {
+        let cars = self.session.game.map().get_cars_in_rows(view.get_round_id(), view.frame_id, near_rows_min, near_rows_max);
+        for placement in cars {
             let car_id = self.scene.world.entities.create_entity(Entity {
                 id: 0,
                 entity_type: entities::EntityType::Car,
-                pos: Pos::Absolute(V2::new(pub_car.0 as f32 * 8.0, pub_car.1 as f32 * 8.0)),
+                pos: Pos::Absolute(V2::new(placement.x as f32 * 8.0, placement.y as f32 * 8.0)),
             });
             let car = self.scene.world.entities.cars.get_mut(car_id).unwrap();
-            car.flipped = pub_car.2;
+            car.flipped = placement.inverted;
         }
 
-        let pub_lillies = self.session.game.map().get_lillipads_in_rows(view.get_round_id(), view.frame_id, near_rows_min, near_rows_max);
-        for pub_lilly in pub_lillies.iter() {
+        let lillies = self.session.game.map().get_lillipads_in_rows(view.get_round_id(), view.frame_id, near_rows_min, near_rows_max);
+        for placement in lillies.iter() {
             self.scene.world.entities.create_entity(Entity {
                 id: 0,
                 entity_type: entities::EntityType::Lillipad,
-                pos: Pos::Absolute(V2::new(pub_lilly.0 as f32 * 8.0, pub_lilly.1 as f32 * 8.0)),
+                pos: Pos::Absolute(V2::new(placement.x as f32 * 8.0, placement.y as f32 * 8.0)),
             });
         }
 
@@ -671,7 +671,7 @@ impl Client {
 
         {
             let _b = crate::timed_block!("WaterTick");
-            self.scene.world.water.tick(self.session.game.map(), view.get_round_id(), &committed.rules_state.fst, self.session.camera.y as i32 / 8, &self.scene.world.entities.players.inner, &pub_lillies);
+            self.scene.world.water.tick(self.session.game.map(), view.get_round_id(), &committed.rules_state.fst, self.session.camera.y as i32 / 8, &self.scene.world.entities.players.inner, &lillies);
         }
         {
             let _b = crate::timed_block!("RiverLifeTick");

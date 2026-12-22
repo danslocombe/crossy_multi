@@ -1,7 +1,6 @@
 use std::hash::Hash;
 
 use icy::IcyDescr;
-use serde::{Deserialize, Serialize};
 use froggy_rand::FroggyRand;
 
 pub mod road;
@@ -16,7 +15,7 @@ mod tests;
 
 use road::Road;
 use river::{River};
-use obstacle_row::{ObstaclePublic, ObstacleRowDescr};
+use obstacle_row::{ObstaclePlacement, ObstacleRowDescr};
 use bushes::BushDescr;
 
 use crate::crossy_ruleset::{CrossyRulesetFST, RulesState};
@@ -24,27 +23,24 @@ use crate::game::CoordPos;
 use crate::SCREEN_SIZE;
 use crate::{Pos, PreciseCoords, Input};
 
-#[derive(Debug, Clone, Copy, Serialize, Deserialize, Hash)]
+#[derive(Debug, Clone, Copy, Hash)]
 pub struct RowId(u32);
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone)]
 pub struct Row {
    pub row_id : RowId,
 
-    #[serde(flatten)]
-   pub row_type : RowType,
+    pub row_type : RowType,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone)]
 pub struct RowWithY {
     pub y : i32,
 
-    #[serde(flatten)]
     pub row : Row,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
-#[serde(tag = "type")]
+#[derive(Debug, Clone)]
 pub enum RowType {
   River(ObstacleRowDescr),
   Road(ObstacleRowDescr),
@@ -72,12 +68,12 @@ impl RowType {
     }
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone)]
 pub struct RiverDescr {
     seed : u32,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone)]
 pub struct PathDescr {
     pub wall_width : u32,
 }
@@ -257,12 +253,12 @@ impl Map {
     }
 
     // Every car on every road generated so far this round. (Grows as the round goes on: prefer get_cars_in_rows.)
-    pub fn get_cars(&self, round : u8, frame_id : u32) -> Vec<ObstaclePublic> {
+    pub fn get_cars(&self, round : u8, frame_id : u32) -> Vec<ObstaclePlacement> {
         let mut cars = Vec::with_capacity(8);
         if let Some(map_round) = self.round(round) {
             for map_row in &map_round.rows {
                 if let RowObstacles::Road(road) = &map_row.obstacles {
-                    cars.extend(road.get_cars_public(frame_id));
+                    cars.extend(road.get_car_placements(frame_id));
                 }
             }
         }
@@ -271,12 +267,12 @@ impl Map {
 
     // Every log on every river generated so far this round. (Grows as the round goes on: prefer
     // get_lillipads_in_rows.)
-    pub fn get_lillipads(&self, round : u8, frame_id : u32) -> Vec<ObstaclePublic> {
+    pub fn get_lillipads(&self, round : u8, frame_id : u32) -> Vec<ObstaclePlacement> {
         let mut lillipads = Vec::with_capacity(32);
         if let Some(map_round) = self.round(round) {
             for map_row in &map_round.rows {
                 if let RowObstacles::River(river) = &map_row.obstacles {
-                    lillipads.extend(river.get_lillipads_public(frame_id));
+                    lillipads.extend(river.get_lillipad_placements(frame_id));
                 }
             }
         }
@@ -284,13 +280,13 @@ impl Map {
     }
 
     // The cars on roads in rows y_min to y_max (inclusive, clamped to the bottom of the level), bottom row first.
-    pub fn get_cars_in_rows(&self, round : u8, frame_id : u32, y_min : i32, y_max : i32) -> Vec<ObstaclePublic> {
+    pub fn get_cars_in_rows(&self, round : u8, frame_id : u32, y_min : i32, y_max : i32) -> Vec<ObstaclePlacement> {
         let mut cars = Vec::with_capacity(8);
         let mut y = y_max.min(LEVEL_BOTTOM_Y);
         while y >= y_min {
             if let Some(map_row) = self.map_row(round, y) {
                 if let RowObstacles::Road(road) = &map_row.obstacles {
-                    cars.extend(road.get_cars_public(frame_id));
+                    cars.extend(road.get_car_placements(frame_id));
                 }
             }
             y -= 1;
@@ -299,13 +295,13 @@ impl Map {
     }
 
     // The logs on rivers in rows y_min to y_max (inclusive, clamped to the bottom of the level), bottom row first.
-    pub fn get_lillipads_in_rows(&self, round : u8, frame_id : u32, y_min : i32, y_max : i32) -> Vec<ObstaclePublic> {
+    pub fn get_lillipads_in_rows(&self, round : u8, frame_id : u32, y_min : i32, y_max : i32) -> Vec<ObstaclePlacement> {
         let mut lillipads = Vec::with_capacity(32);
         let mut y = y_max.min(LEVEL_BOTTOM_Y);
         while y >= y_min {
             if let Some(map_row) = self.map_row(round, y) {
                 if let RowObstacles::River(river) = &map_row.obstacles {
-                    lillipads.extend(river.get_lillipads_public(frame_id));
+                    lillipads.extend(river.get_lillipad_placements(frame_id));
                 }
             }
             y -= 1;

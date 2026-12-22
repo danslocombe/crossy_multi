@@ -446,44 +446,24 @@ impl PlayerState {
     }
 }
 
-#[derive(Debug, Default, Serialize)]
-pub struct PlayerStatePublic
-{
-    pub id : u8,
-    pub x : f64,
-    pub y : i32,
-
-    pub moving : bool,
-    pub t_x : f64,
-    pub t_y : i32,
-    pub remaining_move_ticks : u32,
-    pub move_cooldown: u32,
-
-    pub pushing : i32,
-    pub pushed_by : i32,
-}
-
 impl PlayerState {
-    pub fn to_public(&self, _round_id : u8, frame_id : u32, map : &Map, ruleset_fst: &CrossyRulesetFST) -> PlayerStatePublic {
-        let mut player_state_public = PlayerStatePublic::default();
+    // Where the simulation has this player on screen at frame, resolving a lillipad (log) to its precise x.
+    pub fn realised_pos(&self, frame_id : u32, map : &Map, ruleset_fst : &CrossyRulesetFST) -> PreciseCoords {
+        map.realise_pos(frame_id, &self.pos, ruleset_fst)
+    }
 
-        player_state_public.id = self.id.0;
-
-        let PreciseCoords{x, y} = map.realise_pos(frame_id, &self.pos, ruleset_fst);
-        player_state_public.x = x;
-        player_state_public.y = y;
-
+    // Where a moving player is hopping to, in precise screen coordinates; None when standing.
+    pub fn realised_target(&self, frame_id : u32, map : &Map, ruleset_fst : &CrossyRulesetFST) -> Option<PreciseCoords> {
         if let MoveState::Moving(ms) = &self.move_state {
-            let PreciseCoords{x: t_x, y: t_y} = map.realise_pos(frame_id, &ms.target, ruleset_fst);
-            player_state_public.moving = true;
-            player_state_public.t_x = t_x;
-            player_state_public.t_y = t_y;
-            player_state_public.remaining_move_ticks = ms.remaining_ticks;
-            player_state_public.pushing = ms.push_info.pushing.map(|x| x.0 as i32).unwrap_or(-1);
-            player_state_public.pushed_by = ms.push_info.pushed_by.map(|x| x.0 as i32).unwrap_or(-1);
+            Some(map.realise_pos(frame_id, &ms.target, ruleset_fst))
         }
+        else {
+            None
+        }
+    }
 
-        player_state_public
+    pub fn is_moving(&self) -> bool {
+        matches!(self.move_state, MoveState::Moving(_))
     }
 }
 

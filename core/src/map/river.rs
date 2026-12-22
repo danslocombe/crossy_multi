@@ -60,8 +60,8 @@ impl River {
         }
     }
 
-    pub fn get_lillipads_public(&self, frame_id : u32) -> Vec<ObstaclePublic> {
-        self.row.get_obstacles_public(frame_id)
+    pub fn get_lillipad_placements(&self, frame_id : u32) -> Vec<ObstaclePlacement> {
+        self.row.get_placements(frame_id)
     }
 
     pub fn lillipad_at_pos(&self, round_id : u8, frame_id : u32, pos : crate::PreciseCoords) -> Option<LillipadId> {

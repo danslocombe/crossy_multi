@@ -360,8 +360,7 @@ fn react_to_death(frame: &Frame, id: PlayerId, cause: DeathCause, effects: &mut 
     let Some(entity) = player_entity(effects.players, id) else {
         return;
     };
-    let public = player.to_public(state.get_round_id(), state.frame_id, frame.map, &state.rules_state.fst);
-    entity.kill_animation(effects.visual_effects, &public, cause, state, frame.map, frame.next.frame_id, effects.corpses, effects.bubbles);
+    entity.kill_animation(effects.visual_effects, player, cause, state, frame.map, frame.next.frame_id, effects.corpses, effects.bubbles);
 }
 
 // A player joins: the join sound, a flash, shake and rumble, and in the lobby their greeting.

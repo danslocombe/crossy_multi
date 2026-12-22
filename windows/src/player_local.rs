@@ -1,4 +1,4 @@
-use crossy_multi_core::{bot::{Bot, BotSearch}, map::{Map, RowType}, math::V2, player::{PlayState, PlayerStatePublic, MOVE_TICKS}, events::DeathCause, player_id_map::MAX_PLAYERS, skin::{PlayerSkin, ALL_SKINS}, GameState, Input, Join, PlayerId, PlayerInputs, Pos};
+use crossy_multi_core::{bot::{Bot, BotSearch}, crossy_ruleset::CrossyRulesetFST, map::{Map, RowType}, math::V2, player::{PlayState, PlayerState, MOVE_TICKS}, events::DeathCause, player_id_map::MAX_PLAYERS, skin::{PlayerSkin, ALL_SKINS}, GameState, Input, Join, PlayerId, PlayerInputs, Pos};
 use crossy_rollback::PeerId;
 use froggy_rand::FroggyRand;
 
@@ -546,9 +546,10 @@ impl PlayerLocal {
         self.constant_hop.reset();
     }
 
-    pub fn set_from(&mut self, state: &PlayerStatePublic) {
-        self.player_id = PlayerId(state.id);
-        self.pos = V2::new(state.x as f32, state.y as f32);
+    pub fn set_from(&mut self, state: &PlayerState, map: &Map, frame_id: u32, fst: &CrossyRulesetFST) {
+        self.player_id = state.id;
+        let pos = state.realised_pos(frame_id, map, fst);
+        self.pos = V2::new(pos.x as f32, pos.y as f32);
     }
 
     pub fn update_inputs(&mut self, state: &GameState, player_inputs: &mut PlayerInputs, input: Input) {
@@ -573,10 +574,12 @@ impl PlayerLocal {
 
     pub fn tick(
         &mut self,
-        player_state: &PlayerStatePublic,
+        player_state: &PlayerState,
         play: PlayState,
         view: &GameState,
         committed: &GameState,
+        map: &Map,
+        fst: &CrossyRulesetFST,
         crowns: &mut EntityContainer<Crown>,
     ) {
         self.play = play;
@@ -586,8 +589,17 @@ impl PlayerLocal {
 
         self.t += 1;
 
-        let x0 = player_state.x as f32;
-        let y0 = player_state.y as f32;
+        let current = player_state.realised_pos(view.frame_id, map, fst);
+        let target = player_state.realised_target(view.frame_id, map, fst);
+        let moving = target.is_some();
+        let target = match target {
+            Some(target) => target,
+            None => current,
+        };
+        let from_v2 = V2::new(current.x as f32, current.y as f32);
+        let target_v2 = V2::new(target.x as f32, target.y as f32);
+        let x0 = from_v2.x;
+        let y0 = from_v2.y;
 
         let mut x: f32 = 0.0;
         let mut y: f32 = 0.0;
@@ -595,23 +607,23 @@ impl PlayerLocal {
         // The hop being drawn, if any: where the player is along it, and how far through (for the sprite's frame).
         let mut drawn_hop: Option<(V2, f32)> = None;
         if self.hop_drawing == HopDrawing::Constant {
-            if self.constant_hop.tick(player_state, view.frame_id, self.pos) {
+            if self.constant_hop.tick(player_state, view.frame_id, from_v2, target_v2, self.pos) {
                 drawn_hop = Some((self.constant_hop.pos(), self.constant_hop.progress));
             }
         }
-        else if (player_state.moving) {
-            let tt = (player_state.remaining_move_ticks as f32 / MOVE_TICKS as f32);
+        else if moving {
+            let remaining = crate::hop_drawing::remaining_move_ticks(player_state);
+            let tt = remaining as f32 / MOVE_TICKS as f32;
             let mut lerp_t = 1.0 - tt;
 
-            let x1 = player_state.t_x as f32;
-            let y1 = player_state.t_y as f32;
+            let x1 = target_v2.x;
+            let y1 = target_v2.y;
 
             let mut x0 = x0;
             let mut y0 = y0;
             if self.hop_drawing == HopDrawing::Smooth {
                 // A new hop: not moving before, more ticks left than last time, or another target (a target on a
                 // log moves, but less than half a tile a tick).
-                let remaining = player_state.remaining_move_ticks;
                 let target = V2::new(x1, y1);
                 let new_hop = !self.moving
                     || remaining > self.hop_seen_remaining
@@ -638,8 +650,8 @@ impl PlayerLocal {
         let turn = if self.hop_drawing == HopDrawing::Constant {
             self.constant_hop.facing()
         }
-        else if player_state.moving && player_state.remaining_move_ticks == MOVE_TICKS && crate::hop_drawing::own_hop(player_state) {
-            crate::hop_drawing::facing((player_state.t_x - player_state.x) as f32)
+        else if moving && crate::hop_drawing::remaining_move_ticks(player_state) == MOVE_TICKS && crate::hop_drawing::own_hop(player_state) {
+            crate::hop_drawing::facing(target_v2.x - from_v2.x)
         }
         else {
             None
@@ -659,7 +671,7 @@ impl PlayerLocal {
         else {
             // Standing (constant length hops: or still hopping in the simulation, between drawn hops).
             let (x0, y0) = if self.hop_drawing == HopDrawing::Constant {
-                let p = crate::hop_drawing::sim_pos(player_state);
+                let p = crate::hop_drawing::sim_pos(player_state, from_v2, target_v2);
                 (p.x, p.y)
             }
             else {
@@ -722,19 +734,20 @@ impl PlayerLocal {
     // off the bottom of the screen, whichever the row they were on is. Then the sound, shake, whiteout and rumble.
     // player_state: where they were at the frame they died (state, frame): randomness is keyed by the frame, so every
     // peer shows the same. The corpse's entity id, if it leaves one.
-    pub fn kill_animation(&self, visual_effects: &mut VisualEffects, player_state: &PlayerStatePublic, cause: DeathCause, state: &GameState, map: &crossy_multi_core::map::Map, frame: u32, corpses: &mut EntityContainer<Corpse>, bubbles: &mut EntityContainer<Bubble>) -> Option<i32> {
-        let corpse_pos = if player_state.moving {
-            V2::new(player_state.t_x as f32, player_state.t_y as f32) * 8.0
-        }
-        else {
-            V2::new(player_state.x as f32, player_state.y as f32) * 8.0
+    pub fn kill_animation(&self, visual_effects: &mut VisualEffects, player_state: &PlayerState, cause: DeathCause, state: &GameState, map: &crossy_multi_core::map::Map, frame: u32, corpses: &mut EntityContainer<Corpse>, bubbles: &mut EntityContainer<Bubble>) -> Option<i32> {
+        let current = player_state.realised_pos(state.frame_id, map, &state.rules_state.fst);
+        let target = player_state.realised_target(state.frame_id, map, &state.rules_state.fst);
+        let corpse_tile = match target {
+            Some(target) => V2::new(target.x as f32, target.y as f32),
+            None => V2::new(current.x as f32, current.y as f32),
         };
+        let corpse_pos = corpse_tile * 8.0;
 
         let drowned = match cause {
             DeathCause::River | DeathCause::CarriedOff => true,
             DeathCause::Car => false,
             DeathCause::BelowScreen => {
-                let row = map.get_row(state.rules_state.fst.get_round_id(), player_state.y);
+                let row = map.get_row(state.rules_state.fst.get_round_id(), current.y);
                 matches!(row.row_type, RowType::River(_) | RowType::LobbyRiver)
             }
         };

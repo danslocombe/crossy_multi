@@ -62,8 +62,8 @@ impl Road {
         }
     }
 
-    pub fn get_cars_public(&self, frame_id : u32) -> Vec<ObstaclePublic> {
-        self.row.get_obstacles_public(frame_id)
+    pub fn get_car_placements(&self, frame_id : u32) -> Vec<ObstaclePlacement> {
+        self.row.get_placements(frame_id)
     }
 
     pub fn collides_car(&self, frame_id : u32, frog_pos : CoordPos) -> bool {

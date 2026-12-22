@@ -10,7 +10,7 @@
 
 use std::mem::MaybeUninit;
 
-use crossy_multi_core::{crossy_ruleset::CrossyRulesetFST, map::{obstacle_row::ObstaclePublic, Map}, math::V2, player::PlayState};
+use crossy_multi_core::{crossy_ruleset::CrossyRulesetFST, map::{obstacle_row::ObstaclePlacement, Map}, math::V2, player::PlayState};
 use fields_iter::FieldsInspect;
 use froggy_rand::FroggyRand;
 
@@ -207,7 +207,7 @@ impl WaterState {
 
     // Once per tick after the players, logs and camera: follow the camera, push the water, step it. logs is
     // this tick's map.get_lillipads.
-    pub fn tick(&mut self, map: &Map, round_id: u8, fst: &CrossyRulesetFST, screen_y: i32, players: &[PlayerLocal], logs: &[ObstaclePublic]) {
+    pub fn tick(&mut self, map: &Map, round_id: u8, fst: &CrossyRulesetFST, screen_y: i32, players: &[PlayerLocal], logs: &[ObstaclePlacement]) {
         let cfg = water_config();
         self.t += 1;
         self.splashes.clear();
@@ -542,7 +542,7 @@ impl WaterState {
     }
 
     // Wakes: water piles up ahead of each log group and drops away behind it, in proportion to how far it moved.
-    fn push_logs(&mut self, fst: &CrossyRulesetFST, logs_now: &[ObstaclePublic]) {
+    fn push_logs(&mut self, fst: &CrossyRulesetFST, logs_now: &[ObstaclePlacement]) {
 
         // Each log is a tile at (x, row) in tiles; where it was last tick gives its movement. The map keeps logs
         // in the same order, but rivers can be added as rows generate, so only trust a match in the same row
@@ -551,15 +551,15 @@ impl WaterState {
         for (i, log) in logs_now.iter().enumerate() {
             let mut dx = 0.0;
             if let Some(prev) = self.prev_logs.get(i) {
-                if prev.1 == log.1 && (log.0 - prev.0).abs() < 1.0 {
-                    dx = (log.0 - prev.0) as f32;
+                if prev.1 == log.y && (log.x - prev.0).abs() < 1.0 {
+                    dx = (log.x - prev.0) as f32;
                 }
             }
-            logs.push((log.0 as f32, log.1, dx));
+            logs.push((log.x as f32, log.y, dx));
         }
         self.prev_logs.clear();
         for log in logs_now.iter() {
-            self.prev_logs.push((log.0, log.1));
+            self.prev_logs.push((log.x, log.y));
         }
 
         // Each row's current: how far its logs moved.

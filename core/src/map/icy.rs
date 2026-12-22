@@ -1,7 +1,6 @@
 use std::{collections::{BTreeMap, BTreeSet}, num::Wrapping};
 
 use froggy_rand::FroggyRand;
-use serde::{Deserialize, Serialize};
 use smallvec::SmallVec;
 use crate::{bitmap::BitMap, map::RowType, CoordPos, Input, ALL_INPUTS};
 
@@ -10,7 +9,7 @@ use super::{PathDescr, Row, RowId};
 // Ice sections' walls: columns 0 to 4 and 15 to 19 are solid.
 pub const ICE_WALL_WIDTH : i32 = 4;
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone)]
 pub struct IcyDescr {
     pub path_descr : PathDescr,
     pub seed : u32,
