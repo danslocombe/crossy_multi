@@ -141,7 +141,6 @@ pub struct Water {
 
 // Per-scene water state (owned by the client's scene world; dropped and made afresh for a new scene).
 pub struct WaterState {
-    round_id: u8,
     // World row of grid row 0.
     top_row: i32,
     // Per grid row of 8 pixels: is it water.
@@ -189,7 +188,6 @@ impl Water {
 impl WaterState {
     pub fn new() -> Self {
         Self {
-            round_id: u8::MAX,
             top_row: 0,
             water_rows: [false; GRID_ROWS as usize],
             height: vec![0.0; GRID_W * GRID_H],
@@ -212,12 +210,6 @@ impl WaterState {
         self.t += 1;
         self.splashes.clear();
         self.row_flows.clear();
-
-        if round_id != self.round_id {
-            self.round_id = round_id;
-            self.clear();
-            self.water_rows_valid = false;
-        }
 
         if self.scroll_to(screen_y - 1) {
             self.water_rows_valid = false;
@@ -282,14 +274,6 @@ impl WaterState {
         }
     }
 
-    fn clear(&mut self) {
-        self.height.fill(0.0);
-        self.velocity.fill(0.0);
-        self.row_drift = [None; GRID_ROWS as usize];
-        self.prev_raft_pos = None;
-        self.prev_logs.clear();
-    }
-
     // Moves the grid so row 0 is world row top_row, keeping what's still on it; new rows start flat. Whether
     // it moved.
     fn scroll_to(&mut self, top_row: i32) -> bool {
@@ -346,10 +330,6 @@ impl WaterState {
             return None;
         }
         Some(gy as usize * GRID_W + gx as usize)
-    }
-
-    pub fn round_id(&self) -> u8 {
-        self.round_id
     }
 
     // World row of the grid's first row; the grid covers GRID_ROWS rows from it.

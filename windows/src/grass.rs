@@ -184,7 +184,6 @@ struct SeenPlayer {
 }
 
 pub struct GrassField {
-    round_id: u8,
     rows: Vec<GrassRow>,
     seen_players: Vec<SeenPlayer>,
     // Last tick's car positions, in the map's order, to tell how far each moved.
@@ -195,7 +194,6 @@ pub struct GrassField {
 impl GrassField {
     pub fn new() -> Self {
         Self {
-            round_id: u8::MAX,
             rows: Vec::new(),
             seen_players: Vec::new(),
             prev_cars: Vec::new(),
@@ -208,12 +206,9 @@ impl GrassField {
         let cfg = grass_config();
         self.t += 1;
 
-        if round_id != self.round_id || !cfg.enabled {
-            self.round_id = round_id;
+        if !cfg.enabled {
             self.rows.clear();
             self.prev_cars.clear();
-        }
-        if !cfg.enabled {
             return;
         }
 

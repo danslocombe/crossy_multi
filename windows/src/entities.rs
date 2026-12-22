@@ -102,25 +102,20 @@ pub fn props_config() -> &'static PropsConfig {
 use crate::{player_local::{PlayerLocal, Skin}, raft::RaftSail, sprites};
 use crossy_multi_core::skin::PlayerSkin;
 
-// What the props are made for: a round (the stands and the crowd, and foliage along the way), or a game's lobby
-// (foliage), which the winner and all-left screens are on too.
+// What a scene's props are: a round (stands, crowd and foliage along the way), the lobby/end screens (foliage, and
+// the winner/all-left screens are on the lobby too), or the flies arena (stands and crowd).
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum PropScene {
-    Lobby { game_id: u32 },
-    Round { game_id: u32, round_id: u8 },
-    // The flies minigame's arena: stands down its sides, with a crowd.
+    Lobby,
+    Round,
     Arena,
 }
 
 impl PropScene {
     pub fn of(rules_state: &RulesState) -> Self {
         match &rules_state.fst {
-            CrossyRulesetFST::RoundWarmup(_) | CrossyRulesetFST::Round(_) | CrossyRulesetFST::RoundCooldown(_) => {
-                PropScene::Round { game_id: rules_state.game_id, round_id: rules_state.fst.get_round_id() }
-            }
-            CrossyRulesetFST::Lobby { .. } | CrossyRulesetFST::EndWinner(_) | CrossyRulesetFST::EndAllLeft(_) => {
-                PropScene::Lobby { game_id: rules_state.game_id }
-            }
+            CrossyRulesetFST::RoundWarmup(_) | CrossyRulesetFST::Round(_) | CrossyRulesetFST::RoundCooldown(_) => PropScene::Round,
+            CrossyRulesetFST::Lobby { .. } | CrossyRulesetFST::EndWinner(_) | CrossyRulesetFST::EndAllLeft(_) => PropScene::Lobby,
             CrossyRulesetFST::FliesWarmup(_) | CrossyRulesetFST::Flies(_) | CrossyRulesetFST::FliesEnd(_) => PropScene::Arena,
         }
     }
@@ -129,8 +124,8 @@ impl PropScene {
 pub struct PropController {
     // Foliage is made for rows down from here (rows come on screen from the top).
     gen_to : i32,
-    // What the props are made for, if anything yet.
-    made_for: Option<PropScene>,
+    // Props are made once, on the first tick of this scene.
+    made: bool,
     pub t: i32,
 }
 
@@ -138,7 +133,7 @@ impl PropController {
     pub fn new() -> Self {
         Self {
             gen_to: 20,
-            made_for: None,
+            made: false,
             t: 0,
         }
     }
@@ -175,9 +170,8 @@ impl PropController {
         (stand_left_pos, stand_right_pos)
     }
 
-    // rules_state: the committed frame's. The props follow it every tick: when it's in another round or lobby than
-    // they were made for (or none were made yet: a window joining, the game fast-forwarded by goto), they're made
-    // afresh. Not from changes seen tick to tick, which a fast-forward or a window joining late never sees.
+    // rules_state: the committed frame's. A SceneWorld is made per SceneKey, so the props are made on its first
+    // tick and then follow the scene's rules state (round -> cooldown, lobby <-> end screens).
     pub fn tick(&mut self, rules_state: &RulesState, map: &Map, entities: &mut EntityManager, screen_y: i32) {
         self.t += 1;
 
@@ -186,15 +180,13 @@ impl PropController {
 
         let rand = FroggyRand::from_hash((map.get_seed(), (round_id, game_id)));
 
-        let scene = PropScene::of(rules_state);
-        if self.made_for != Some(scene) {
-            entities.clear_round_entities();
-            self.made_for = Some(scene);
+        if !self.made {
+            self.made = true;
             self.gen_to = 20;
-            match scene {
-                PropScene::Round { .. } => Self::create_crowd(rand, entities),
+            match PropScene::of(rules_state) {
+                PropScene::Round => Self::create_crowd(rand, entities),
                 PropScene::Arena => Self::create_arena_crowd(rand, map, entities),
-                PropScene::Lobby { .. } => {}
+                PropScene::Lobby => {}
             }
         }
 
@@ -675,16 +667,6 @@ impl EntityManager {
         self.snowflakes.tick_visuals();
         self.outfit_switchers.tick_visuals();
         self.raft_sails.tick_visuals();
-    }
-
-    pub fn clear_round_entities(&mut self) {
-        self.props.inner.clear();
-        self.spectators.inner.clear();
-        self.bubbles.inner.clear();
-        self.corpses.inner.clear();
-        self.dust.inner.clear();
-        self.snowflakes.inner.clear();
-        self.outfit_switchers.inner.clear();
     }
 }
 

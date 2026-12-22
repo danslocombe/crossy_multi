@@ -675,7 +675,7 @@ impl Client {
         }
         {
             let _b = crate::timed_block!("RiverLifeTick");
-            self.scene.world.river_life.tick(&mut self.scene.world.water, self.session.game.map());
+            self.scene.world.river_life.tick(&mut self.scene.world.water, self.session.game.map(), view.get_round_id());
         }
         {
             let _b = crate::timed_block!("GrassTick");

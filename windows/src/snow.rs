@@ -87,7 +87,6 @@ pub struct Snow {
 
 // Per-scene snow state (owned by the client's scene world).
 pub struct SnowState {
-    round_id: u8,
     // World row of grid row 0.
     top_row: i32,
     // Per grid row and column: is that tile ice (snow can lie on it).
@@ -112,7 +111,6 @@ impl Snow {
 impl SnowState {
     pub fn new() -> Self {
         Self {
-            round_id: u8::MAX,
             top_row: 0,
             ice_tiles: vec![false; COLS * GRID_ROWS as usize],
             ice_tiles_margin: vec![false; COLS * (GRID_ROWS + 2 * DRIFT_MARGIN_ROWS) as usize],
@@ -126,12 +124,6 @@ impl SnowState {
     pub fn tick(&mut self, map: &Map, round_id: u8, screen_y: i32, players: &[PlayerLocal]) {
         let cfg = snow_config();
 
-        if round_id != self.round_id {
-            self.round_id = round_id;
-            self.cover.fill(UNSET);
-            self.seen_players.clear();
-            self.rows_valid = false;
-        }
         if self.scroll_to(screen_y - 1) {
             self.rows_valid = false;
         }

@@ -152,17 +152,10 @@ impl RiverLife {
     }
 
     // Once per tick, after the water.
-    pub fn tick(&mut self, water: &mut Water, map: &Map) {
+    pub fn tick(&mut self, water: &mut Water, map: &Map, round_id: u8) {
         let cfg = river_life_config();
         self.t += 1;
-
-        if water.round_id() != self.round_id {
-            self.round_id = water.round_id();
-            self.populated.clear();
-            self.fish.clear();
-            self.striders.clear();
-            self.weeds.clear();
-        }
+        self.round_id = round_id;
 
         if !cfg.enabled || !crate::water::water_config().enabled {
             self.fish.clear();

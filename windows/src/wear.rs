@@ -76,7 +76,6 @@ struct SeenPlayer {
 }
 
 pub struct Wear {
-    round_id: u8,
     // World row of grid row 0.
     top_row: i32,
     // Per grid row of 8 pixels: is it ground that wears.
@@ -106,7 +105,6 @@ fn is_worn_ground(row_type: &RowType) -> bool {
 impl Wear {
     pub fn new() -> Self {
         Self {
-            round_id: u8::MAX,
             top_row: 0,
             worn_rows: [false; GRID_ROWS as usize],
             rows_valid: false,
@@ -124,14 +122,6 @@ impl Wear {
     pub fn tick(&mut self, map: &Map, state: &GameState, screen_y: i32, players: &[PlayerLocal]) {
         let cfg = wear_config();
         let round_id = state.get_round_id();
-
-        if round_id != self.round_id {
-            self.round_id = round_id;
-            self.right_edges.fill(0.0);
-            self.down_edges.fill(0.0);
-            self.rows_valid = false;
-            self.levels_valid = false;
-        }
 
         if self.scroll_to(screen_y - 1) {
             self.rows_valid = false;

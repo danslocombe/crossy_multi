@@ -441,7 +441,6 @@ pub struct RoadAir {
 
 // Per-scene road-air state (owned by the client's scene world).
 pub struct RoadAirState {
-    round_id: u8,
     cell_px: i32,
     rows_margin: (i32, i32),
     blocks: Vec<AirBlock>,
@@ -463,7 +462,6 @@ impl RoadAir {
 impl RoadAirState {
     pub fn new() -> Self {
         Self {
-            round_id: u8::MAX,
             cell_px: 0,
             rows_margin: (0, 0),
             blocks: Vec::new(),
@@ -476,10 +474,9 @@ impl RoadAirState {
     pub fn tick(&mut self, map: &Map, round_id: u8, screen_y: i32, cars: &[Car], players: &[PlayerLocal]) {
         let cfg = road_air_config();
 
-        // A new round, or a change to the grid's shape, starts the air again.
+        // A change to the grid's shape starts the air again.
         let margin = (cfg.rows_above, cfg.rows_below);
-        if round_id != self.round_id || cfg.cell_px != self.cell_px || margin != self.rows_margin || !cfg.enabled {
-            self.round_id = round_id;
+        if cfg.cell_px != self.cell_px || margin != self.rows_margin || !cfg.enabled {
             self.cell_px = cfg.cell_px;
             self.rows_margin = margin;
             self.blocks.clear();
