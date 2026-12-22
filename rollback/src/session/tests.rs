@@ -62,6 +62,13 @@ struct Plan {
     // joins[p]: the step peer p starts joining (founders: 0). stops[p]: the step it stops running (never: u32::MAX).
     joins : Vec<u32>,
     stops : Vec<u32>,
+    // A removed peer can rejoin the same slot at rejoins[p] with return_incarnations[p].
+    rejoins : Vec<u32>,
+    return_incarnations : Vec<u32>,
+    // Advance the start state to this frame before creating sessions.
+    start_frame : u32,
+    // The coordinator calls request_remove(peer) at this step.
+    prompt_remove : Option<(u32, usize)>,
 }
 
 impl Plan {
@@ -75,7 +82,21 @@ impl Plan {
             time_sync : true,
             joins : vec![0; peers],
             stops : vec![u32::MAX; peers],
+            rejoins : vec![u32::MAX; peers],
+            return_incarnations : vec![1; peers],
+            start_frame : 0,
+            prompt_remove : None,
         }
+    }
+
+    fn active_at(&self, peer : usize, step : u32) -> bool {
+        if step < self.joins[peer] {
+            return false;
+        }
+        if step >= self.rejoins[peer] {
+            return true;
+        }
+        step < self.stops[peer]
     }
 }
 
@@ -86,7 +107,14 @@ struct Run {
 }
 
 fn run(plan : &Plan) -> Run {
-    let state = start_state(plan.players, plan.founders);
+    let mut state = start_state(plan.players, plan.founders);
+    if plan.start_frame > 0 {
+        let mut sim = sim(state);
+        for _ in 0..plan.start_frame {
+            sim.tick(PlayerInputs::default());
+        }
+        state = sim.state;
+    }
     let mut founders = Vec::new();
     for p in 0..plan.founders {
         founders.push(PeerId(p as u8));
@@ -113,12 +141,28 @@ fn run(plan : &Plan) -> Run {
     // A machine joining mid-game asks for its players to join once it's in.
     let mut asked = vec![false; plan.peers];
     for step in 0..plan.steps {
+        for p in 0..plan.peers {
+            if step == plan.rejoins[p] {
+                let mut config = SessionConfig::new(PeerId(p as u8), plan.peers);
+                config.checksum_interval = 1;
+                config.record_for_tests = true;
+                config.time_sync = plan.time_sync;
+                config.local_incarnation = plan.return_incarnations[p];
+                sessions[p] = Session::join(config, SEED);
+                asked[p] = false;
+            }
+        }
+        if let Some((at, peer)) = plan.prompt_remove {
+            if step == at {
+                sessions[0].request_remove(PeerId(peer as u8));
+            }
+        }
         let mut i = 0;
         while i < in_flight.len() {
             if in_flight[i].0 <= step {
                 let (_, to, bytes) = in_flight.remove(i);
                 let p = to.0 as usize;
-                if step >= plan.joins[p] && step < plan.stops[p] {
+                if plan.active_at(p, step) {
                     let message = Message::decode(&bytes).unwrap();
                     sessions[p].receive(&message);
                 }
@@ -129,7 +173,7 @@ fn run(plan : &Plan) -> Run {
         }
 
         for p in 0..plan.peers {
-            if step < plan.joins[p] || step >= plan.stops[p] {
+            if !plan.active_at(p, step) {
                 continue;
             }
             let mut input = scripted_input(p, plan.players, step);
@@ -206,6 +250,7 @@ fn state_encoding_round_trips() {
 fn test_inputs(inputs : Vec<PeerInput>) -> Inputs {
     Inputs {
         from : PeerId(1),
+        incarnation : 0,
         sent_at : 1000,
         echo : 997,
         echo_age : 1,
@@ -237,10 +282,10 @@ fn messages_round_trip() {
     all_pressed.inputs = [Input::Down; MAX_LOCAL_PLAYERS];
     inputs.push(all_pressed);
     let mut add = PeerInput::default();
-    add.event = Some(RosterEvent::AddPeer { peer : PeerId(3), from_frame : 1234 });
+    add.event = Some(RosterEvent::AddPeer { peer : PeerId(3), incarnation : 1, from_frame : 1234 });
     inputs.push(add);
     let mut remove = all_pressed;
-    remove.event = Some(RosterEvent::RemovePeer { peer : PeerId(2), last_frame : 1000, leave_frame : 1300 });
+    remove.event = Some(RosterEvent::RemovePeer { peer : PeerId(2), incarnation : 1, last_frame : 1000, leave_frame : 1300 });
     inputs.push(remove);
     let mut joining = scripted_input(1, 4, 3);
     joining.join(0, false);
@@ -255,15 +300,18 @@ fn messages_round_trip() {
     no_checksum.checksum = 0;
     round_trip(&Message::Inputs(no_checksum));
 
-    round_trip(&Message::Hello { from : PeerId(2) });
+    round_trip(&Message::Hello { from : PeerId(2), incarnation : 1 });
 
-    let mut lives = [PeerLife::ABSENT; MAX_PEERS];
-    lives[0] = PeerLife::founder(0);
-    lives[1] = PeerLife { from : 1, until : 500, leave_frame : 540 };
-    lives[2] = PeerLife { from : 700, until : NEVER, leave_frame : NEVER };
+    let mut lives : [Vec<PeerLife>; MAX_PEERS] = Default::default();
+    lives[0].push(PeerLife::founder(0));
+    lives[1].push(PeerLife { incarnation : 0, from : 1, until : 500, leave_frame : 540 });
+    lives[1].push(PeerLife { incarnation : 1, from : 700, until : NEVER, leave_frame : NEVER });
+    lives[2].push(PeerLife { incarnation : 0, from : 700, until : NEVER, leave_frame : NEVER });
     round_trip(&Message::Welcome(Welcome {
         from : PeerId(0),
+        from_incarnation : 0,
         to : PeerId(2),
+        to_incarnation : 0,
         frame : 660,
         lives,
         state : encode_state(&start_state(1, 2)),
@@ -413,16 +461,77 @@ fn messages_with_frames_out_of_range_dont_panic() {
     session.drain_outgoing(&mut out);
 
     let mut joiner = Session::join(SessionConfig::new(PeerId(1), 2), SEED);
-    let mut lives = [PeerLife::ABSENT; MAX_PEERS];
-    lives[0] = PeerLife::founder(0);
-    lives[1] = PeerLife { from : 0, until : NEVER, leave_frame : NEVER };
+    let mut lives : [Vec<PeerLife>; MAX_PEERS] = Default::default();
+    lives[0].push(PeerLife::founder(0));
+    lives[1].push(PeerLife { incarnation : 0, from : 0, until : NEVER, leave_frame : NEVER });
     joiner.receive(&Message::Welcome(Welcome {
         from : PeerId(0),
+        from_incarnation : 0,
         to : PeerId(1),
+        to_incarnation : 0,
         frame : 0,
         lives,
         state : encode_state(&start_state(1, 1)),
         inputs : vec![Vec::new(), Vec::new()],
     }));
     assert!(!joiner.is_joined());
+}
+
+// A session can start from a state advanced to a nonzero frame, and a machine joining later still catches up.
+#[test]
+fn a_nonzero_start_frame_late_joiner_agrees() {
+    let mut plan = Plan::new(3, 1, 3, 900);
+    plan.founders = 2;
+    plan.start_frame = 60;
+    plan.joins[2] = 100;
+    let run = run(&plan);
+    assert_agree(&run);
+    let joiner = &run.sessions[2];
+    assert!(joiner.is_joined());
+    assert!(joiner.stats.caught_up > 0);
+    assert!(joiner.confirmed_frame() > 700);
+    for session in run.sessions.iter() {
+        assert!(session.lives()[2].is_present());
+        assert_eq!(players_in(session), vec![player_id(PeerId(0), 0), player_id(PeerId(1), 0), player_id(PeerId(2), 0)]);
+    }
+}
+
+// A peer removed after a timeout can rejoin the same slot with a new incarnation and carry on agreeing.
+#[test]
+fn a_removed_machine_rejoins_the_same_slot_with_a_new_incarnation() {
+    let mut plan = Plan::new(3, 1, 3, 2200);
+    plan.founders = 2;
+    plan.joins[2] = 100;
+    plan.stops[2] = 300;
+    plan.rejoins[2] = 1300;
+    plan.return_incarnations[2] = 1;
+    let run = run(&plan);
+    assert_agree(&run);
+    for p in 0..2 {
+        let session = &run.sessions[p];
+        assert!(session.lives()[2].is_present());
+        assert!(!session.lives()[2].is_removed());
+        assert_eq!(session.lives()[2].incarnation, 1);
+        assert_eq!(players_in(session), vec![player_id(PeerId(0), 0), player_id(PeerId(1), 0), player_id(PeerId(2), 0)]);
+    }
+    let rejoiner = &run.sessions[2];
+    assert!(rejoiner.is_joined());
+    assert!(rejoiner.stats.caught_up > 0);
+    assert!(rejoiner.confirmed_frame() > 1800, "confirmed {}", rejoiner.confirmed_frame());
+}
+
+// The coordinator can remove a peer immediately (a leave notice), without waiting for the disconnect timeout.
+#[test]
+fn the_coordinator_can_remove_a_peer_promptly() {
+    let mut plan = Plan::new(3, 1, 3, 800);
+    plan.stops[2] = 50;
+    plan.prompt_remove = Some((50, 2));
+    let run = run(&plan);
+    assert_agree(&run);
+    for p in 0..2 {
+        let session = &run.sessions[p];
+        assert!(session.lives()[2].is_removed());
+        // The disconnect timeout is 300 updates; prompt removal shouldn't stall that long.
+        assert!(session.confirmed_frame() > 650, "peer {} confirmed {}", p, session.confirmed_frame());
+    }
 }
