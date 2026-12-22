@@ -9,6 +9,7 @@ pub mod river;
 pub mod obstacle_row;
 pub mod bushes;
 pub mod icy;
+pub mod arena;
 
 #[cfg(test)]
 mod tests;
@@ -88,11 +89,6 @@ pub const GENERATE_AHEAD_ROWS : i32 = 64;
 
 // The flies minigame's arena (flies.rs) is a round of the map of its own, under this id (no race gets this far).
 pub const ARENA_ROUND_ID : u8 = 255;
-// The arena's room, inclusive: 11 by 11 tiles, with walls (four tiles or more) round it.
-pub const ARENA_LEFT : i32 = 4;
-pub const ARENA_RIGHT : i32 = 14;
-pub const ARENA_TOP : i32 = 5;
-pub const ARENA_BOTTOM : i32 = 15;
 
 // The bottom of the level: rows below it are never generated (and asking for them is a bug).
 pub const LEVEL_BOTTOM_Y : i32 = SCREEN_SIZE;
@@ -135,6 +131,8 @@ pub struct Map {
     rounds : Vec<MapRound>,
     // ARENA_ROUND_ID's, once asked for.
     arena : Option<MapRound>,
+    // What the arena is (arena.rs): ARENA_LAYOUT's, unless set_arena_layout says otherwise.
+    arena_layout : arena::ArenaLayout,
 }
 
 impl Map {
@@ -153,7 +151,19 @@ impl Map {
             seed,
             rounds,
             arena : None,
+            arena_layout : arena::arena_layout().clone(),
         }
+    }
+
+    // The flies arena's layout: its rows, room, starts and prize.
+    pub fn arena_layout(&self) -> &arena::ArenaLayout {
+        &self.arena_layout
+    }
+
+    // Plays another arena (made afresh the next time it's asked for).
+    pub fn set_arena_layout(&mut self, layout : arena::ArenaLayout) {
+        self.arena_layout = layout;
+        self.arena = None;
     }
 
     // A round's rows, if it's been generated: rounds by id, and the arena.
@@ -173,7 +183,7 @@ impl Map {
     pub fn generate_ahead(&mut self, round_id : u8, screen_y : i32) {
         if round_id == ARENA_ROUND_ID {
             if self.arena.is_none() {
-                self.arena = Some(MapRound::new(self.seed, ARENA_ROUND_ID));
+                self.arena = Some(MapRound::new_arena(self.seed, &self.arena_layout));
             }
             if let Some(arena) = self.arena.as_mut() {
                 arena.generate_to_y(RowId::from_y(screen_y - GENERATE_AHEAD_ROWS));
@@ -446,13 +456,22 @@ impl MapRound {
         if (round_id == 0) {
             round.generate_lobby();
         }
-        else if round_id == ARENA_ROUND_ID {
-            round.generate_arena();
-        }
         else {
             round.initial_generate();
         }
 
+        round
+    }
+
+    // The flies arena, from its layout.
+    fn new_arena(seed : u32, layout : &arena::ArenaLayout) -> Self {
+        let mut round = Self {
+            seed,
+            round_id : ARENA_ROUND_ID,
+            gen_state_wall_width : 0,
+            rows : Vec::with_capacity(64),
+        };
+        round.generate_arena(layout);
         round
     }
 
@@ -500,12 +519,17 @@ impl MapRound {
         self.push_row(RowType::LobbyRiverBankLower, RowObstacles::None);
     }
 
-    // The flies arena: an 11x11 room in the middle of the screen (ARENA_LEFT..=ARENA_RIGHT, ARENA_TOP..=ARENA_BOTTOM),
-    // walled all round, with four pillars inside (ARENA_PILLARS). Everything above it is wall too (generate_to_y).
-    fn generate_arena(&mut self) {
+    // The flies arena: its layout (arena.rs), a row of the map for each of its rows: walls and floor, or river.
+    // Everything above it is wall too (generate_to_y).
+    fn generate_arena(&mut self, layout : &arena::ArenaLayout) {
         // From the bottom of the level (y 20) up to the top of the screen (y 0).
         for y in (0..=LEVEL_BOTTOM_Y).rev() {
-            self.push_row(RowType::Arena { blocks : arena_blocks(y) }, RowObstacles::None);
+            if layout.river[y as usize] {
+                self.push_row(RowType::LobbyRiver, RowObstacles::None);
+            }
+            else {
+                self.push_row(RowType::Arena { blocks : layout.blocks[y as usize] }, RowObstacles::None);
+            }
         }
     }
 
@@ -648,27 +672,8 @@ impl RowId {
     }
 }
 
-
+// A row of the flies arena that's wall all the way across (above its picture).
 const ARENA_ALL_BLOCKS : u32 = (1 << SCREEN_SIZE) - 1;
-// The arena's pillars, single tiles: two tiles diagonally from the middle (9, 10).
-const ARENA_PILLARS : [(i32, i32); 4] = [(7, 8), (11, 8), (7, 12), (11, 12)];
-
-// The arena's blocks on row y: everything outside the room, and the pillars.
-fn arena_blocks(y : i32) -> u32 {
-    if y < ARENA_TOP || y > ARENA_BOTTOM {
-        return ARENA_ALL_BLOCKS;
-    }
-    let mut blocks = ARENA_ALL_BLOCKS;
-    for x in ARENA_LEFT..=ARENA_RIGHT {
-        blocks &= !(1 << x);
-    }
-    for (px, py) in ARENA_PILLARS {
-        if y == py {
-            blocks |= 1 << px;
-        }
-    }
-    blocks
-}
 
 // Which columns of a row a player can stand on (in a round, with the starting barrier down), for checking an ice
 // section above it can be entered.

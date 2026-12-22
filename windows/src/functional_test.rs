@@ -778,30 +778,36 @@ fn event_json(event: &Event, tick: i64, client: &Client, controllers: usize, pre
             let controller = event_controller(client, controllers, prev, *player)?;
             Some(json!({ "tick": tick, "type": "game_won", "controller": controller }))
         }
+        // The flies minigame's events are for everyone, bots too (controller null; player is the id): its games are
+        // mostly bots.
         Event::FlyCaught { player, pos } => {
-            let controller = event_controller(client, controllers, prev, *player)?;
-            Some(json!({ "tick": tick, "type": "fly", "controller": controller, "pos": [pos.x, pos.y] }))
+            let controller = event_controller(client, controllers, prev, *player);
+            Some(json!({ "tick": tick, "type": "fly", "controller": controller, "player": player.0, "pos": [pos.x, pos.y] }))
         }
         Event::PrizeTaken { player, from, pos } => {
-            let controller = event_controller(client, controllers, prev, *player)?;
+            let controller = event_controller(client, controllers, prev, *player);
             let mut from_controller = None;
+            let mut from_player = None;
             if let Some(from) = from {
                 from_controller = event_controller(client, controllers, prev, *from);
+                from_player = Some(from.0);
             }
-            Some(json!({ "tick": tick, "type": "prize", "controller": controller, "from": from_controller, "pos": [pos.x, pos.y] }))
+            Some(json!({ "tick": tick, "type": "prize", "controller": controller, "player": player.0, "from": from_controller, "from_player": from_player, "pos": [pos.x, pos.y] }))
         }
         Event::Yanked { player, by, from, to } => {
-            let controller = event_controller(client, controllers, prev, *player)?;
+            let controller = event_controller(client, controllers, prev, *player);
             let mut by_controller = None;
+            let mut by_player = None;
             if let Some(by) = by {
                 by_controller = event_controller(client, controllers, prev, *by);
+                by_player = Some(by.0);
             }
-            Some(json!({ "tick": tick, "type": "yank", "controller": controller, "by": by_controller, "from": [from.x, from.y], "to": [to.x, to.y] }))
+            Some(json!({ "tick": tick, "type": "yank", "controller": controller, "player": player.0, "by": by_controller, "by_player": by_player, "from": [from.x, from.y], "to": [to.x, to.y] }))
         }
         Event::Overtime => Some(json!({ "tick": tick, "type": "overtime" })),
         // Joins and leaves are reported by controller, from the snapshots (record_events).
         Event::Joined { .. } | Event::Left { .. } => None,
-        Event::RoundCountdown { .. } | Event::Countdown { .. } | Event::RoundStarted { .. } | Event::RoundEnded { .. } | Event::BackToLobby => None,
+        Event::RoundCountdown { .. } | Event::Countdown { .. } | Event::RoundStarted { .. } | Event::RoundEnded { .. } | Event::BackToLobby | Event::FliesClock { .. } => None,
     }
 }
 

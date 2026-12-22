@@ -1,0 +1,17 @@
+# The flies minigame against bots (core/src/bot/flies.rs): p1 stands still while three bots go for the prize and the
+# flies, steal it from each other and run with it. The game, then the results, then the lobby.
+seed flies1
+ticks 2300
+controllers 1
+start lobby
+command flies 1 3
+mark countdown 100
+mark go on state 2
+mark last_seconds 1700
+mark first_take on prize
+mark first_fly on fly
+mark second_fly on fly 2
+mark third_fly on fly 3
+mark first_steal on prize 2
+mark end on state 3
+p1 2300

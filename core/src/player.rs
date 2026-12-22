@@ -285,6 +285,7 @@ impl PlayerState {
             if self.move_state != MoveState::Stationary && new.move_state == MoveState::Stationary {
                 flies_player.tongue_start = crate::flies::tongue_start_frame(ctx.frame_id, true);
                 flies_player.tongue_spent = false;
+                flies_player.retract = None;
                 flies_player.yank = None;
             }
         }

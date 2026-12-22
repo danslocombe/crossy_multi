@@ -1,0 +1,25 @@
+// The flies arena the tests play (core's tests, and the flies scene: `arena core/tests/arenas/test.txt`), so that
+// redrawing the game's (ARENA_LAYOUT in core/src/map/arena.rs) doesn't break them. Change this and the tests change
+// with it. A room 10 wide and 12 tall (x 5 to 14, y 4 to 15), four pillars, the starts round the prize at (9, 10),
+// and a river from row 17. Characters as ARENA_LAYOUT's; lines starting // are comments.
+####################
+####################
+####################
+####################
+#####..........#####
+#####..........#####
+#####1...5...3.#####
+#####..........#####
+#####..o...o...#####
+#####..........#####
+#####7...*...8.#####
+#####..........#####
+#####..o...o...#####
+#####..........#####
+#####4...6...2.#####
+#####..........#####
+####################
+~~~~~~~~~~~~~~~~~~~~
+~~~~~~~~~~~~~~~~~~~~
+~~~~~~~~~~~~~~~~~~~~
+~~~~~~~~~~~~~~~~~~~~

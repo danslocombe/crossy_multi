@@ -1,5 +1,6 @@
 // Ported from Crunda's core/src/config_manager/tests.rs; differences are marked "Road Toads:".
 use super::*;
+use fields_iter::FieldsInspect;
 
 #[derive(Debug, Default, FieldsInspect)]
 struct TestConfig {

@@ -63,6 +63,12 @@ impl Timeline {
         &self.sim.map
     }
 
+    // The map, to change (which flies arena it plays: the console's arena). Local games only: a networked game's peers
+    // would each play their own.
+    pub fn map_mut_unsafe(&mut self) -> &mut Map {
+        &mut self.sim.map
+    }
+
     pub fn history(&self) -> u32 {
         self.history
     }

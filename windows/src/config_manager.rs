@@ -4,7 +4,6 @@
 use std::any::Any;
 use std::collections::BTreeMap;
 
-use fields_iter::FieldsInspect;
 // Road Toads: the rest of Crunda's primitives lives in config_types; err! is a crate macro.
 use crossy_multi_core::math::{AARectangle, V2};
 use crate::config_types::{ConfigColor, V3};

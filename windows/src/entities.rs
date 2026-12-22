@@ -1,3 +1,4 @@
+use crate::config_types::ConfigColor;
 use raylib_sys::Color;
 use strum::IntoEnumIterator;
 use strum_macros::EnumIter;
@@ -57,6 +58,29 @@ pub fn particles_config() -> &'static ParticlesConfig {
 pub struct PropsConfig {
     // Chance per tile of a foliage prop on path and lobby rows.
     pub foliage_chance: f32,
+    // The flies arena: chance per tile of a foliage prop in its room, and on the grass round its walls.
+    pub arena_foliage_chance: f32,
+    pub arena_border_foliage_chance: f32,
+    // The flies arena's crowds standing above and below its stands: the chance of a spectator in each spot.
+    pub arena_crowd_chance: f32,
+
+    // The flies arena's bunting across the bottom, over its river's bank (the river reflects it): two strings, each from
+    // the screen's edge to bunting_inner_x pixels from its middle, hung at bunting_y and sagging bunting_sag pixels in the middle. Flags
+    // every bunting_spacing pixels, bunting_flag_w wide and bunting_flag_h long, swinging bunting_sway_px at
+    // bunting_sway_speed radians a tick (each a little behind the one before), in the bunting colours in turn.
+    pub bunting_y: f32,
+    pub bunting_inner_x: f32,
+    pub bunting_sag: f32,
+    pub bunting_spacing: f32,
+    pub bunting_flag_w: f32,
+    pub bunting_flag_h: f32,
+    pub bunting_sway_px: f32,
+    pub bunting_sway_speed: f32,
+    pub bunting_string: ConfigColor,
+    pub bunting_0: ConfigColor,
+    pub bunting_1: ConfigColor,
+    pub bunting_2: ConfigColor,
+    pub bunting_3: ConfigColor,
 
     // Chance of a spectator in each spot: on the stands, in front of them, below them.
     pub spectator_stands_chance: f32,
@@ -84,7 +108,7 @@ use crossy_multi_core::skin::PlayerSkin;
 pub enum PropScene {
     Lobby { game_id: u32 },
     Round { game_id: u32, round_id: u8 },
-    // The flies minigame's arena: nothing.
+    // The flies minigame's arena: stands down its sides, with a crowd.
     Arena,
 }
 
@@ -167,8 +191,10 @@ impl PropController {
             entities.clear_round_entities();
             self.made_for = Some(scene);
             self.gen_to = 20;
-            if let PropScene::Round { .. } = scene {
-                Self::create_crowd(rand, entities);
+            match scene {
+                PropScene::Round { .. } => Self::create_crowd(rand, entities),
+                PropScene::Arena => Self::create_arena_crowd(rand, map, entities),
+                PropScene::Lobby { .. } => {}
             }
         }
 
@@ -236,6 +262,60 @@ impl PropController {
         }
     }
 
+    // The flies arena's crowd, round its room (core's map/arena.rs): the race's stands down each side, a tile out from the room's walls (so
+    // each hangs a tile off the screen), spectators on their steps where the race's sit on theirs
+    // (spectator_stands_chance), and more standing above and below each stand (arena_crowd_chance). Not along the top
+    // (the clock) or the bottom (the bunting and the river).
+    fn create_arena_crowd(rand: FroggyRand, map: &Map, entities: &mut EntityManager) {
+        // Each stand's top left, in tiles: 74 pixels tall, a tile down from the room's top.
+        let room = map.arena_layout();
+        let left = CoordPos::new(room.left - 6, room.top + 1);
+        let right = CoordPos::new(room.right + 2, room.top + 1);
+        for (pos, flipped) in [(left, false), (right, true)] {
+            let id = entities.create_entity(Entity {
+                id: 0,
+                entity_type: EntityType::Prop,
+                pos: Pos::Coord(pos),
+            });
+            let stand = entities.props.get_mut(id).unwrap();
+            stand.depth = Some(100);
+            stand.sprite = "stand";
+            stand.flipped = flipped;
+        }
+
+        // On the steps: the left stand's rise to the left, the right's to the right (the race's offsets).
+        let props = props_config();
+        let left_px = V2::new(left.x as f32, left.y as f32) * 8.0;
+        let right_px = V2::new(right.x as f32, right.y as f32) * 8.0;
+        for ix in 0..4 {
+            for iy in 0..4 {
+                let x = 4.0 + 8.0 * ix as f32;
+                let left_y = 14.0 + 4.0 * ix as f32 + 8.0 * iy as f32;
+                Spectator::rand(rand, left_px + V2::new(x, left_y), false, props.spectator_stands_chance, entities);
+                let right_y = 24.0 - 4.0 * ix as f32 + 8.0 * iy as f32;
+                Spectator::rand(rand, right_px + V2::new(x, right_y), true, props.spectator_stands_chance, entities);
+            }
+        }
+
+        // Standing above and below each stand: two rows each, on the border's on-screen tiles (between the screen's edge
+        // and the room's wall), staggered, facing in.
+        let stand_top = left_px.y;
+        let stand_bottom = stand_top + sprites::get_sprite("stand")[0].height as f32;
+        let wall_left = room.left as f32 * 8.0 - 8.0;
+        let wall_right = (room.right + 2) as f32 * 8.0;
+        for ix in 0..4 {
+            let stagger = 3.0 * (ix % 2) as f32;
+            let left_x = wall_left - 8.0 * (ix + 1) as f32;
+            let right_x = wall_right + 8.0 * ix as f32;
+            for iy in 0..2 {
+                for y in [stand_top - 16.0 + 8.0 * iy as f32 - stagger, stand_bottom + 2.0 + 8.0 * iy as f32 + stagger] {
+                    Spectator::rand(rand, V2::new(left_x, y), false, props.arena_crowd_chance, entities);
+                    Spectator::rand(rand, V2::new(right_x, y), true, props.arena_crowd_chance, entities);
+                }
+            }
+        }
+    }
+
     // Foliage on the path rows (and the lobby's), for rows coming on screen: down to 32 rows above the rules' screen.
     fn generate_foliage(&mut self, rand: FroggyRand, rules_state: &RulesState, map: &Map, entities: &mut EntityManager) {
         let round_id = rules_state.fst.get_round_id();
@@ -254,6 +334,34 @@ impl PropController {
                                 id: 0,
                                 entity_type: EntityType::Prop,
                                 pos,
+                            });
+                            let foliage = entities.props.get_mut(prop_id).unwrap();
+                            foliage.sprite = "foliage";
+                            let image_count = sprites::get_sprite("foliage").len();
+                            foliage.image_index = (rand.gen_unit((x, self.gen_to, "ii")) * image_count as f32).floor() as i32;
+                            foliage.dynamic_depth = Some(-100.0);
+                        }
+                    }
+                },
+                // The flies arena: in its room, and some on the grass round it (not on its walls).
+                RowType::Arena { blocks } => {
+                    for x in 0..20 {
+                        let open = blocks & (1 << x) == 0;
+                        let next_to_room = arena_next_to_room(map, x, self.gen_to);
+                        let chance = if open {
+                            props_config().arena_foliage_chance
+                        }
+                        else if !next_to_room {
+                            props_config().arena_border_foliage_chance
+                        }
+                        else {
+                            0.0
+                        };
+                        if rand.gen_unit((x, self.gen_to, "prop")) < chance {
+                            let prop_id = entities.create_entity(Entity {
+                                id: 0,
+                                entity_type: EntityType::Prop,
+                                pos: Pos::new_coord(x, self.gen_to),
                             });
                             let foliage = entities.props.get_mut(prop_id).unwrap();
                             foliage.sprite = "foliage";
@@ -293,6 +401,18 @@ impl PropController {
             self.gen_to -= 1;
         }
     }
+}
+
+// Whether a blocked tile of the flies arena is next to its room (sideways or diagonally): its walls, drawn as trees.
+pub fn arena_next_to_room(map: &Map, x: i32, y: i32) -> bool {
+    for dy in -1..=1 {
+        for dx in -1..=1 {
+            if !map.arena_blocked(CoordPos::new(x + dx, y + dy)) {
+                return true;
+            }
+        }
+    }
+    false
 }
 
 #[repr(u8)]

@@ -62,6 +62,8 @@ use crate::map::{Map, RowType};
 use crate::player::{ice_slide_input, MoveState, PlayState, PlayerState, StepContext};
 use crate::SCREEN_SIZE;
 
+mod flies;
+
 #[cfg(test)]
 mod tests;
 
@@ -852,6 +854,24 @@ impl BotSearch {
         }
 
         let fst = &state.rules_state.fst;
+
+        // The flies minigame: its own, much simpler, bot (bot/flies.rs).
+        if matches!(fst, CrossyRulesetFST::FliesWarmup(_) | CrossyRulesetFST::Flies(_) | CrossyRulesetFST::FliesEnd(_)) {
+            bot.late_press = None;
+            let CrossyRulesetFST::Flies(flies_state) = fst else {
+                return Input::None;
+            };
+            if player.play != PlayState::Playing || !player.can_move() {
+                return Input::None;
+            }
+            let input = flies::think(bot, state, flies_state, map, &player, &bot_rand(map, player_id));
+            if input != Input::None {
+                self.last.outcome = ThinkOutcome::Goal;
+                self.last.input = Some(input);
+            }
+            return input;
+        }
+
         if let CrossyRulesetFST::RoundWarmup(_) = fst {
             bot.late_press = None;
             if player.play == PlayState::Playing && player.can_move() {

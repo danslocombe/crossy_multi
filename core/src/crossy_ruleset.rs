@@ -110,7 +110,7 @@ pub enum CrossyRulesetFST
     RoundCooldown(CooldownState),
     EndWinner(EndWinnerState),
     EndAllLeft(EndAllLeftState),
-    // The flies minigame (flies.rs): its countdown, the game, and its results.
+
     FliesWarmup(FliesWarmupState),
     Flies(FliesState),
     FliesEnd(FliesEndState),
@@ -215,8 +215,8 @@ impl CrossyRulesetFST
                 //println!("All in ready zone {}, enough players {}", all_in_ready_zone, enough_players);
 
                 if bypass || (enough_players && all_in_ready_zone) {
-                    //if bypass || (*time_with_all_players_in_ready_zone > 120) { 
-                    if bypass || (*time_with_all_players_in_ready_zone > 40) { 
+                    //if bypass || (*time_with_all_players_in_ready_zone > 120) {
+                    if bypass || (*time_with_all_players_in_ready_zone > 40) {
                         if (*raft_pos > 20.0) {
                             debug_log!("Starting Game! ...");
                             debug_log!("Player States {:?}", player_states);
@@ -386,7 +386,7 @@ impl CrossyRulesetFST
                     }
                 }
             }
-            FliesWarmup(state) => crate::flies::tick_warmup(frame_id, state, player_states, events),
+            FliesWarmup(state) => crate::flies::tick_warmup(frame_id, state, player_states, map, events),
             Flies(state) => crate::flies::tick(frame_id, state, player_states, map, events),
             FliesEnd(state) => crate::flies::tick_end(state, player_states, events),
         }
@@ -643,7 +643,7 @@ pub const LOBBY_READ_ZONE_Y_MAX : i32 = 15;
 pub fn player_in_lobby_ready_zone(player : &PlayerState) -> bool {
     /*
     if let Pos::Coord(CoordPos{x, y}) = player.pos {
-        x >= LOBBY_READ_ZONE_X_MIN && x <= LOBBY_READ_ZONE_X_MAX 
+        x >= LOBBY_READ_ZONE_X_MIN && x <= LOBBY_READ_ZONE_X_MAX
         &&
         y >= LOBBY_READ_ZONE_Y_MIN && y <= LOBBY_READ_ZONE_Y_MAX
     }

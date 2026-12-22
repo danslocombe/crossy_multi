@@ -7,6 +7,7 @@ use std::mem::MaybeUninit;
 use crossy_multi_core::crossy_ruleset::{CrossyRulesetFST, GameConfig};
 use crossy_multi_core::flies::{self, FliesConfig, FliesPlayer, Fly, MAX_FLIES};
 use crossy_multi_core::game::{CoordPos, GameState, Input};
+use crossy_multi_core::map::arena;
 use crossy_multi_core::map::Map;
 use crossy_multi_core::player::{MinigamePlayer, MoveState};
 use crossy_multi_core::sim::Sim;
@@ -28,6 +29,9 @@ fn tuned() -> FliesConfig {
     cfg
 }
 
+// The arena it plays in (arenas/test.txt; not ARENA_LAYOUT, which gets redrawn): the room x 5 to 14, y 4 to 15.
+const TEST_ARENA : &str = include_str!("arenas/test.txt");
+
 fn init_config() {
     static INIT : std::sync::Once = std::sync::Once::new();
     INIT.call_once(|| unsafe {
@@ -35,14 +39,16 @@ fn init_config() {
     });
 }
 
-// One toad in a game of flies, standing on (5, 14) facing up (the wall's ten tiles off), stopped now; no
+// One toad in a game of flies, standing on (5, 14) facing up (the wall's eleven tiles off), stopped now; no
 // flies about (three parked in the corners, so no new ones).
 fn flies_sim() -> Sim {
     init_config();
     let mut state = GameState::new(GameConfig::default());
     state = state.add_player(PlayerId(0), Pos::new_coord(5, 8));
-    let mut sim = Sim::new(state, Map::new("flies_test"));
-    sim.state.rules_state.fst = flies::start(&mut sim.state.player_states);
+    let mut map = Map::new("flies_test");
+    map.set_arena_layout(arena::read_text(TEST_ARENA).unwrap());
+    let mut sim = Sim::new(state, map);
+    sim.state.rules_state.fst = flies::start(&mut sim.state.player_states, &sim.map);
     let state = sim.state.clone();
     sim.set_state(&state);
     for _ in 0..flies::flies_config().countdown_ticks + 1 {
@@ -62,7 +68,7 @@ fn flies_sim() -> Sim {
     let player = sim.state.get_player_mut(PlayerId(0)).unwrap();
     player.reset_to_pos(Pos::new_coord(5, 14));
     player.facing = Input::Up;
-    player.minigame = MinigamePlayer::Flies(FliesPlayer { tongue_start : flies::tongue_start_frame(frame, false), tongue_spent : false, yank : None });
+    player.minigame = MinigamePlayer::Flies(FliesPlayer { tongue_start : flies::tongue_start_frame(frame, false), tongue_spent : false, retract : None, yank : None });
     let state = sim.state.clone();
     sim.set_state(&state);
     sim

@@ -46,6 +46,8 @@ pub enum Event {
     Yanked { player : PlayerId, by : Option<PlayerId>, from : CoordPos, to : CoordPos },
     // The time's up with the prize loose: the first to take it wins.
     Overtime,
+    // The flies minigame's clock shows seconds_left now (rounded up, so the last is 1; 0 is the end).
+    FliesClock { seconds_left : u16 },
 }
 
 // Why the rules killed a player (crossy_ruleset::kill_cause).

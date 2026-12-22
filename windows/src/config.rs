@@ -77,6 +77,7 @@ pub fn init_config_watcher() {
         register_config!(registrations, BotConfig, crate::bot_config::g_bot_config);
         register_config!(registrations, AntennaConfig, crate::antenna::g_antenna_config);
         register_config!(registrations, OffscreenConfig, crate::offscreen::g_offscreen_config);
+        register_config!(registrations, FliesHudConfig, crate::client::g_flies_hud_config);
 
         let config_directory = config_directory();
         let mut manager = ConfigManager::init(registrations);

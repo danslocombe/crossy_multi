@@ -5,7 +5,7 @@ import unittest
 import rt
 
 COUNTDOWN_TICKS = 3 * 60
-GAME_TICKS = 45 * 60
+GAME_TICKS = 30 * 60
 END_TICKS = 4 * 60
 FLY_COUNT = 3
 
@@ -30,7 +30,7 @@ class Flies(unittest.TestCase):
         self.assertEqual(max(counts), FLY_COUNT)
 
         # p1 steps onto the loose prize in the middle; p2's tongue yanks p1 a tile off it; p2 goes round and steals
-        # it with its tongue, from two tiles off, and comes out of it the holder: nobody takes it back.
+        # it with its tongue, from three tiles off, and comes out of it the holder: nobody takes it back.
         taken = run.events("prize")
         self.assertEqual([(e["controller"], e["from"], e["pos"]) for e in taken], [
             (1, None, [9, 10]),
@@ -39,7 +39,7 @@ class Flies(unittest.TestCase):
         yanks = run.events("yank")
         self.assertEqual([(e["controller"], e["by"], e["from"], e["to"]) for e in yanks], [(1, 2, [9, 10], [9, 11])])
         self.assertLess(taken[0]["tick"], yanks[0]["tick"])
-        self.assertEqual(run.player_at(taken[1]["tick"], 2)["pos"], [11, 10])
+        self.assertEqual(run.player_at(taken[1]["tick"], 2)["pos"], [12, 10])
 
         # Each fly eaten is a tile more tongue (the score).
         for controller in (1, 2):

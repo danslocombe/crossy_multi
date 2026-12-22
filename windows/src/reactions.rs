@@ -116,7 +116,8 @@ fn policy(event: &Event, local_peer: Option<PeerId>) -> Policy {
         | Event::FlyCaught { .. }
         | Event::PrizeTaken { .. }
         | Event::Yanked { .. }
-        | Event::Overtime => Policy::Committed,
+        | Event::Overtime
+        | Event::FliesClock { .. } => Policy::Committed,
     }
 }
 
@@ -278,6 +279,12 @@ fn react_to_event(frame: &Frame, event: &Event, effects: &mut Effects) {
             effects.visual_effects.noise();
             effects.visual_effects.screenshake();
             audio::play("countdown_go");
+        }
+        // The flies clock's last seconds beep.
+        Event::FliesClock { seconds_left } => {
+            if (*seconds_left as u32) <= crate::client::flies_hud_config().clock_beep_seconds {
+                audio::play("countdown");
+            }
         }
         Event::Slide { .. } | Event::Left { .. } | Event::RoundWon { .. } => {}
     }

@@ -185,9 +185,23 @@ def format_pos(pos):
     return "(%d,%d)" % (pos[0], pos[1])
 
 
+def format_from(e, key, prefix):
+    """Who an event's `key` (from, by) is: a controller (pN), a bot (botN, from `key`_player), or nobody ("")."""
+    if e.get(key) is not None:
+        return "%sp%d" % (prefix, e[key])
+    if e.get(key + "_player") is not None:
+        return "%sbot%d" % (prefix, e[key + "_player"])
+    return ""
+
+
 def format_event(e):
     t = e["type"]
-    who = "p%d " % e["controller"] if "controller" in e else ""
+    if e.get("controller") is not None:
+        who = "p%d " % e["controller"]
+    elif "player" in e:
+        who = "bot%d " % e["player"]
+    else:
+        who = ""
     if t == "state":
         detail = "%s (round %d)" % (e["state"], e["round"])
     elif t in ("join", "leave"):
@@ -211,9 +225,9 @@ def format_event(e):
     elif t == "fly":
         detail = "ate a fly %s" % format_pos(e["pos"])
     elif t == "prize":
-        detail = "took the prize %s%s" % (format_pos(e["pos"]), " from p%d" % e["from"] if e["from"] is not None else "")
+        detail = "took the prize %s%s" % (format_pos(e["pos"]), format_from(e, "from", " from "))
     elif t == "yank":
-        detail = "yanked %s->%s by %s" % (format_pos(e["from"]), format_pos(e["to"]), "p%d" % e["by"] if e["by"] is not None else "a wall")
+        detail = "yanked %s->%s by %s" % (format_pos(e["from"]), format_pos(e["to"]), format_from(e, "by", "") or "a wall")
     else:
         detail = t
     return "t=%-6d %s%s" % (e["tick"], who, detail)

@@ -60,6 +60,10 @@ player behind it on the bank). `four_bots` reports whole games: polite, every de
 and defensive, 8 of 9 deaths are pushes and rounds are half as long. With `bots.ini`'s first values the `bots` scene's
 three bots push each other off the first bank within seconds.
 
+The flies minigame has its own, much simpler bot (`core/src/bot/flies.rs`, `docs/flies.md`): a breadth-first search
+over where it can stand and which way it faces, to where its tongue would reach the prize or a fly; fleeing when it
+holds the prize. `BotSearch::think` hands over to it in the flies phases.
+
 Still to come: modes (a bully picking victims, a coward retreating) as weight presets, and rewards for pushes that
 put someone in danger without killing them outright.
 
