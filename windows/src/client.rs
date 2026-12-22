@@ -427,9 +427,22 @@ impl Client {
 
         self.timeline = Timeline::from_seed(config, &self.seed);
 
+        // Everything the last game's state was cached in goes too (goto replaces the whole timeline, and the next
+        // game can have the same seed, game id or round id: nothing can tell it apart by those).
         self.player_input_controller = PlayerInputController::default();
-        self.entities.clear_round_entities();
-        self.entities.players.inner.clear();
+        self.entities.clear_all_entities();
+        self.prop_controller.reset();
+        self.water.reset();
+        self.river_life.reset();
+        self.grass.reset();
+        self.wear.reset();
+        self.snow.reset();
+        self.road_air.reset();
+        self.big_text_controller = Default::default();
+        self.reactions = crate::reactions::Reactions::new();
+        self.camera = Camera::new();
+        self.actor_controller.reset();
+        self.prev_rules = None;
 
         self.pause = None;
 
@@ -1960,11 +1973,7 @@ impl StateTransition {
 fn tongue_tip(player: &crossy_multi_core::player::PlayerState, mouth: V2, frame_id: u32, state: &crossy_multi_core::flies::FliesState, player_states: &crossy_multi_core::player_id_map::PlayerIdMap<crossy_multi_core::player::PlayerState>, map: &Map) -> Option<V2> {
     use crossy_multi_core::flies;
     let tongue = flies::tongue(player, frame_id, state, player_states, map);
-    let mut tiles = flies::tongue_progress(player, frame_id);
-    let stopped = tongue.hit != flies::TongueHit::Nothing || (tongue.count as i32) < flies::tongue_length(player, frame_id);
-    if stopped {
-        tiles = tongue.count as f32;
-    }
+    let tiles = tongue.drawn_tiles(player, frame_id);
     if tiles <= 0.0 {
         return None;
     }
@@ -2077,10 +2086,9 @@ fn flies_prize_pos(fst: &CrossyRulesetFST, frame_id: u32, map: &Map) -> Option<V
         }
         CrossyRulesetFST::Flies(state) => {
             let prize = &state.golden_fly;
-            let t = (frame_id.saturating_sub(prize.moved_at) as f32 / crossy_multi_core::player::MOVE_TICKS as f32).min(1.0);
             let from = V2::new(prize.prev_pos.x as f32, prize.prev_pos.y as f32);
             let to = V2::new(prize.pos.x as f32, prize.pos.y as f32);
-            Some(from + (to - from) * t)
+            Some(from + (to - from) * prize.slide_t(frame_id))
         }
         _ => None,
     }

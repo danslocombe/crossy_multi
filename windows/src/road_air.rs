@@ -462,6 +462,16 @@ impl RoadAir {
         }
     }
 
+    // For a new game (goto, restart).
+    pub fn reset(&mut self) {
+        self.round_id = u8::MAX;
+        self.cell_px = 0;
+        self.rows_margin = (0, 0);
+        self.blocks.clear();
+        self.prev_cars.clear();
+        self.seen_players.clear();
+    }
+
     // Once per tick after the players, cars and camera. screen_y is the top row on screen.
     pub fn tick(&mut self, map: &Map, round_id: u8, screen_y: i32, cars: &[Car], players: &[PlayerLocal]) {
         let cfg = road_air_config();

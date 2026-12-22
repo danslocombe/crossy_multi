@@ -20,9 +20,7 @@ fn tuned() -> FliesConfig {
     cfg.tongue_delay_ticks = 5;
     cfg.tongue_step_ticks = 8;
     cfg.tongue_step_exponent = 0.5;
-    cfg.tongue_retract_at_max = true;
     cfg.tongue_hold_ticks = 5;
-    cfg.tongue_out_on_landing = false;
     cfg
 }
 

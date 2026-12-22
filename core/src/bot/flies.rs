@@ -11,7 +11,7 @@
 //   - Otherwise it goes for the prize (another's, or loose: stepping onto it counts too) or a fly, whichever's nearer
 //     (a fly by at least the bot's own greed less, and only while its tongue can grow): the nearest (tile, facing)
 //     whose tongue line reaches it, past nothing in the way. Once there it stands for its tongue to grow out; with a
-//     spent tongue (tongue_retract_at_max) where it stands isn't any use, so it goes to the next.
+//     spent tongue where it stands isn't any use, so it goes to the next.
 //   - Nothing to go for: a hop somewhere random, now and then.
 //
 // It waits its hop gap (BotParams::hop_gap) after landing before every hop, as in the race. Deterministic (its own

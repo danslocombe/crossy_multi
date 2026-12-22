@@ -16,10 +16,10 @@ lobby.
   valid target in reach in its line (a wall or standing toad two tiles off or more, a takeable prize, or a fly);
   with nothing there it stays in. Once growing it reaches tile n `tongue_step_ticks * n ^ tongue_step_exponent` ticks
   after `tongue_delay_ticks` (an exponent below 1 speeds it up as it goes out), up to its reach (`base_reach` and a
-  tile for each fly eaten, to `max_reach`). Moving takes it back in, so it can be cancelled before it strikes. With
-  `tongue_retract_at_max` it goes out once a stop: at full reach it stays out for `tongue_hold_ticks`, then goes back
-  in, and once it's back in (that way, or after a yank or a grab) it stays in till they've moved
-  (`FliesPlayerState::tongue_spent`).
+  tile for each fly eaten, to `max_reach`). Moving takes it back in, so it can be cancelled before it strikes. It goes
+  out once a stop: at full reach it stays out for `tongue_hold_ticks`, then goes back in, and once it's back in (that
+  way, or after a yank or a grab) it stays in till they've moved (`FliesPlayerState::tongue_spent`). A tongue
+  acquired the moment they land starts as if from `tongue_move_delay_ticks` after the hop's press (`HOP_TICKS`).
 - **What its tip reaches** (then it goes back in):
   - a wall or pillar, two tiles off or more: the toad is **yanked** along it to the wall (a grapple);
   - another toad standing still, two tiles off or more: **they're yanked** to the tile in front of the toad. Two
@@ -58,7 +58,7 @@ from a tile reaching its neighbour facing that way, walls and other toads (where
 - **Hunting:** to the nearest (tile, facing) whose tongue line reaches the prize (another's, or loose: stepping onto it
   counts too) or a fly, past nothing in the way, then stand there for the tongue to grow out. A fly only while its
   tongue can still grow, and only if it's nearer than the prize by more than the bot's greed (0 to 4 hops, its own).
-  With a spent tongue (`tongue_retract_at_max`) where it stands is no use, so it goes to the next place.
+  With a spent tongue where it stands is no use, so it goes to the next place.
 - **Holding the prize:** it flees a hop at a time: of staying and each open hop, the least threat (others near it and
   near the prize, which trails to the tile it leaves, the nearer the more; more for a toad whose tongue line the prize
   would be in, within a tile of its reach).
@@ -83,8 +83,8 @@ the ini as it is, and its timings expect the defaults.
 | `game_ticks`, `countdown_ticks`, `end_ticks` | 30s, 3s, 4s |
 | `base_reach`, `max_reach` | 2 tiles, 5 tiles (`MAX_TONGUE`, 10, at most) |
 | `tongue_delay_ticks`, `tongue_step_ticks`, `tongue_step_exponent` | 0, 10, 1: a tile every 10 ticks once it has a target |
-| `tongue_retract_at_max`, `tongue_hold_ticks` | false: it stays out till they move (on: once a stop, held at full reach 10 ticks) |
-| `tongue_out_on_landing`, `tongue_move_delay_ticks` | false: it starts once it has a target standing still (on: a target acquired on landing starts as if mid-hop, plus 0) |
+| `tongue_hold_ticks` | 10: at full reach, how long it stays out before going back in (it's then spent till they move) |
+| `tongue_move_delay_ticks` | 0: a target acquired the moment they land counts from this many ticks after the hop's press |
 | `yank_ticks` | 7 (a hop's time, however far) |
 | `prize_grace_ticks` | 30 |
 | `fly_count` | 3 about at once (`MAX_FLIES`, 8, at most) |

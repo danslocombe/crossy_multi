@@ -143,6 +143,11 @@ impl PropController {
         }
     }
 
+    // For a new game (goto, restart): made for nothing yet, so the props are made afresh when it ticks.
+    pub fn reset(&mut self) {
+        *self = Self::new();
+    }
+
     pub fn create_stands(entities: &mut EntityManager) -> (CoordPos, CoordPos) {
         let stand_left_id = entities.create_entity(Entity {
             id: 0,
@@ -685,6 +690,16 @@ impl EntityManager {
         self.dust.inner.clear();
         self.snowflakes.inner.clear();
         self.outfit_switchers.inner.clear();
+    }
+
+    // For a new game (goto, restart): every entity, players included.
+    pub fn clear_all_entities(&mut self) {
+        self.clear_round_entities();
+        self.cars.inner.clear();
+        self.lillipads.inner.clear();
+        self.players.inner.clear();
+        self.crowns.inner.clear();
+        self.raft_sails.inner.clear();
     }
 }
 

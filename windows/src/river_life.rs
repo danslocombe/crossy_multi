@@ -151,6 +151,16 @@ impl RiverLife {
         }
     }
 
+    // For a new game (goto, restart).
+    pub fn reset(&mut self) {
+        self.round_id = u8::MAX;
+        self.populated.clear();
+        self.fish.clear();
+        self.striders.clear();
+        self.weeds.clear();
+        self.t = 0;
+    }
+
     // Once per tick, after the water.
     pub fn tick(&mut self, water: &mut Water, map: &Map) {
         let cfg = river_life_config();

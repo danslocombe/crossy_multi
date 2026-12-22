@@ -195,6 +195,19 @@ impl Water {
         }
     }
 
+    // For a new game (goto, restart): forget the old map's water and its state.
+    pub fn reset(&mut self) {
+        self.round_id = u8::MAX;
+        self.top_row = 0;
+        self.water_rows = [false; GRID_ROWS as usize];
+        self.water_rows_valid = false;
+        self.clear();
+        self.seen_players.clear();
+        self.splashes.clear();
+        self.row_flows.clear();
+        self.t = 0;
+    }
+
     // Once per tick after the players, logs and camera: follow the camera, push the water, step it. logs is
     // this tick's map.get_lillipads.
     pub fn tick(&mut self, map: &Map, round_id: u8, fst: &CrossyRulesetFST, screen_y: i32, players: &[PlayerLocal], logs: &[ObstaclePublic]) {

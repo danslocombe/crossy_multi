@@ -119,6 +119,19 @@ impl Wear {
         }
     }
 
+    // For a new game (goto, restart).
+    pub fn reset(&mut self) {
+        self.round_id = u8::MAX;
+        self.top_row = 0;
+        self.worn_rows = [false; GRID_ROWS as usize];
+        self.rows_valid = false;
+        self.right_edges.fill(0.0);
+        self.down_edges.fill(0.0);
+        self.levels.fill(LEVEL_NONE);
+        self.levels_valid = false;
+        self.seen_players.clear();
+    }
+
     // Once per tick after the players and camera. screen_y is the top row on screen; state is the simulation's top
     // state, for who's being pushed.
     pub fn tick(&mut self, map: &Map, state: &GameState, screen_y: i32, players: &[PlayerLocal]) {

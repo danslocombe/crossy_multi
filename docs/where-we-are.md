@@ -18,9 +18,8 @@ Toads in a walled arena fight over the golden fly with their tongues; whoever ho
 - **Tongue**: stays in while standing still until it has a valid target within reach in its line (a fly, the prize, or
   a wall or standing toad two tiles off or more), then grows out at `step * n ^ exponent` up to reach (base, plus a
   tile per fly eaten, to a max) and can be cancelled by moving before it strikes. Its tip reaching a wall yanks the
-  toad there; a standing toad gets yanked in front; the prize is taken; a fly is eaten. With `tongue_retract_at_max`
-  it goes out once a stop (back in till they move). Going back in is instant in the game; the client draws it reeling
-  in, a caught fly on its tip.
+  toad there; a standing toad gets yanked in front; the prize is taken; a fly is eaten. It goes out once a stop (back
+  in till they move). Going back in is instant in the game; the client draws it reeling in, a caught fly on its tip.
 - **Prize**: trails its holder a tile behind; only another's tongue takes it (after a grace); loose, stepping on it
   takes it. A yellow arrow bobs over it from the countdown on; a glow on the bloom layer; a leash to its holder.
 - **Flies**: wander, a few at a time; eaten by tongues or bodies; each is a tile more reach. Shadows under them.

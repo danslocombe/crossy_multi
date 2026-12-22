@@ -203,6 +203,15 @@ impl GrassField {
         }
     }
 
+    // For a new game (goto, restart).
+    pub fn reset(&mut self) {
+        self.round_id = u8::MAX;
+        self.rows.clear();
+        self.seen_players.clear();
+        self.prev_cars.clear();
+        self.t = 0;
+    }
+
     // Once per tick after the players and cars. screen_y is the top row on screen.
     pub fn tick(&mut self, map: &Map, round_id: u8, screen_y: i32, players: &[PlayerLocal], cars: &[Car]) {
         let cfg = grass_config();
