@@ -17,7 +17,7 @@ use std::net::{SocketAddr, UdpSocket};
 
 use crossy_multi_core::crossy_ruleset::GameConfig;
 use crossy_multi_core::{GameState, PlayerId, PlayerInputs};
-use crossy_rollback::{NetPeer, PeerId, SessionConfig, Timeline, COORDINATOR, MAX_PEERS};
+use crossy_rollback::{NetPeer, PeerId, SessionConfig, COORDINATOR, MAX_PEERS};
 
 use crate::input::InputDevice;
 use crate::net_loopback::Loopback;
@@ -493,12 +493,6 @@ impl NetGame {
             return self.peer.predicted();
         }
         self.peer.view()
-    }
-
-    // Keeps the client's timeline at the predicted present, for what reads it as it would a local game's (input
-    // and bots, which act on the present, and the map, which it generates ahead).
-    pub fn mirror(&self, timeline: &mut Timeline) {
-        timeline.show_state(self.peer.predicted());
     }
 
     // What to say on screen, if anything: waiting while the game's held up, else that a peer's gone for a while after.

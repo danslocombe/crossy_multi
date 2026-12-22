@@ -124,7 +124,20 @@ pub struct RulesState
     pub config : GameConfig,
 }
 
+// What a client's per-scene presentation is built for: a game, and a round/scene within it. Changes when a new game
+// starts (Lobby -> RoundWarmup) and when a round starts (RoundCooldown -> next RoundWarmup), not between a round's
+// warmup, play and cooldown. 0 is the lobby and end screens; ARENA_ROUND_ID (255) is the flies minigame.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct SceneKey {
+    pub game_id : u32,
+    pub round_id : u8,
+}
+
 impl RulesState {
+    pub fn scene_key(&self) -> SceneKey {
+        SceneKey { game_id : self.game_id, round_id : self.fst.get_round_id() }
+    }
+
     pub fn new(config : GameConfig) -> Self {
         Self {
             game_id: 0,

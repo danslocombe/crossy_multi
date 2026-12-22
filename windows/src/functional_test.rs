@@ -523,7 +523,7 @@ pub fn after_tick(tick: i64, client: &Client) {
     let run = run_mut();
     let (events, snapshot) = run.watcher.step_snapshot(tick, client);
 
-    if let Some(net) = client.net.as_ref() {
+    if let Some(net) = client.game.net.as_ref() {
         run.net = Some(net_summary(net));
     }
 
@@ -573,7 +573,7 @@ fn flies_count(fst: &CrossyRulesetFST) -> usize {
 }
 
 fn net_message_name(client: &Client) -> Option<&'static str> {
-    let net = client.net.as_ref()?;
+    let net = client.game.net.as_ref()?;
     match net.screen_message()? {
         crate::net_game::NetMessage::Waiting => Some("waiting"),
         crate::net_game::NetMessage::Disconnected => Some("disconnected"),

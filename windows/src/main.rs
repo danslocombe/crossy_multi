@@ -41,6 +41,7 @@ mod console;
 mod console_lib;
 mod entities;
 mod client;
+mod game;
 mod bigtext;
 mod player_local;
 mod audio;
@@ -328,7 +329,7 @@ fn main() {
         }
 
         if let Some(net_args) = net_args.as_ref() {
-            if client.net.is_none() && test_script.is_none() {
+            if client.game.net.is_none() && test_script.is_none() {
                 client.start_net(net_args);
             }
             let title = if net_args.loopback {
@@ -457,7 +458,7 @@ fn main() {
                         }
                         else {
                             audio::play("menu_click");
-                            client.pause = Some(Pause::new(client.net.is_some()));
+                            client.pause = Some(Pause::new(client.game.net.is_some()));
                         }
                     }
                 }
@@ -515,12 +516,12 @@ fn main() {
                     show_net_status = !show_net_status;
                 }
                 if !launch_args::PUBLISH && key_pressed(raylib_sys::KeyboardKey::KEY_F3) {
-                    if let Some(net) = client.net.as_mut() {
+                    if let Some(net) = client.game.net.as_mut() {
                         net.next_lag_preset();
                     }
                 }
                 // In captures (unlike the console's lines): a networked game's screenshots show how it was going.
-                if let Some(net) = client.net.as_ref() {
+                if let Some(net) = client.game.net.as_ref() {
                     if show_net_status {
                         let line = net.overlay_line();
                         let width = raylib_sys::MeasureText(c_str_temp(&line), 20);

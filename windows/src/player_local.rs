@@ -1,5 +1,5 @@
-use crossy_multi_core::{bot::{Bot, BotSearch}, map::RowType, math::V2, player::{PlayState, PlayerStatePublic, MOVE_TICKS}, events::DeathCause, player_id_map::MAX_PLAYERS, skin::{PlayerSkin, ALL_SKINS}, GameState, Input, Join, PlayerId, PlayerInputs, Pos};
-use crossy_rollback::{PeerId, Timeline};
+use crossy_multi_core::{bot::{Bot, BotSearch}, map::{Map, RowType}, math::V2, player::{PlayState, PlayerStatePublic, MOVE_TICKS}, events::DeathCause, player_id_map::MAX_PLAYERS, skin::{PlayerSkin, ALL_SKINS}, GameState, Input, Join, PlayerId, PlayerInputs, Pos};
+use crossy_rollback::PeerId;
 use froggy_rand::FroggyRand;
 
 use crate::{audio, client::VisualEffects, console, diff, entities::{Bubble, Corpse, Crown, Entity, EntityContainer, EntityType, IsEntity}, hop_drawing::{ConstantHop, HopDrawing}, input::InputDevice, lerp_snap, sprites};
@@ -300,9 +300,9 @@ impl PlayerInputController {
 
     // A device's press this tick: its player's input, or, with no player, a join (the joining press moves the new
     // player on the same tick).
-    fn press(&mut self, device: InputDevice, input: Input, player_inputs: &mut PlayerInputs, timeline: &Timeline, players_local: &mut EntityContainer<PlayerLocal>) {
+    fn press(&mut self, device: InputDevice, input: Input, player_inputs: &mut PlayerInputs, state: &GameState, players_local: &mut EntityContainer<PlayerLocal>) {
         if let Some(player_id) = self.player_for_device(device) {
-            press_player(player_id, input, player_inputs, timeline, players_local);
+            press_player(player_id, input, player_inputs, state, players_local);
             return;
         }
         if input == Input::None {
@@ -313,7 +313,7 @@ impl PlayerInputController {
                 return;
             }
         }
-        if let Some(player_id) = self.free_player(timeline.top_state()) {
+        if let Some(player_id) = self.free_player(state) {
             self.bind(device, player_id);
             player_inputs.joins.push(Join { player: player_id, bot: false });
             player_inputs.set(player_id, input);
@@ -324,14 +324,15 @@ impl PlayerInputController {
     }
 
     pub fn tick(&mut self,
-            timeline: &mut Timeline,
+            state: &GameState,
+            map: &Map,
             players_local: &mut EntityContainer<PlayerLocal>) -> PlayerInputs
     {
         let mut player_inputs = PlayerInputs::default();
         self.take_pending_joins(&mut player_inputs);
 
-        self.press(InputDevice::Arrows, crate::input::arrow_game_input(), &mut player_inputs, timeline, players_local);
-        self.press(InputDevice::Wasd, crate::input::wasd_game_input(), &mut player_inputs, timeline, players_local);
+        self.press(InputDevice::Arrows, crate::input::arrow_game_input(), &mut player_inputs, state, players_local);
+        self.press(InputDevice::Wasd, crate::input::wasd_game_input(), &mut player_inputs, state, players_local);
 
         if (crate::input::using_steam_input()) {
             #[cfg(feature = "steam")]
@@ -342,10 +343,10 @@ impl PlayerInputController {
 
                     if let Some(i) = self.steam_input_players.find(controller_id) {
                         let pid = self.steam_input_players.inner[i].1.unwrap();
-                        press_player(pid, input, &mut player_inputs, timeline, players_local);
+                        press_player(pid, input, &mut player_inputs, state, players_local);
                     }
                     else if input != Input::None && self.only_device.is_none() {
-                        match (self.steam_input_players.find_next_free(), self.free_player(timeline.top_state())) {
+                        match (self.steam_input_players.find_next_free(), self.free_player(state)) {
                             (Some(i), Some(player_id)) => {
                                 self.steam_input_players.inner[i] = (controller_id, Some(player_id));
                                 player_inputs.joins.push(Join { player: player_id, bot: false });
@@ -366,7 +367,7 @@ impl PlayerInputController {
         else {
             for gamepad_id in 0..4 {
                 let gamepad_input = crate::input::game_input_controller_raylib(gamepad_id);
-                self.press(InputDevice::Pad(gamepad_id), gamepad_input, &mut player_inputs, timeline, players_local);
+                self.press(InputDevice::Pad(gamepad_id), gamepad_input, &mut player_inputs, state, players_local);
             }
         }
 
@@ -375,8 +376,8 @@ impl PlayerInputController {
             let params = crate::bot_config::bot_config().to_params();
             for bot in self.bots.iter_mut() {
                 bot.params = params;
-                let input = search.think(bot, timeline.top_state(), timeline.map());
-                press_player(bot.player_id, input, &mut player_inputs, timeline, players_local);
+                let input = search.think(bot, state, map);
+                press_player(bot.player_id, input, &mut player_inputs, state, players_local);
             }
         }
 
@@ -385,10 +386,10 @@ impl PlayerInputController {
 }
 
 // A press for a player this machine drives: buffered on its entity until it can move.
-fn press_player(player_id: PlayerId, input: Input, player_inputs: &mut PlayerInputs, timeline: &Timeline, players_local: &mut EntityContainer<PlayerLocal>) {
+fn press_player(player_id: PlayerId, input: Input, player_inputs: &mut PlayerInputs, state: &GameState, players_local: &mut EntityContainer<PlayerLocal>) {
     for player in players_local.inner.iter_mut() {
         if player.player_id == player_id {
-            player.update_inputs(timeline, player_inputs, input);
+            player.update_inputs(state, player_inputs, input);
         }
     }
 }
@@ -550,7 +551,7 @@ impl PlayerLocal {
         self.pos = V2::new(state.x as f32, state.y as f32);
     }
 
-    pub fn update_inputs(&mut self, timeline: &Timeline, player_inputs: &mut PlayerInputs, input: Input) {
+    pub fn update_inputs(&mut self, state: &GameState, player_inputs: &mut PlayerInputs, input: Input) {
         if (input != Input::None) {
             self.buffered_input = input;
 
@@ -564,8 +565,7 @@ impl PlayerLocal {
             self.x_flip = false;
         }
 
-        let top = timeline.top_state();
-        if (top.player_states.get(self.player_id).map(|x| x.can_move()).unwrap_or(false)) {
+        if (state.player_states.get(self.player_id).map(|x| x.can_move()).unwrap_or(false)) {
             player_inputs.set(self.player_id, self.buffered_input);
             self.buffered_input = Input::None;
         }

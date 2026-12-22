@@ -147,9 +147,9 @@ struct Frame<'a> {
 // A window not showing the game (its menu's open) doesn't react to it: when it's back, what happened meanwhile is
 // past (sounds, shakes), and what lasts is drawn from the state (PlayerLocal::is_drawn).
 pub fn skip(client: &mut Client) {
-    let committed = match client.net.as_ref() {
+    let committed = match client.game.net.as_ref() {
         Some(net) => net.peer.session.committed_frame(),
-        None => client.timeline.top_frame(),
+        None => client.game.local.top_frame(),
     };
     client.reactions.cursor = ReactionCursor::new(committed);
     client.reactions.fired.forget_through(committed);
@@ -158,18 +158,18 @@ pub fn skip(client: &mut Client) {
 pub fn react(client: &mut Client) {
     let reactions = &mut client.reactions;
 
-    let (frames, local_peer) = match client.net.as_ref() {
+    let (frames, local_peer) = match client.game.net.as_ref() {
         Some(net) => (Frames {
             committed: net.peer.session.committed_frame(),
             top: net.peer.session.frame(),
             session: Some(&net.peer.session),
-            timeline: &client.timeline,
+            timeline: &client.game.local,
         }, Some(PeerId(net.local_peer as u8))),
         None => (Frames {
-            committed: client.timeline.top_frame(),
-            top: client.timeline.top_frame(),
+            committed: client.game.local.top_frame(),
+            top: client.game.local.top_frame(),
             session: None,
-            timeline: &client.timeline,
+            timeline: &client.game.local,
         }, None),
     };
 
