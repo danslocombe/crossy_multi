@@ -524,7 +524,8 @@ impl Client {
             StateTransition::new(&self.committed().rules_state.fst, &self.session.prev_rules)
         };
 
-        // A round shown ending and then going on: a rollback undid it, and its winner announcement flashed up.
+        // Diagnostic: with net_outcomes predicted (or if a peer removal changes a previously committed frame), a
+        // round that was shown ending can go on again; normal committed outcomes don't roll back a win.
         if self.session.game.is_online() {
             if let (Some(CrossyRulesetFST::RoundCooldown(was)), CrossyRulesetFST::Round(now)) = (&self.session.prev_rules, &self.committed().rules_state.fst) {
                 if was.round_state.round_id == now.round_id {
