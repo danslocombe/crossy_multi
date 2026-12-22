@@ -1,6 +1,7 @@
 # Client lifetimes: game, scene and presentation
 
-Status: in progress on the `client-lifetimes` branch (after merging `flies` into `main`).
+Status: in progress on the `client-lifetimes` branch (after merging `flies` into `main`). Phases 1 and 2 are
+in place; Phase 3 (DTO removal) is next.
 
 ## The problem
 
@@ -86,9 +87,10 @@ Recreate the scene when `committed().rules_state.scene_key()` changes:
   countdown/game/results
 - FliesEnd → Lobby: `(G, 255) → (G, 0)` — recreate
 
-Use the committed state so rollbacks/predicted round changes don't swap the scene early. On a transition frame,
-swap the scene before running reactions so world effects for the new scene land in the new `SceneWorld`, while
-persistent UI effects live outside.
+Use the committed state so rollbacks/predicted round changes don't swap the scene early. Reactions for a transition
+frame run first against the scene that is ending (they reset players/crowns and drive persistent UI/effects), then the
+new `SceneState` is made and its player entities are created from the committed state; world systems then tick the new
+scene. Persistent UI effects (announcements, whiteout, sounds) live outside `SceneWorld`, so they survive the swap.
 
 ## Game: local and networked behind one interface
 

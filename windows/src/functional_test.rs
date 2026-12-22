@@ -523,7 +523,7 @@ pub fn after_tick(tick: i64, client: &Client) {
     let run = run_mut();
     let (events, snapshot) = run.watcher.step_snapshot(tick, client);
 
-    if let Some(net) = client.game.net.as_ref() {
+    if let Some(net) = client.session.game.net.as_ref() {
         run.net = Some(net_summary(net));
     }
 
@@ -573,7 +573,7 @@ fn flies_count(fst: &CrossyRulesetFST) -> usize {
 }
 
 fn net_message_name(client: &Client) -> Option<&'static str> {
-    let net = client.game.net.as_ref()?;
+    let net = client.session.game.net.as_ref()?;
     match net.screen_message()? {
         crate::net_game::NetMessage::Waiting => Some("waiting"),
         crate::net_game::NetMessage::Disconnected => Some("disconnected"),
@@ -590,7 +590,7 @@ fn play_name(play: PlayState) -> &'static str {
 
 fn controller_for_player(client: &Client, controllers: usize, id: PlayerId) -> Option<usize> {
     for c in 0..controllers {
-        if client.player_input_controller.player_for_device(JOIN_ORDER[c]) == Some(id) {
+        if client.session.player_input_controller.player_for_device(JOIN_ORDER[c]) == Some(id) {
             return Some(c + 1);
         }
     }
@@ -606,7 +606,7 @@ fn take_snapshot(client: &Client, controllers: usize) -> Snapshot {
     let mut players = Vec::new();
     for c in 0..controllers {
         let mut player = None;
-        if let Some(id) = client.player_input_controller.player_for_device(JOIN_ORDER[c]) {
+        if let Some(id) = client.session.player_input_controller.player_for_device(JOIN_ORDER[c]) {
             if let Some(state) = view.player_states.get(id) {
                 let mut pos = None;
                 let mut on_log = false;
@@ -631,7 +631,7 @@ fn take_snapshot(client: &Client, controllers: usize) -> Snapshot {
 
                 let mut skin = String::new();
                 let mut drawn = false;
-                for local in client.entities.players.inner.iter() {
+                for local in client.scene.world.entities.players.inner.iter() {
                     if local.player_id == id {
                         skin = format!("{:?}", local.skin.player_skin);
                         drawn = local.is_drawn();
@@ -673,9 +673,9 @@ fn take_snapshot(client: &Client, controllers: usize) -> Snapshot {
         screen_y: fst.get_screen_y(),
         title: client.title_screen.is_some(),
         players,
-        corpses: client.entities.corpses.inner.len(),
-        spectators: client.entities.spectators.inner.len(),
-        crowns: client.entities.crowns.inner.len(),
+        corpses: client.scene.world.entities.corpses.inner.len(),
+        spectators: client.scene.world.entities.spectators.inner.len(),
+        crowns: client.scene.world.entities.crowns.inner.len(),
         net_message: net_message_name(client),
         flies: flies_count(fst),
     }

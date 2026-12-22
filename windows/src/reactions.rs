@@ -147,29 +147,29 @@ struct Frame<'a> {
 // A window not showing the game (its menu's open) doesn't react to it: when it's back, what happened meanwhile is
 // past (sounds, shakes), and what lasts is drawn from the state (PlayerLocal::is_drawn).
 pub fn skip(client: &mut Client) {
-    let committed = match client.game.net.as_ref() {
+    let committed = match client.session.game.net.as_ref() {
         Some(net) => net.peer.session.committed_frame(),
-        None => client.game.local.top_frame(),
+        None => client.session.game.local.top_frame(),
     };
-    client.reactions.cursor = ReactionCursor::new(committed);
-    client.reactions.fired.forget_through(committed);
+    client.session.reactions.cursor = ReactionCursor::new(committed);
+    client.session.reactions.fired.forget_through(committed);
 }
 
 pub fn react(client: &mut Client) {
-    let reactions = &mut client.reactions;
+    let reactions = &mut client.session.reactions;
 
-    let (frames, local_peer) = match client.game.net.as_ref() {
+    let (frames, local_peer) = match client.session.game.net.as_ref() {
         Some(net) => (Frames {
             committed: net.peer.session.committed_frame(),
             top: net.peer.session.frame(),
             session: Some(&net.peer.session),
-            timeline: &client.game.local,
+            timeline: &client.session.game.local,
         }, Some(PeerId(net.local_peer as u8))),
         None => (Frames {
-            committed: client.game.local.top_frame(),
-            top: client.game.local.top_frame(),
+            committed: client.session.game.local.top_frame(),
+            top: client.session.game.local.top_frame(),
             session: None,
-            timeline: &client.game.local,
+            timeline: &client.session.game.local,
         }, None),
     };
 
@@ -180,12 +180,12 @@ pub fn react(client: &mut Client) {
     }
 
     let mut effects = Effects {
-        players: &mut client.entities.players,
-        dust: &mut client.entities.dust,
-        bubbles: &mut client.entities.bubbles,
-        corpses: &mut client.entities.corpses,
-        visual_effects: &mut client.visual_effects,
-        big_text: &mut client.big_text_controller,
+        players: &mut client.scene.world.entities.players,
+        dust: &mut client.scene.world.entities.dust,
+        bubbles: &mut client.scene.world.entities.bubbles,
+        corpses: &mut client.scene.world.entities.corpses,
+        visual_effects: &mut client.ui.visual_effects,
+        big_text: &mut client.ui.big_text_controller,
     };
 
     for f in reactions.cursor.committed_frames(frames.committed) {

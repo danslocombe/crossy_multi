@@ -301,7 +301,7 @@ fn not_networked() {
 
 // net: how the networked game's going, and how it's set up.
 fn do_net(_args: &[&str], client: &mut Client) {
-    let Some(net) = client.game.net.as_ref() else {
+    let Some(net) = client.session.game.net.as_ref() else {
         not_networked();
         return;
     };
@@ -311,13 +311,13 @@ fn do_net(_args: &[&str], client: &mut Client) {
         net.args.input_delay,
         if net.args.predicted_outcomes { "as predicted" } else { "once committed" },
         net.args.hops.name(),
-        client.player_input_controller.bots().len());
+        client.session.player_input_controller.bots().len());
     info!("net: net_lag <ms> [jitter ms] [loss %] | net_lag off | net_outage [seconds] | net_stop <peer> [seconds] (loopback) | net_bot on|off | net_outcomes committed|predicted | net_hops constant|smooth|raw | F2 status line | F3 lag presets");
 }
 
 // net_lag <ms> [jitter ms] [loss %]: fake one-way delay on this window's link, both ways. net_lag off.
 fn do_net_lag(args: &[&str], client: &mut Client) {
-    let Some(net) = client.game.net.as_mut() else {
+    let Some(net) = client.session.game.net.as_mut() else {
         not_networked();
         return;
     };
@@ -350,7 +350,7 @@ fn do_net_lag(args: &[&str], client: &mut Client) {
 
 // net_outage [seconds]: lose everything both ways for a while (default 2s).
 fn do_net_outage(args: &[&str], client: &mut Client) {
-    let Some(net) = client.game.net.as_mut() else {
+    let Some(net) = client.session.game.net.as_mut() else {
         not_networked();
         return;
     };
@@ -370,7 +370,7 @@ fn do_net_outage(args: &[&str], client: &mut Client) {
 // net_stop <peer> [seconds]: with --net-loopback (and in networked scenes), a bot's peer stops dead after this long
 // (default at once), as if its machine had crashed: the coordinator removes it after the disconnect timeout.
 fn do_net_stop(args: &[&str], client: &mut Client) {
-    let Some(net) = client.game.net.as_mut() else {
+    let Some(net) = client.session.game.net.as_mut() else {
         not_networked();
         return;
     };
@@ -409,7 +409,7 @@ fn do_net_stop(args: &[&str], client: &mut Client) {
 // net_bot on|off: a bot drives this window's first player (its device stays bound: don't press while watching), or
 // stops (no argument: switch). With no player in this window yet, on has a bot join.
 fn do_net_bot(args: &[&str], client: &mut Client) {
-    let Some(net) = client.game.net.as_ref() else {
+    let Some(net) = client.session.game.net.as_ref() else {
         not_networked();
         return;
     };
@@ -420,7 +420,7 @@ fn do_net_bot(args: &[&str], client: &mut Client) {
         }
     }
     let Some(player) = player else {
-        match client.player_input_controller.add_bot(client.game.predicted()) {
+        match client.session.player_input_controller.add_bot(client.session.game.predicted()) {
             Some(id) => {
                 info!("net: a bot joins as {:?}", id);
             }
@@ -437,17 +437,17 @@ fn do_net_bot(args: &[&str], client: &mut Client) {
             err!("Usage: net_bot [on|off]");
             return;
         }
-        None => !client.player_input_controller.has_bot(player),
+        None => !client.session.player_input_controller.has_bot(player),
     };
 
     if on {
-        if !client.player_input_controller.has_bot(player) {
-            client.player_input_controller.bind_bot(player, &mut client.entities.players);
+        if !client.session.player_input_controller.has_bot(player) {
+            client.session.player_input_controller.bind_bot(player, &mut client.scene.world.entities.players);
         }
         info!("net: a bot drives {:?}", player);
     }
     else {
-        client.player_input_controller.unbind_bot(player, &mut client.entities.players);
+        client.session.player_input_controller.unbind_bot(player, &mut client.scene.world.entities.players);
         info!("net: the bot's stopped driving {:?}", player);
     }
 }
@@ -455,7 +455,7 @@ fn do_net_bot(args: &[&str], client: &mut Client) {
 // net_outcomes committed|predicted: show who's alive, round ends and winners once they're committed, or as predicted
 // (NetGame::committed).
 fn do_net_outcomes(args: &[&str], client: &mut Client) {
-    let Some(net) = client.game.net.as_mut() else {
+    let Some(net) = client.session.game.net.as_mut() else {
         not_networked();
         return;
     };
@@ -474,7 +474,7 @@ fn do_net_outcomes(args: &[&str], client: &mut Client) {
 // late one's first half skipped, its second half slowed); smooth: other windows' late hops over the ticks they
 // have left; raw: as they are, jumping in partway.
 fn do_net_hops(args: &[&str], client: &mut Client) {
-    let Some(net) = client.game.net.as_mut() else {
+    let Some(net) = client.session.game.net.as_mut() else {
         not_networked();
         return;
     };
@@ -487,7 +487,7 @@ fn do_net_hops(args: &[&str], client: &mut Client) {
         return;
     };
     net.args.hops = hops;
-    for player in client.entities.players.inner.iter_mut() {
+    for player in client.scene.world.entities.players.inner.iter_mut() {
         player.hop_drawing = hops.for_player(net.is_local(player.player_id));
         player.constant_hop.reset();
     }
@@ -574,11 +574,11 @@ fn do_set_skin(args: &[&str], client: &mut Client) {
     }
 
     // Skins are game state: changed in place in a local game (a dev tool: it can't be replayed), not online.
-    if client.game.net.is_some() {
+    if client.session.game.net.is_some() {
         err!("skin only works in a local game");
         return;
     }
-    if let Some(player) = client.game.local.top_state_mut_unsafe().player_states.get_mut(player_id) {
+    if let Some(player) = client.session.game.local.top_state_mut_unsafe().player_states.get_mut(player_id) {
         player.skin = skin.player_skin;
     }
     else {
@@ -591,11 +591,11 @@ fn do_set_skin(args: &[&str], client: &mut Client) {
 // bots (core's bot/flies.rs): flies 1 3 is you on the arrows against three bots. Local games only (it
 // sets the state: nothing else would know).
 fn do_flies(args: &[&str], client: &mut Client) {
-    if client.game.net.is_some() {
+    if client.session.game.net.is_some() {
         err!("flies: local games only");
         return;
     }
-    if !matches!(client.game.local.top_state().rules_state.fst, CrossyRulesetFST::Lobby { .. }) {
+    if !matches!(client.session.game.local.top_state().rules_state.fst, CrossyRulesetFST::Lobby { .. }) {
         err!("flies: only from the lobby");
         return;
     }
@@ -627,32 +627,32 @@ fn do_flies(args: &[&str], client: &mut Client) {
     // Players to join first: bound to devices in join order, then the bots, joined by a tick.
     if player_count > 0 || bot_count > 0 {
         for device in crate::input::JOIN_ORDER {
-            if client.game.local.top_state().player_states.count_populated() + client.player_input_controller.pending_join_count() >= player_count {
+            if client.session.game.local.top_state().player_states.count_populated() + client.session.player_input_controller.pending_join_count() >= player_count {
                 break;
             }
-            client.player_input_controller.join(device, client.game.local.top_state());
+            client.session.player_input_controller.join(device, client.session.game.local.top_state());
         }
         for _ in 0..bot_count {
-            if client.player_input_controller.add_bot(client.game.predicted()).is_none() {
+            if client.session.player_input_controller.add_bot(client.session.game.predicted()).is_none() {
                 err!("flies: the game's full");
                 break;
             }
         }
         let mut inputs = PlayerInputs::default();
-        client.player_input_controller.take_pending_joins(&mut inputs);
-        client.game.local.tick(inputs);
+        client.session.player_input_controller.take_pending_joins(&mut inputs);
+        client.session.game.local.tick(inputs);
     }
-    if client.game.local.top_state().player_states.count_populated() == 0 {
+    if client.session.game.local.top_state().player_states.count_populated() == 0 {
         err!("flies: nobody's joined");
         return;
     }
 
     client.title_screen = None;
     client.pause = None;
-    let mut state = client.game.local.top_state().clone();
-    state.rules_state.fst = crossy_multi_core::flies::start(&mut state.player_states, client.game.local.map());
+    let mut state = client.session.game.local.top_state().clone();
+    state.rules_state.fst = crossy_multi_core::flies::start(&mut state.player_states, client.session.game.local.map());
     // Shown as the top state, which generates the arena's rows before anything reads them.
-    client.game.local.show_state(&state);
+    client.session.game.local.show_state(&state);
     info!("flies");
 }
 
@@ -660,11 +660,11 @@ fn do_flies(args: &[&str], client: &mut Client) {
 // starting // left out; the path from where the game runs, e.g. core/tests/arenas/test.txt, the tests' arena), or with
 // none, the game's own (ARENA_LAYOUT). Local games only.
 fn do_arena(args: &[&str], client: &mut Client) {
-    if client.game.net.is_some() {
+    if client.session.game.net.is_some() {
         err!("arena: local games only");
         return;
     }
-    if !matches!(client.game.local.top_state().rules_state.fst, CrossyRulesetFST::Lobby { .. }) {
+    if !matches!(client.session.game.local.top_state().rules_state.fst, CrossyRulesetFST::Lobby { .. }) {
         err!("arena: only from the lobby");
         return;
     }
@@ -691,7 +691,7 @@ fn do_arena(args: &[&str], client: &mut Client) {
             }
         }
     };
-    client.game.local.map_mut_unsafe().set_arena_layout(layout);
+    client.session.game.local.map_mut_unsafe().set_arena_layout(layout);
     match args.first() {
         Some(path) => {
             info!("arena: {}", path);
@@ -725,7 +725,7 @@ fn do_win(args: &[&str], client: &mut Client) {
         remaining_ticks: WINNER_TICKS,
     });
 
-    let top = client.game.local.top_state_mut_unsafe();
+    let top = client.session.game.local.top_state_mut_unsafe();
     top.rules_state.fst = state;
     crossy_multi_core::crossy_ruleset::set_winner_screen_play(&mut top.player_states, player_id);
 }
@@ -738,7 +738,7 @@ fn do_set_min_players(args: &[&str], client: &mut Client) {
 
     if let Ok(min_count) = args[0].parse() {
         info!("Setting min_count to {}", min_count);
-        client.game.local.top_state_mut_unsafe().rules_state.config.minimum_players = min_count;
+        client.session.game.local.top_state_mut_unsafe().rules_state.config.minimum_players = min_count;
     }
     else {
         err!("Could not parse {} as a number", args[0]);
@@ -758,7 +758,7 @@ fn do_invincible(args: &[&str], client: &mut Client) {
             return;
         }
     };
-    client.game.local.top_state_mut_unsafe().rules_state.config.invincible = on;
+    client.session.game.local.top_state_mut_unsafe().rules_state.config.invincible = on;
     info!("Invincible {}", if on { "on" } else { "off" });
 }
 
@@ -785,8 +785,8 @@ fn do_glitch(args: &[&str], client: &mut Client) {
         palette_scramble = x;
     }
 
-    client.visual_effects.tear = tear;
-    client.visual_effects.palette_scramble = palette_scramble;
+    client.ui.visual_effects.tear = tear;
+    client.ui.visual_effects.palette_scramble = palette_scramble;
 }
 
 // perf_dump [path]: the debug events' per-block timings (mean over the last 128 and 32 frames, max, last) and
@@ -910,7 +910,7 @@ fn do_add_bot(args: &[&str], client: &mut Client) {
     }
 
     for _ in 0..count {
-        match client.player_input_controller.add_bot(client.game.predicted()) {
+        match client.session.player_input_controller.add_bot(client.session.game.predicted()) {
             Some(player_id) => {
                 info!("Added bot {:?}", player_id);
             }
@@ -945,22 +945,22 @@ fn start_round(client: &mut Client, player_count: usize) {
     client.title_screen = None;
     client.pause = None;
 
-    if !matches!(client.game.local.top_state().rules_state.fst, CrossyRulesetFST::Lobby { .. }) {
+    if !matches!(client.session.game.local.top_state().rules_state.fst, CrossyRulesetFST::Lobby { .. }) {
         err!("start_round only works from the lobby, use 'lobby' first");
         return;
     }
 
     // Players already in, and joins asked for (add_bot) that the first tick below makes.
     for device in crate::input::JOIN_ORDER {
-        if client.game.local.top_state().player_states.count_populated() + client.player_input_controller.pending_join_count() >= player_count {
+        if client.session.game.local.top_state().player_states.count_populated() + client.session.player_input_controller.pending_join_count() >= player_count {
             break;
         }
 
-        client.player_input_controller.join(device, client.game.local.top_state());
+        client.session.player_input_controller.join(device, client.session.game.local.top_state());
     }
 
-    let joined = client.game.local.top_state().player_states.count_populated() + client.player_input_controller.pending_join_count();
-    let config = &mut client.game.local.top_state_mut_unsafe().rules_state.config;
+    let joined = client.session.game.local.top_state().player_states.count_populated() + client.session.player_input_controller.pending_join_count();
+    let config = &mut client.session.game.local.top_state_mut_unsafe().rules_state.config;
     let prev_bypass_lobby = config.bypass_lobby;
     config.bypass_lobby = true;
     if (config.minimum_players as usize > joined) {
@@ -970,19 +970,19 @@ fn start_round(client: &mut Client, player_count: usize) {
 
     // Raft departure plus the intro countdown is ~600 ticks.
     let mut ticks = 0;
-    while !matches!(client.game.local.top_state().rules_state.fst, CrossyRulesetFST::Round(_)) {
+    while !matches!(client.session.game.local.top_state().rules_state.fst, CrossyRulesetFST::Round(_)) {
         if ticks > 5000 {
             err!("start_round: round did not start after {} ticks", ticks);
             break;
         }
 
         let mut inputs = PlayerInputs::default();
-        client.player_input_controller.take_pending_joins(&mut inputs);
-        client.game.local.tick(inputs);
+        client.session.player_input_controller.take_pending_joins(&mut inputs);
+        client.session.game.local.tick(inputs);
         ticks += 1;
     }
 
-    client.game.local.top_state_mut_unsafe().rules_state.config.bypass_lobby = prev_bypass_lobby;
+    client.session.game.local.top_state_mut_unsafe().rules_state.config.bypass_lobby = prev_bypass_lobby;
     info!("start_round: {} players, round started after {} ticks", joined, ticks);
 }
 
@@ -1181,7 +1181,7 @@ fn do_add_player(args: &[&str], client: &mut Client) {
     }
 
     // Nothing drives it: it joins in the next tick and stands still.
-    match client.player_input_controller.add_player(client.game.predicted()) {
+    match client.session.player_input_controller.add_player(client.session.game.predicted()) {
         Some(player_id) => {
             info!("Added {:?}", player_id);
         }
@@ -1212,8 +1212,8 @@ fn do_game_config(args: &[&str], client: &mut Client) {
         return;
     }
 
-    println!("{:#?}", client.game.local.top_state().rules_state.config);
-    info!("{:?}", client.game.local.top_state().rules_state.config);
+    println!("{:#?}", client.session.game.local.top_state().rules_state.config);
+    info!("{:?}", client.session.game.local.top_state().rules_state.config);
 }
 
 fn do_seed(args: &[&str], client: &mut Client) {
