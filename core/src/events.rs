@@ -1,4 +1,4 @@
-use crate::game::{PlayerId, Pos};
+use crate::game::{CoordPos, PlayerId, Pos};
 use crate::skin::PlayerSkin;
 
 // What happened in a tick: an output of the simulation next to the new state (Sim::events, GameState::simulate_events),
@@ -38,6 +38,16 @@ pub enum Event {
     GameWon { player : PlayerId },
     // Back to the lobby after a game.
     BackToLobby,
+    // The flies minigame (flies.rs): a player eats a fly on pos (with their tongue or their body).
+    FlyCaught { player : PlayerId, pos : CoordPos },
+    // A player takes the prize, from where it was (from: who had it, None if it was loose).
+    PrizeTaken { player : PlayerId, from : Option<PlayerId>, pos : CoordPos },
+    // A tongue yanks a player from one tile to another: another player's (by), or their own reaching a wall (None).
+    Yanked { player : PlayerId, by : Option<PlayerId>, from : CoordPos, to : CoordPos },
+    // The time's up with the prize loose: the first to take it wins.
+    Overtime,
+    // The flies minigame's clock shows seconds_left now (rounded up, so the last is 1; 0 is the end).
+    FliesClock { seconds_left : u16 },
 }
 
 // Why the rules killed a player (crossy_ruleset::kill_cause).

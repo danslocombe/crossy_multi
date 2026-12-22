@@ -29,6 +29,10 @@ pub struct BloomConfig {
     pub crown_glow_opacity: f32,
     // The light on the end of bots' antennas (antenna.rs).
     pub antenna_glow_opacity: f32,
+    // The flies minigame's prize (the golden fly): a circle of prize_glow_radius pixels behind it.
+    pub prize_glow_opacity: f32,
+    pub prize_glow_radius: f32,
+    pub prize_glow_color: crate::config_types::ConfigColor,
 }
 
 pub static mut g_bloom_config: MaybeUninit<BloomConfig> = MaybeUninit::uninit();

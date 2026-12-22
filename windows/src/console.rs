@@ -55,6 +55,8 @@ pub fn init_console() {
         Command::new("debug", Box::new(do_toggle_debug)),
         Command::new("skin", Box::new(do_set_skin)),
         Command::new("win", Box::new(do_win)),
+        Command::new("flies", Box::new(do_flies)),
+        Command::new("arena", Box::new(do_arena)),
         Command::new("min_players", Box::new(do_set_min_players)),
         Command::new("invincible", Box::new(do_invincible)),
         Command::new("glitch", Box::new(do_glitch)),
@@ -581,6 +583,122 @@ fn do_set_skin(args: &[&str], client: &mut Client) {
     }
     else {
         err!("Could not find player with PlayerId {}", player_id.0);
+    }
+}
+
+// flies [players] [bots]: from the lobby, everyone into the flies minigame (core's flies.rs, docs/flies.md). With a
+// number, first joins players bound to arrows, wasd, pad0.. until there are that many (as start_round), then that many
+// bots (core's bot/flies.rs): flies 1 3 is you on the arrows against three bots. Local games only (it
+// sets the state: nothing else would know).
+fn do_flies(args: &[&str], client: &mut Client) {
+    if client.net.is_some() {
+        err!("flies: local games only");
+        return;
+    }
+    if !matches!(client.timeline.top_state().rules_state.fst, CrossyRulesetFST::Lobby { .. }) {
+        err!("flies: only from the lobby");
+        return;
+    }
+    let mut player_count = 0;
+    let mut bot_count = 0;
+    if args.len() > 2 {
+        err!("Usage: flies [players] [bots]");
+        return;
+    }
+    if let Some(arg) = args.first() {
+        match arg.parse::<usize>() {
+            Ok(count) if count <= crate::input::JOIN_ORDER.len() => player_count = count,
+            _ => {
+                err!("Usage: flies [players] [bots]");
+                return;
+            }
+        }
+    }
+    if let Some(arg) = args.get(1) {
+        match arg.parse::<usize>() {
+            Ok(count) if count <= 8 => bot_count = count,
+            _ => {
+                err!("Usage: flies [players] [bots]");
+                return;
+            }
+        }
+    }
+
+    // Players to join first: bound to devices in join order, then the bots, joined by a tick.
+    if player_count > 0 || bot_count > 0 {
+        for device in crate::input::JOIN_ORDER {
+            if client.timeline.top_state().player_states.count_populated() + client.player_input_controller.pending_join_count() >= player_count {
+                break;
+            }
+            client.player_input_controller.join(device, client.timeline.top_state());
+        }
+        for _ in 0..bot_count {
+            if client.player_input_controller.add_bot(client.timeline.top_state()).is_none() {
+                err!("flies: the game's full");
+                break;
+            }
+        }
+        let mut inputs = PlayerInputs::default();
+        client.player_input_controller.take_pending_joins(&mut inputs);
+        client.timeline.tick(inputs);
+    }
+    if client.timeline.top_state().player_states.count_populated() == 0 {
+        err!("flies: nobody's joined");
+        return;
+    }
+
+    client.title_screen = None;
+    client.pause = None;
+    let mut state = client.timeline.top_state().clone();
+    state.rules_state.fst = crossy_multi_core::flies::start(&mut state.player_states, client.timeline.map());
+    // Shown as the top state, which generates the arena's rows before anything reads them.
+    client.timeline.show_state(&state);
+    info!("flies");
+}
+
+// arena [file]: from the lobby, the flies arena to play: a picture in a file (as core's ARENA_LAYOUT: a line a row, lines
+// starting // left out; the path from where the game runs, e.g. core/tests/arenas/test.txt, the tests' arena), or with
+// none, the game's own (ARENA_LAYOUT). Local games only.
+fn do_arena(args: &[&str], client: &mut Client) {
+    if client.net.is_some() {
+        err!("arena: local games only");
+        return;
+    }
+    if !matches!(client.timeline.top_state().rules_state.fst, CrossyRulesetFST::Lobby { .. }) {
+        err!("arena: only from the lobby");
+        return;
+    }
+    if args.len() > 1 {
+        err!("Usage: arena [file]");
+        return;
+    }
+    let layout = match args.first() {
+        None => crossy_multi_core::map::arena::arena_layout().clone(),
+        Some(path) => {
+            let text = match std::fs::read_to_string(path) {
+                Ok(text) => text,
+                Err(e) => {
+                    err!("arena: can't read {}: {}", path, e);
+                    return;
+                }
+            };
+            match crossy_multi_core::map::arena::read_text(&text) {
+                Ok(layout) => layout,
+                Err(e) => {
+                    err!("arena: {}: {}", path, e);
+                    return;
+                }
+            }
+        }
+    };
+    client.timeline.map_mut_unsafe().set_arena_layout(layout);
+    match args.first() {
+        Some(path) => {
+            info!("arena: {}", path);
+        }
+        None => {
+            info!("arena: the game's own");
+        }
     }
 }
 

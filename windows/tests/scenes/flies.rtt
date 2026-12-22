@@ -1,0 +1,19 @@
+# The flies minigame (docs/flies.md): two toads. p1 walks down onto the loose prize in the middle and takes it; p2
+# stands two tiles below and its tongue yanks p1 off it, a tile towards p2 (the prize trails p1). p2 goes round to
+# the right of the prize along its row, hops back to face it from three tiles off, and its tongue steals it. p2 holds
+# it till the time's up and wins. Flies wander about meanwhile. The game, then the results, then the lobby. Plays the
+# tests' arena (core/tests/arenas/test.txt), not the game's, so redrawing that doesn't change it; minigames.ini it
+# plays as it is.
+seed flies1
+ticks 3300
+controllers 2
+start lobby
+command arena core/tests/arenas/test.txt
+command flies 2
+mark go on state 2
+mark take on prize p1
+mark yank on yank p1
+mark steal on prize p2
+mark end on state 3
+p1 185d8d8d8d8s8s8s8s
+p2 185a8a8a8a8w8w60d8w8w8d8d8d8a

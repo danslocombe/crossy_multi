@@ -5,7 +5,7 @@ use crossy_multi_core::map::Map;
 use crossy_multi_core::events::Event;
 use crossy_rollback::{PeerId, Timeline};
 use crate::net_game::NetGame;
-use crate::{audio::{self, g_music_volume}, dan_lerp, entities::{self, create_dust, Entity, EntityContainer, EntityManager, IsEntity, OutfitSwitcher, PropController}, lerp_color_rgba, pause::{Pause, PauseResult}, player_local::{PlayerInputController, PlayerLocal, Skin}, sprites, title_screen::{ActorController, TitleScreen}, BLACK, WHITE};
+use crate::{audio::{self, g_music_volume}, dan_lerp, entities::{self, create_dust, Entity, EntityContainer, EntityManager, IsEntity, OutfitSwitcher, PropController}, lerp_color_rgba, pause::{Pause, PauseResult}, player_local::{PlayerInputController, PlayerLocal, Skin}, sprites, title_screen::{ActorController, TitleScreen}, to_vector2, BLACK, ORANGE, PINK, RED, WHITE, YELLOW};
 use froggy_rand::FroggyRand;
 use fields_iter::FieldsInspect;
 use std::mem::MaybeUninit;
@@ -95,6 +95,42 @@ pub struct RowColorsConfig {
 }
 
 pub static mut g_row_colors_config: MaybeUninit<RowColorsConfig> = MaybeUninit::uninit();
+
+// The flies minigame's HUD (ui.ini): its clock, the marker over the prize, and the flies' shadows.
+#[derive(Debug, Default, FieldsInspect)]
+pub struct FliesHudConfig {
+    // The clock: the seconds left, centred at the top of the screen, clock_scale times the small digits, their top at
+    // clock_y. In the last clock_warn_seconds it's clock_warn_color; in the last clock_beep_seconds it beeps each
+    // second (reactions.rs) and swells by clock_pulse (of its size) on the beep, shrinking back over the second.
+    pub clock_scale: f32,
+    pub clock_y: f32,
+    pub clock_color: ConfigColor,
+    pub clock_warn_seconds: u32,
+    pub clock_warn_color: ConfigColor,
+    pub clock_beep_seconds: u32,
+    pub clock_pulse: f32,
+    // The marker over the prize: an arrow pointing down at it, its tip marker_gap pixels above the prize, marker_width
+    // wide and marker_height tall, outlined; bobbing marker_bob_px up and down, marker_bob_speed radians a tick.
+    pub marker_gap: f32,
+    pub marker_width: f32,
+    pub marker_height: f32,
+    pub marker_color: ConfigColor,
+    pub marker_outline: ConfigColor,
+    pub marker_bob_px: f32,
+    pub marker_bob_speed: f32,
+    // The flies' shadows on the ground: fly_shadow_y pixels down their tile, black at fly_shadow_opacity.
+    pub fly_shadow_y: f32,
+    pub fly_shadow_opacity: f32,
+    // A tongue going back in (after it catches something, or its hold at full reach) is drawn reeling in this many ticks
+    // a tile (the game has it in at once), with a fly on its tip if it caught one.
+    pub tongue_retract_ticks_per_tile: f32,
+}
+
+pub static mut g_flies_hud_config: MaybeUninit<FliesHudConfig> = MaybeUninit::uninit();
+
+pub fn flies_hud_config() -> &'static FliesHudConfig {
+    unsafe { g_flies_hud_config.assume_init_ref() }
+}
 
 pub fn row_colors_config() -> &'static RowColorsConfig {
     unsafe { g_row_colors_config.assume_init_ref() }
@@ -391,9 +427,22 @@ impl Client {
 
         self.timeline = Timeline::from_seed(config, &self.seed);
 
+        // Everything the last game's state was cached in goes too (goto replaces the whole timeline, and the next
+        // game can have the same seed, game id or round id: nothing can tell it apart by those).
         self.player_input_controller = PlayerInputController::default();
-        self.entities.clear_round_entities();
-        self.entities.players.inner.clear();
+        self.entities.clear_all_entities();
+        self.prop_controller.reset();
+        self.water.reset();
+        self.river_life.reset();
+        self.grass.reset();
+        self.wear.reset();
+        self.snow.reset();
+        self.road_air.reset();
+        self.big_text_controller = Default::default();
+        self.reactions = crate::reactions::Reactions::new();
+        self.camera = Camera::new();
+        self.actor_controller.reset();
+        self.prev_rules = None;
 
         self.pause = None;
 
@@ -781,6 +830,14 @@ impl Client {
                 }
             }
 
+            if cfg.prize_glow_opacity > 0.0 {
+                let view = self.view();
+                if let Some(pos) = flies_prize_pos(&view.rules_state.fst, view.frame_id, self.timeline.map()) {
+                    let color = sprites::with_opacity(*cfg.prize_glow_color, cfg.prize_glow_opacity);
+                    raylib_sys::DrawCircleV(to_vector2(pos * 8.0 + V2::new(4.0, 4.0)), cfg.prize_glow_radius, color);
+                }
+            }
+
             if cfg.antenna_glow_opacity > 0.0 {
                 for player in self.entities.players.inner.iter() {
                     if let Some(antenna) = player.antenna.as_ref() {
@@ -860,6 +917,18 @@ impl Client {
             }
         }
 
+        // The flies arena's bunting hangs over its river's bank: upside down about the bank (the river's top), as row
+        // furniture is.
+        let bunting_y = entities::props_config().bunting_y;
+        for block in water.iter() {
+            if block.top >= bunting_y {
+                crate::reflection::begin_mirror(block.top);
+                self.draw_arena_bunting();
+                crate::reflection::end_mirror();
+                break;
+            }
+        }
+
         // Culling applies when the batch is drawn, so draw it before turning culling back on.
         self.reflection.end_prepass();
         raylib_sys::rlEnableBackfaceCulling();
@@ -868,6 +937,187 @@ impl Client {
 
         Some(ReflectionScene { texture: target.texture, margin: margin as f32 })
     }}
+
+    // The flies minigame (core's flies.rs), in the world under the players: each toad's tongue (out to the tiles it
+    // covers, or holding whatever's yanking them), the flies (gliding as they step, buzzing about) and the prize (on a
+    // leash in its holder's colour). From the view: where things are.
+    fn draw_flies_world(&self) {
+        use crossy_multi_core::flies;
+        let view = self.view();
+        // In the countdown: only the prize, waiting in the middle.
+        if let CrossyRulesetFST::FliesWarmup(_) = &view.rules_state.fst {
+            if let Some(pos) = flies_prize_pos(&view.rules_state.fst, view.frame_id, self.timeline.map()) {
+                draw_fly(pos, self.t, true);
+            }
+            return;
+        }
+        let CrossyRulesetFST::Flies(state) = &view.rules_state.fst else {
+            return;
+        };
+        let map = self.timeline.map();
+        for (id, player) in view.player_states.iter() {
+            if player.play != PlayState::Playing {
+                continue;
+            }
+            let Some(mouth) = self.flies_mouth(id) else {
+                continue;
+            };
+            let mut yank = None;
+            if let crossy_multi_core::player::MinigameState::Flies(flies_player) = &player.minigame {
+                yank = flies_player.yank;
+            }
+            match yank {
+                Some(yank) => match yank.by {
+                    // Yanked by a wall: their tongue's on it.
+                    None => draw_tongue(mouth, tile_centre(yank.anchor)),
+                    // By a toad: that toad's tongue's on them.
+                    Some(by) => {
+                        if let Some(by_mouth) = self.flies_mouth(by) {
+                            draw_tongue(by_mouth, mouth);
+                        }
+                    }
+                },
+                None => {
+                    // Reeling in (drawn under what's out now: after a miss it grows again while this goes in).
+                    if let Some((tip, fly)) = retracting_tongue_tip(player, mouth, view.frame_id) {
+                        draw_tongue(mouth, tip);
+                        if fly {
+                            draw_fly((tip - V2::new(4.0, 4.0)) * 0.125, self.t + id.0 as i32 * 7, false);
+                        }
+                    }
+                    if let Some(tip) = tongue_tip(player, mouth, view.frame_id, state, &view.player_states, map) {
+                        draw_tongue(mouth, tip);
+                    }
+                }
+            }
+        }
+
+        for slot in 0..flies::MAX_FLIES {
+            let Some(fly) = state.flies[slot] else {
+                continue;
+            };
+            let t = fly.step_t(view.frame_id);
+            let from = V2::new(fly.pos.x as f32, fly.pos.y as f32);
+            let to = V2::new(fly.to.x as f32, fly.to.y as f32);
+            draw_fly(from + (to - from) * t, self.t + slot as i32 * 13, false);
+        }
+
+        let prize = &state.golden_fly;
+        let Some(pos) = flies_prize_pos(&view.rules_state.fst, view.frame_id, self.timeline.map()) else {
+            return;
+        };
+        if let Some(holder) = prize.holder {
+            if let (Some(mouth), Some(player)) = (self.flies_mouth(holder), view.get_player(holder)) {
+                unsafe {
+                    raylib_sys::DrawLineV(to_vector2(mouth + V2::new(0.0, 2.0)), to_vector2(pos * 8.0 + V2::new(4.0, 4.0)), Skin::from_enum(player.skin).color);
+                }
+            }
+        }
+        draw_fly(pos, self.t, true);
+    }
+
+    // The flies arena's bunting (PropsConfig): two strings across the bottom, over the river's bank, flags swinging.
+    // Over the ground and the water, under the entities, and into the reflection prepass (the river reflects it); in
+    // every flies phase.
+    fn draw_arena_bunting(&self) {
+        let fst = &self.view().rules_state.fst;
+        if !matches!(fst, CrossyRulesetFST::FliesWarmup(_) | CrossyRulesetFST::Flies(_) | CrossyRulesetFST::FliesEnd(_)) {
+            return;
+        }
+        let cfg = entities::props_config();
+        let colors = [*cfg.bunting_0, *cfg.bunting_1, *cfg.bunting_2, *cfg.bunting_3];
+        let spacing = cfg.bunting_spacing.max(1.0);
+        // Left string from the screen's edge in, then the right from the middle out.
+        for (from, to) in [(0.0, 80.0 - cfg.bunting_inner_x), (80.0 + cfg.bunting_inner_x, 160.0)] {
+            let span = to - from;
+            if span <= 0.0 {
+                continue;
+            }
+            let height = |x: f32| -> f32 {
+                let u = (x - from) / span * 2.0 - 1.0;
+                cfg.bunting_y + cfg.bunting_sag * (1.0 - u * u)
+            };
+            unsafe {
+                let mut x = from;
+                while x < to {
+                    let next = (x + 2.0).min(to);
+                    raylib_sys::DrawLineV(to_vector2(V2::new(x, height(x))), to_vector2(V2::new(next, height(next))), *cfg.bunting_string);
+                    x = next;
+                }
+                let flags = (span / spacing).floor() as i32;
+                for i in 0..flags {
+                    let x = from + (i as f32 + 0.5) * spacing;
+                    let y = height(x);
+                    let sway = (self.t as f32 * cfg.bunting_sway_speed - x * 0.15).sin() * cfg.bunting_sway_px;
+                    let half = cfg.bunting_flag_w * 0.5;
+                    let left = V2::new(x - half, y);
+                    let right = V2::new(x + half, y);
+                    let tip = V2::new(x + sway, y + cfg.bunting_flag_h);
+                    let color = colors[(i as usize + if from > 80.0 { 2 } else { 0 }) % colors.len()];
+                    raylib_sys::DrawTriangle(to_vector2(left), to_vector2(tip), to_vector2(right), color);
+                }
+            }
+        }
+    }
+
+    // The flies minigame's marker over the prize: an arrow bobbing above it, pointing down at it, from the countdown on
+    // (where everyone's going). Over the entities. From the view.
+    fn draw_prize_marker(&self) {
+        let view = self.view();
+        let Some(pos) = flies_prize_pos(&view.rules_state.fst, view.frame_id, self.timeline.map()) else {
+            return;
+        };
+        let cfg = flies_hud_config();
+        let bob = (self.t as f32 * cfg.marker_bob_speed).sin() * cfg.marker_bob_px;
+        let centre = pos * 8.0 + V2::new(4.0, 3.0);
+        let tip = V2::new(centre.x.round(), (centre.y - cfg.marker_gap + bob).round());
+        let half = cfg.marker_width * 0.5;
+        let left = tip + V2::new(-half, -cfg.marker_height);
+        let right = tip + V2::new(half, -cfg.marker_height);
+        unsafe {
+            // Outlined: the same triangle a pixel bigger behind it.
+            let outline_tip = tip + V2::new(0.0, 1.5);
+            let outline_left = left + V2::new(-1.5, -1.0);
+            let outline_right = right + V2::new(1.5, -1.0);
+            raylib_sys::DrawTriangle(to_vector2(outline_left), to_vector2(outline_tip), to_vector2(outline_right), *cfg.marker_outline);
+            raylib_sys::DrawTriangle(to_vector2(left), to_vector2(tip), to_vector2(right), *cfg.marker_color);
+        }
+    }
+
+    // Where a toad's tongue comes from: the middle of their sprite.
+    fn flies_mouth(&self, id: crossy_multi_core::PlayerId) -> Option<V2> {
+        for local in self.entities.players.inner.iter() {
+            if local.player_id == id {
+                return Some(local.pos * 8.0 + V2::new(4.0, 4.0));
+            }
+        }
+        None
+    }
+
+    // The flies minigame's clock, and OVERTIME. Outcomes, from the committed frame.
+    fn draw_flies_hud(&self) {
+        let committed = self.committed();
+        let fst = &committed.rules_state.fst;
+        let in_flies = matches!(fst, CrossyRulesetFST::FliesWarmup(_) | CrossyRulesetFST::Flies(_) | CrossyRulesetFST::FliesEnd(_));
+        if !in_flies {
+            return;
+        }
+
+        let cfg = flies_hud_config();
+        match fst {
+            CrossyRulesetFST::Flies(state) => {
+                if state.overtime {
+                    crate::wobble_font::FONT_SMALL.draw_centered("OVERTIME", 80.0, cfg.clock_y + 9.0, self.t);
+                }
+                else {
+                    draw_flies_clock(state.remaining_ticks);
+                }
+            }
+            // The whole game's time, till it starts.
+            CrossyRulesetFST::FliesWarmup(_) => draw_flies_clock(crossy_multi_core::flies::flies_config().game_ticks),
+            _ => {}
+        }
+    }
 
     // In a networked game: that it's waiting for a peer, or that one's gone (NetGame::screen_message), in small
     // wobbling letters above the middle of the screen (clear of the countdown's numbers, which are in the middle).
@@ -1013,6 +1263,15 @@ DISCONNECTED",
             if let RowType::LobbyRiverBankLower = &row.row_type {
                 for i in 0..20 {
                     sprites::draw("tree_top", 1, i as f32 * 8.0, y as f32 * 8.0);
+                }
+            }
+
+            // The flies arena: trees on its walls next to the room, and its pillars.
+            if let RowType::Arena { blocks } = &row.row_type {
+                for x in 0..20 {
+                    if blocks & (1 << x) != 0 && entities::arena_next_to_room(self.timeline.map(), x, y) {
+                        sprites::draw("tree_top", 1, x as f32 * 8.0, y as f32 * 8.0);
+                    }
                 }
             }
 
@@ -1388,9 +1647,12 @@ DISCONNECTED",
 
         // The fumes under the cars and players, so they stay crisp on top.
         self.road_air.draw_fumes(camera_target);
+        self.draw_arena_bunting();
+        self.draw_flies_world();
         let entities_block = crate::timed_block!("DrawEntities");
         self.draw_entities(true);
         drop(entities_block);
+        self.draw_prize_marker();
         self.draw_sail_cutouts();
 
         if crate::bot_config::bot_config().debug_view {
@@ -1402,6 +1664,7 @@ DISCONNECTED",
         // Players off the screen but still alive, in bubbles at its edge.
         let camera = self.camera.to_raylib();
         crate::offscreen::draw(&self.entities.players, V2::new(camera.target.x, camera.target.y));
+        self.draw_flies_hud();
 
         if let Some(t_leave_title_screen) = self.t_leave_title_screen && self.t > (t_leave_title_screen + 45) && self.entities.players.inner.len() == 0
         {
@@ -1702,6 +1965,132 @@ impl StateTransition {
         Self {
             into_round: matches!(current, CrossyRulesetFST::Round { .. }) && !matches!(prev, Some(CrossyRulesetFST::Round { .. })),
         }
+    }
+}
+
+// Where a standing toad's tongue tip is drawn: growing smoothly between whole tiles (core's tongue_progress), or
+// where it's stopped (short of a wall or toad, or on the prize).
+fn tongue_tip(player: &crossy_multi_core::player::PlayerState, mouth: V2, frame_id: u32, state: &crossy_multi_core::flies::FliesState, player_states: &crossy_multi_core::player_id_map::PlayerIdMap<crossy_multi_core::player::PlayerState>, map: &Map) -> Option<V2> {
+    use crossy_multi_core::flies;
+    let tongue = flies::tongue(player, frame_id, state, player_states, map);
+    let tiles = tongue.drawn_tiles(player, frame_id);
+    if tiles <= 0.0 {
+        return None;
+    }
+    Some(mouth + facing_step(player.facing)? * tiles)
+}
+
+// Where a toad's tongue going back in is drawn (FliesPlayerState::retract; the game has it in at once): from where it was,
+// reeling in at tongue_retract_ticks_per_tile, while they stand; and whether there's a fly on its tip.
+fn retracting_tongue_tip(player: &crossy_multi_core::player::PlayerState, mouth: V2, frame_id: u32) -> Option<(V2, bool)> {
+    let crossy_multi_core::player::MinigameState::Flies(flies_player) = &player.minigame else {
+        return None;
+    };
+    let retract = flies_player.retract?;
+    if player.move_state != crossy_multi_core::player::MoveState::Stationary {
+        return None;
+    }
+    let per_tile = flies_hud_config().tongue_retract_ticks_per_tile.max(0.01);
+    let tiles = retract.tiles as f32 - frame_id.saturating_sub(retract.frame) as f32 / per_tile;
+    if tiles <= 0.0 {
+        return None;
+    }
+    Some((mouth + facing_step(player.facing)? * tiles, retract.fly))
+}
+
+// A tile's step the way a toad faces, in pixels.
+fn facing_step(facing: crossy_multi_core::Input) -> Option<V2> {
+    match facing {
+        crossy_multi_core::Input::Up => Some(V2::new(0.0, -8.0)),
+        crossy_multi_core::Input::Down => Some(V2::new(0.0, 8.0)),
+        crossy_multi_core::Input::Left => Some(V2::new(-8.0, 0.0)),
+        crossy_multi_core::Input::Right => Some(V2::new(8.0, 0.0)),
+        crossy_multi_core::Input::None => None,
+    }
+}
+
+fn tile_centre(tile: crossy_multi_core::CoordPos) -> V2 {
+    V2::new(tile.x as f32, tile.y as f32) * 8.0 + V2::new(4.0, 4.0)
+}
+
+// A flies minigame tongue, from a mouth to its tip.
+fn draw_tongue(mouth: V2, tip: V2) {
+    unsafe {
+        raylib_sys::DrawLineEx(to_vector2(mouth), to_vector2(tip), 2.0, PINK);
+        raylib_sys::DrawCircleV(to_vector2(tip), 2.0, RED);
+    }
+}
+
+// A fly at a tile position (fractional while it moves), buzzing about with t, its shadow on the ground below; the
+// golden one bigger.
+fn draw_fly(tile_pos: V2, t: i32, golden: bool) {
+    let buzz_t = t as f32;
+    let buzz = V2::new((buzz_t * 0.7).sin() * 1.2, (buzz_t * 0.53).cos() * 0.8);
+    let pos = tile_pos * 8.0 + V2::new(4.0, 3.0) + buzz;
+    let (x, y) = (pos.x.round() as i32, pos.y.round() as i32);
+    let (body, size) = if golden { (YELLOW, 3) } else { (BLACK, 2) };
+    unsafe {
+        // Its shadow on the ground below: following it across, not up and down.
+        let cfg = flies_hud_config();
+        let shadow_y = (tile_pos.y * 8.0 + cfg.fly_shadow_y).round() as i32;
+        let shadow = sprites::with_opacity(BLACK, cfg.fly_shadow_opacity);
+        raylib_sys::DrawRectangle(x - 1, shadow_y, size + 2, 1, shadow);
+        raylib_sys::DrawRectangle(x, shadow_y + 1, size, 1, shadow);
+
+        // Wings flicker up and down.
+        let wing_y = if (t / 2) % 2 == 0 { y - 2 } else { y - 1 };
+        raylib_sys::DrawPixel(x - 1, wing_y, WHITE);
+        raylib_sys::DrawPixel(x + size, wing_y, WHITE);
+        raylib_sys::DrawRectangle(x, y, size, size, body);
+        if golden {
+            raylib_sys::DrawPixel(x + 1, y + 1, ORANGE);
+        }
+    }
+}
+
+// The flies minigame's clock (FliesHudConfig): the seconds left (rounded up), big and centred at the top; in the
+// last seconds, warning coloured, swelling on each second's beep.
+fn draw_flies_clock(remaining_ticks: u32) {
+    let cfg = flies_hud_config();
+    let seconds = (remaining_ticks + TICKS_PER_SECOND - 1) / TICKS_PER_SECOND;
+    let mut color = *cfg.clock_color;
+    if seconds <= cfg.clock_warn_seconds {
+        color = *cfg.clock_warn_color;
+    }
+    let mut scale = cfg.clock_scale;
+    if seconds <= cfg.clock_beep_seconds {
+        // Ticks since this second's beep (it came as the seconds changed, remaining_ticks a whole number of seconds).
+        let since = (TICKS_PER_SECOND - remaining_ticks % TICKS_PER_SECOND) % TICKS_PER_SECOND;
+        scale *= 1.0 + cfg.clock_pulse * (1.0 - since as f32 / TICKS_PER_SECOND as f32);
+    }
+    let digits = seconds.to_string();
+    let width = digits.len() as f32 * 6.0 * scale;
+    let height = 9.0 * scale;
+    let mut x = (80.0 - width * 0.5).round();
+    // Swelling about its middle.
+    let y = (cfg.clock_y + 9.0 * cfg.clock_scale * 0.5 - height * 0.5).round();
+    for c in digits.chars() {
+        let d = c.to_digit(10).unwrap_or(0) as usize;
+        sprites::draw_scaled_tinted("font_linsenn_m5x7_numbers", d + 1, x, y, scale, color);
+        x += 6.0 * scale;
+    }
+}
+
+// Where the flies minigame's prize is drawn, in tiles: in the countdown, at its start; in the game, gliding from tile to
+// tile over a hop's time.
+fn flies_prize_pos(fst: &CrossyRulesetFST, frame_id: u32, map: &Map) -> Option<V2> {
+    match fst {
+        CrossyRulesetFST::FliesWarmup(_) => {
+            let prize = map.arena_layout().golden_fly_start;
+            Some(V2::new(prize.x as f32, prize.y as f32))
+        }
+        CrossyRulesetFST::Flies(state) => {
+            let prize = &state.golden_fly;
+            let from = V2::new(prize.prev_pos.x as f32, prize.prev_pos.y as f32);
+            let to = V2::new(prize.pos.x as f32, prize.pos.y as f32);
+            Some(from + (to - from) * prize.slide_t(frame_id))
+        }
+        _ => None,
     }
 }
 

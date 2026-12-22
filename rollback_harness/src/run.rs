@@ -183,6 +183,7 @@ pub fn phase_of(fst : &CrossyRulesetFST) -> Phase {
         CrossyRulesetFST::RoundCooldown(_) => Phase::Cooldown,
         CrossyRulesetFST::EndWinner(_) => Phase::Winner,
         CrossyRulesetFST::EndAllLeft(_) => Phase::AllLeft,
+        CrossyRulesetFST::FliesWarmup(_) | CrossyRulesetFST::Flies(_) | CrossyRulesetFST::FliesEnd(_) => Phase::Flies,
     }
 }
 

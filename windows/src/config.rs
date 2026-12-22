@@ -10,18 +10,8 @@ use std::mem::MaybeUninit;
 use crate::config_manager::ConfigManager;
 use crate::file_watcher::FileWatcher;
 
-#[macro_export]
-macro_rules! register_config {
-    ($registrations:expr, $name:ident, $global:expr) => {
-        $global = MaybeUninit::new(Default::default());
-        $registrations.push(
-            $crate::config_manager::ConfigRegistration {
-                name: stringify!($name).to_owned(),
-                data: $global.assume_init_mut(),
-            }
-        )
-    };
-}
+// register_config! is core's (core/src/config.rs), so core can register its own configs, as in Crunda.
+use crossy_multi_core::register_config;
 
 #[cfg(feature = "publish")]
 macro_rules! config_entry {
@@ -47,6 +37,7 @@ const CONFIGS: &[(&str, &[u8])] = &[
     config_entry!("audio"),
     config_entry!("ui"),
     config_entry!("bots"),
+    config_entry!("minigames"),
 ];
 
 static mut g_config_manager: MaybeUninit<ConfigManager> = MaybeUninit::uninit();
@@ -59,7 +50,8 @@ pub fn config_directory() -> String {
 
 pub fn init_config_watcher() {
     unsafe {
-        let mut registrations = Vec::new();
+        // Core's (the flies minigame's numbers), then the client's.
+        let mut registrations = crossy_multi_core::config::core_registrations();
 
         register_config!(registrations, ScreenShaderConfig, crate::screen_shader::g_screen_shader_config);
         register_config!(registrations, ColorGradeConfig, crate::screen_shader::g_color_grade_config);
@@ -85,6 +77,7 @@ pub fn init_config_watcher() {
         register_config!(registrations, BotConfig, crate::bot_config::g_bot_config);
         register_config!(registrations, AntennaConfig, crate::antenna::g_antenna_config);
         register_config!(registrations, OffscreenConfig, crate::offscreen::g_offscreen_config);
+        register_config!(registrations, FliesHudConfig, crate::client::g_flies_hud_config);
 
         let config_directory = config_directory();
         let mut manager = ConfigManager::init(registrations);

@@ -27,6 +27,8 @@ pub struct GrassConfig {
     // edge).
     pub patches_per_row: i32,
     pub patch_chance: f32,
+    // The same in the flies arena's room.
+    pub arena_patch_chance: f32,
     pub patch_width: FroggyGenArgs,
     pub fan_density: f32,
     pub fan_stalks: FroggyGenArgs,
@@ -201,6 +203,15 @@ impl GrassField {
         }
     }
 
+    // For a new game (goto, restart).
+    pub fn reset(&mut self) {
+        self.round_id = u8::MAX;
+        self.rows.clear();
+        self.seen_players.clear();
+        self.prev_cars.clear();
+        self.t = 0;
+    }
+
     // Once per tick after the players and cars. screen_y is the top row on screen.
     pub fn tick(&mut self, map: &Map, round_id: u8, screen_y: i32, players: &[PlayerLocal], cars: &[Car]) {
         let cfg = grass_config();
@@ -348,9 +359,21 @@ impl GrassField {
             if have {
                 continue;
             }
-            if let RowType::Path { wall_width } = map.get_row(round_id, row).row_type {
-                let rand = FroggyRand::from_hash((map.get_seed(), round_id, row, "grass"));
-                self.rows.push(grow_row(row, wall_width as i32, rand));
+            let rand = FroggyRand::from_hash((map.get_seed(), round_id, row, "grass"));
+            match map.get_row(round_id, row).row_type {
+                // Between the walls of trees.
+                RowType::Path { wall_width } => {
+                    let wall_width = wall_width as i32;
+                    self.rows.push(grow_row(row, (wall_width + 1) * 8, (19 - wall_width) * 8, 0, grass_config().patch_chance, rand));
+                }
+                // The flies arena's room, not on its pillars.
+                RowType::Arena { blocks } => {
+                    let room = map.arena_layout();
+                    let left = room.left * 8;
+                    let right = (room.right + 1) * 8;
+                    self.rows.push(grow_row(row, left, right, blocks, grass_config().arena_patch_chance, rand));
+                }
+                _ => {}
             }
         }
     }
@@ -434,7 +457,9 @@ fn push_away(pos: &mut V2, from: V2, radius: f32, push: f32) {
     }
 }
 
-fn grow_row(row: i32, wall_width: i32, rand: FroggyRand) -> GrassRow {
+// A row's grass: patches of bushes (each there with patch_chance) rooted between min_x and max_x pixels, none on a tile
+// with its bit set in blocks (bit x for column x).
+fn grow_row(row: i32, min_x: i32, max_x: i32, blocks: u32, patch_chance: f32, rand: FroggyRand) -> GrassRow {
     let cfg = grass_config();
     let mut grass_row = GrassRow {
         row,
@@ -443,16 +468,15 @@ fn grow_row(row: i32, wall_width: i32, rand: FroggyRand) -> GrassRow {
         color_b: Vec::new(),
     };
 
-    // Between the walls of trees.
-    let min_x = ((wall_width + 1) * 8) as f32;
-    let max_x = ((19 - wall_width) * 8) as f32;
+    let min_x = min_x as f32;
+    let max_x = max_x as f32;
     if max_x <= min_x {
         return grass_row;
     }
 
     for p in 0..cfg.patches_per_row.max(0) {
         let rand = rand.subrand(p);
-        if rand.gen_unit("there") >= cfg.patch_chance {
+        if rand.gen_unit("there") >= patch_chance {
             continue;
         }
         let center = min_x + rand.gen_unit("x") * (max_x - min_x);
@@ -462,7 +486,7 @@ fn grow_row(row: i32, wall_width: i32, rand: FroggyRand) -> GrassRow {
             let rand = rand.subrand(("bush", b));
             // Two samples, so bushes bunch towards the patch's middle.
             let x = rand.gen_froggy("x", center - half, center + half, 2).floor() + 0.5;
-            if x < min_x || x >= max_x {
+            if x < min_x || x >= max_x || blocks & (1 << (x as i32 / 8)) != 0 {
                 continue;
             }
             let root = V2::new(x, (row * 8) as f32 + rand.gen_args("y", cfg.root_px).floor() + 0.5);

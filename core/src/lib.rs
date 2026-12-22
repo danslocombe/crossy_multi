@@ -1,3 +1,5 @@
+#![allow(static_mut_refs)]
+#![allow(non_upper_case_globals)]
 #![allow(unused_parens)]
 
 #[macro_use]
@@ -63,5 +65,7 @@ pub mod bitmap;
 pub mod bot;
 pub mod events;
 pub mod skin;
+pub mod flies;
+pub mod config;
 
 pub use game::*;

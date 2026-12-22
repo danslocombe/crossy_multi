@@ -9,6 +9,7 @@ pub mod river;
 pub mod obstacle_row;
 pub mod bushes;
 pub mod icy;
+pub mod arena;
 
 #[cfg(test)]
 mod tests;
@@ -57,6 +58,8 @@ pub enum RowType {
   LobbyMain,
   LobbyRiverBankLower,
   IcyRow(IcyDescr),
+  // The flies minigame's arena (flies.rs): grass, with blocks where `blocks` has a bit set (bit x for column x).
+  Arena { blocks : u32 },
 }
 
 impl RowType {
@@ -83,6 +86,9 @@ pub struct PathDescr {
 // The client reads about 13 rows above its camera (cars and logs near the screen, up a road or river's rows), and
 // its camera pans down from up to 44 rows above the start before a round (CAMERA_MAX_ROWS_ABOVE_SCREEN).
 pub const GENERATE_AHEAD_ROWS : i32 = 64;
+
+// The flies minigame's arena (flies.rs) is a round of the map of its own, under this id (no race gets this far).
+pub const ARENA_ROUND_ID : u8 = 255;
 
 // The bottom of the level: rows below it are never generated (and asking for them is a bug).
 pub const LEVEL_BOTTOM_Y : i32 = SCREEN_SIZE;
@@ -123,6 +129,10 @@ pub struct Map {
     seed : u32,
     // Indexed by round id. Round 0 is the lobby, always generated with seed 0.
     rounds : Vec<MapRound>,
+    // ARENA_ROUND_ID's, once asked for.
+    arena : Option<MapRound>,
+    // What the arena is (arena.rs): ARENA_LAYOUT's, unless set_arena_layout says otherwise.
+    arena_layout : arena::ArenaLayout,
 }
 
 impl Map {
@@ -140,7 +150,28 @@ impl Map {
         Self {
             seed,
             rounds,
+            arena : None,
+            arena_layout : arena::arena_layout().clone(),
         }
+    }
+
+    // The flies arena's layout: its rows, room, starts and prize.
+    pub fn arena_layout(&self) -> &arena::ArenaLayout {
+        &self.arena_layout
+    }
+
+    // Plays another arena (made afresh the next time it's asked for).
+    pub fn set_arena_layout(&mut self, layout : arena::ArenaLayout) {
+        self.arena_layout = layout;
+        self.arena = None;
+    }
+
+    // A round's rows, if it's been generated: rounds by id, and the arena.
+    fn round(&self, round_id : u8) -> Option<&MapRound> {
+        if round_id == ARENA_ROUND_ID {
+            return self.arena.as_ref();
+        }
+        self.rounds.get(round_id as usize)
     }
 
     pub fn get_seed(&self) -> u32 {
@@ -150,6 +181,16 @@ impl Map {
     // Generates round_id (and any rounds before it) up to GENERATE_AHEAD_ROWS above screen_y. Rows only depend on
     // the seed, the round and the rows below them, so when this runs doesn't change what's generated.
     pub fn generate_ahead(&mut self, round_id : u8, screen_y : i32) {
+        if round_id == ARENA_ROUND_ID {
+            if self.arena.is_none() {
+                self.arena = Some(MapRound::new_arena(self.seed, &self.arena_layout));
+            }
+            if let Some(arena) = self.arena.as_mut() {
+                arena.generate_to_y(RowId::from_y(screen_y - GENERATE_AHEAD_ROWS));
+            }
+            return;
+        }
+
         while self.rounds.len() <= round_id as usize {
             let rid = self.rounds.len() as u8;
             self.rounds.push(MapRound::new(self.seed, rid));
@@ -164,7 +205,7 @@ impl Map {
             return None;
         }
 
-        let round = self.rounds.get(round_id as usize)?;
+        let round = self.round(round_id)?;
         round.rows.get((LEVEL_BOTTOM_Y - y) as usize)
     }
 
@@ -177,7 +218,7 @@ impl Map {
     }
 
     fn report_missing_row(&self, round_id : u8, y : i32) {
-        let generated_to = match self.rounds.get(round_id as usize) {
+        let generated_to = match self.round(round_id) {
             Some(round) => LEVEL_BOTTOM_Y + 1 - round.rows.len() as i32,
             None => LEVEL_BOTTOM_Y + 1,
         };
@@ -194,6 +235,20 @@ impl Map {
         }
     }
 
+    // Whether a tile of the flies arena is a wall or block (or outside it).
+    pub fn arena_blocked(&self, pos : CoordPos) -> bool {
+        if pos.x < 0 || pos.x >= SCREEN_SIZE {
+            return true;
+        }
+        match self.try_map_row(ARENA_ROUND_ID, pos.y) {
+            Some(map_row) => match map_row.row.row_type {
+                RowType::Arena { blocks } => blocks & (1 << pos.x) != 0,
+                _ => true,
+            },
+            None => true,
+        }
+    }
+
     pub fn get_row(&self, round : u8, y : i32) -> &Row {
         match self.map_row(round, y) {
             Some(map_row) => &map_row.row,
@@ -204,7 +259,7 @@ impl Map {
     // Every car on every road generated so far this round. (Grows as the round goes on: prefer get_cars_in_rows.)
     pub fn get_cars(&self, round : u8, frame_id : u32) -> Vec<ObstaclePublic> {
         let mut cars = Vec::with_capacity(8);
-        if let Some(map_round) = self.rounds.get(round as usize) {
+        if let Some(map_round) = self.round(round) {
             for map_row in &map_round.rows {
                 if let RowObstacles::Road(road) = &map_row.obstacles {
                     cars.extend(road.get_cars_public(frame_id));
@@ -218,7 +273,7 @@ impl Map {
     // get_lillipads_in_rows.)
     pub fn get_lillipads(&self, round : u8, frame_id : u32) -> Vec<ObstaclePublic> {
         let mut lillipads = Vec::with_capacity(32);
-        if let Some(map_round) = self.rounds.get(round as usize) {
+        if let Some(map_round) = self.round(round) {
             for map_row in &map_round.rows {
                 if let RowObstacles::River(river) = &map_row.obstacles {
                     lillipads.extend(river.get_lillipads_public(frame_id));
@@ -295,7 +350,7 @@ impl Map {
         }
 
         let round_id = rule_state.fst.get_round_id();
-        if let Some(map_round) = self.rounds.get(round_id as usize) {
+        if let Some(map_round) = self.round(round_id) {
             if (map_round.seed == 0 && pos.y < 0) {
                 return true;
             }
@@ -408,6 +463,18 @@ impl MapRound {
         round
     }
 
+    // The flies arena, from its layout.
+    fn new_arena(seed : u32, layout : &arena::ArenaLayout) -> Self {
+        let mut round = Self {
+            seed,
+            round_id : ARENA_ROUND_ID,
+            gen_state_wall_width : 0,
+            rows : Vec::with_capacity(64),
+        };
+        round.generate_arena(layout);
+        round
+    }
+
     // The id the next row pushed gets.
     fn next_row_id(&self) -> RowId {
         RowId(self.rows.len() as u32)
@@ -452,7 +519,28 @@ impl MapRound {
         self.push_row(RowType::LobbyRiverBankLower, RowObstacles::None);
     }
 
+    // The flies arena: its layout (arena.rs), a row of the map for each of its rows: walls and floor, or river.
+    // Everything above it is wall too (generate_to_y).
+    fn generate_arena(&mut self, layout : &arena::ArenaLayout) {
+        // From the bottom of the level (y 20) up to the top of the screen (y 0).
+        for y in (0..=LEVEL_BOTTOM_Y).rev() {
+            if layout.river[y as usize] {
+                self.push_row(RowType::LobbyRiver, RowObstacles::None);
+            }
+            else {
+                self.push_row(RowType::Arena { blocks : layout.blocks[y as usize] }, RowObstacles::None);
+            }
+        }
+    }
+
     fn generate_to_y(&mut self, row_id_target : RowId) {
+        if self.round_id == ARENA_ROUND_ID {
+            while self.next_row_id().0 <= row_id_target.0 {
+                self.push_row(RowType::Arena { blocks : ARENA_ALL_BLOCKS }, RowObstacles::None);
+            }
+            return;
+        }
+
         while self.next_row_id().0 <= row_id_target.0 {
             let row_id = self.next_row_id();
             let rng = FroggyRand::from_hash((self.seed, self.round_id, row_id));
@@ -584,6 +672,8 @@ impl RowId {
     }
 }
 
+// A row of the flies arena that's wall all the way across (above its picture).
+const ARENA_ALL_BLOCKS : u32 = (1 << SCREEN_SIZE) - 1;
 
 // Which columns of a row a player can stand on (in a round, with the starting barrier down), for checking an ice
 // section above it can be entered.
@@ -616,6 +706,9 @@ impl Row {
         match &self.row_type {
             RowType::Path{wall_width} => {
                 outside_walls(x, *wall_width as i32)
+            },
+            RowType::Arena { blocks } => {
+                x < 0 || x >= SCREEN_SIZE || blocks & (1 << x) != 0
             },
             RowType::IcyRow(descr) => {
                 // @Perf

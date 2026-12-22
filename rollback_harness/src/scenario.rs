@@ -31,10 +31,12 @@ pub enum Phase {
     Winner,
     // Everyone else left mid-round (EndAllLeft).
     AllLeft,
+    // The flies minigame (its countdown, game and results).
+    Flies,
 }
 
-pub const PHASE_COUNT : usize = 6;
-pub const PHASES : [Phase; PHASE_COUNT] = [Phase::Lobby, Phase::Warmup, Phase::Round, Phase::Cooldown, Phase::Winner, Phase::AllLeft];
+pub const PHASE_COUNT : usize = 7;
+pub const PHASES : [Phase; PHASE_COUNT] = [Phase::Lobby, Phase::Warmup, Phase::Round, Phase::Cooldown, Phase::Winner, Phase::AllLeft, Phase::Flies];
 
 impl Phase {
     pub fn name(self) -> &'static str {
@@ -45,6 +47,7 @@ impl Phase {
             Phase::Cooldown => "cooldown",
             Phase::Winner => "winner",
             Phase::AllLeft => "all_left",
+            Phase::Flies => "flies",
         }
     }
 

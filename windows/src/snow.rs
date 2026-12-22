@@ -112,6 +112,17 @@ impl Snow {
         }
     }
 
+    // For a new game (goto, restart).
+    pub fn reset(&mut self) {
+        self.round_id = u8::MAX;
+        self.top_row = 0;
+        self.ice_tiles.fill(false);
+        self.ice_tiles_margin.fill(false);
+        self.rows_valid = false;
+        self.cover.fill(UNSET);
+        self.seen_players.clear();
+    }
+
     // Once per tick after the players and camera. screen_y is the top row on screen.
     pub fn tick(&mut self, map: &Map, round_id: u8, screen_y: i32, players: &[PlayerLocal]) {
         let cfg = snow_config();

@@ -26,6 +26,20 @@ pub struct PlayerState {
     pub play: PlayState,
     // Rounds won this game (0 outside a game).
     pub wins: u8,
+
+    // The way they last hopped (Up to start with).
+    pub facing: Input,
+    // Points in a minigame (flies: flies eaten, each a tile more tongue); 0 outside one.
+    pub score: u16,
+
+    pub minigame: MinigameState,
+}
+
+// A player's part in a minigame, for what only that one has (scores are PlayerState::score).
+#[derive(Serialize, Deserialize, Clone, Copy, PartialEq, Eq, Debug)]
+pub enum MinigameState {
+    None,
+    Flies(crate::flies::FliesPlayerState),
 }
 
 // Whether a player's in the current round. Only Playing players' bodies are on the board: they move, block, push
@@ -202,6 +216,9 @@ impl PlayerState {
             bot : false,
             play : PlayState::Playing,
             wins : 0,
+            facing : Input::Up,
+            score : 0,
+            minigame : MinigameState::None,
         }
     }
 
@@ -260,6 +277,20 @@ impl PlayerState {
                 push = move_push;
                 start = MoveStart::Hop;
             }
+        }
+
+        // Flies: coming to a stop (a hop or a yank over) arms the tongue again (it starts growing once it has a target).
+        if let MinigameState::Flies(flies_player) = &mut new.minigame {
+            if self.move_state != MoveState::Stationary && new.move_state == MoveState::Stationary {
+                flies_player.tongue_start = None;
+                flies_player.tongue_land_frame = ctx.frame_id;
+                flies_player.tongue_spent = false;
+                flies_player.retract = None;
+                flies_player.yank = None;
+            }
+        }
+        if start == MoveStart::Hop {
+            new.facing = input;
         }
 
         (new, push, start)
@@ -415,7 +446,6 @@ impl PlayerState {
     }
 }
 
-// Simple representation to convert to json
 #[derive(Debug, Default, Serialize)]
 pub struct PlayerStatePublic
 {
