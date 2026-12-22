@@ -13,11 +13,10 @@ use crossy_multi_core::player::{MinigameState, MoveState};
 use crossy_multi_core::sim::Sim;
 use crossy_multi_core::{PlayerId, PlayerInputs, Pos};
 
-// Standing still with a target in reach, tiles at 5 (the delay) + round(8 * sqrt(n)) ticks: 13, 16, 19, 21, 23.
-// Reach 2 with no flies eaten, so full reach at 16, and back in 5 ticks later at 21.
+// Standing still with a target in reach, tiles at round(8 * sqrt(n)) ticks after acquiring it: 8, 11, 14, 16, 18.
+// Reach 2 with no flies eaten, so full reach at 11.
 fn tuned() -> FliesConfig {
     let mut cfg = FliesConfig::default();
-    cfg.tongue_delay_ticks = 5;
     cfg.tongue_step_ticks = 8;
     cfg.tongue_step_exponent = 0.5;
     cfg.tongue_hold_ticks = 5;
@@ -86,8 +85,9 @@ fn tile_times_are_steps_speeding_up_after_the_delay() {
         times.push(flies::tongue_tile_ticks(n));
     }
     assert_eq!(times, vec![8, 11, 14, 16, 18]);
-    // Stopping at frame 100: from 105.
-    assert_eq!(flies::tongue_start_frame(100, false), 105);
+    // Acquiring while standing starts now; on landing it counts from the hop's press (move_delay 0: 8 ticks back).
+    assert_eq!(flies::tongue_start_frame(100, false), 100);
+    assert_eq!(flies::tongue_start_frame(100, true), 92);
 }
 
 #[test]
@@ -99,9 +99,8 @@ fn the_tongue_waits_for_a_target_then_goes_out_faster_and_faster_and_back_in_at_
         assert!(tongue_of(&sim).is_empty());
     }
 
-    // A fly two tiles up: acquired on the first tick, then the delay is 5, then a tile at 13 and two at 16 ticks
-    // after acquiring; eaten at tick 17 (the acquisition tick plus 16) and the tongue's back in. It stays in till
-    // they move (retract_at_max).
+    // A fly two tiles up: acquired on the first tick, then a tile at 8 and two at 11 ticks after acquiring; eaten at
+    // tick 12 (the acquisition tick plus 11) and the tongue's back in. It stays in till they move.
     let CrossyRulesetFST::Flies(flies_state) = &mut sim.state.rules_state.fst else {
         panic!("{:?}", sim.state.rules_state.fst);
     };
@@ -117,11 +116,11 @@ fn the_tongue_waits_for_a_target_then_goes_out_faster_and_faster_and_back_in_at_
     }
     let mut expected = Vec::new();
     for tick in 1..=30u32 {
-        let length = if tick >= 17 { 0 } else if tick >= 14 { 1 } else { 0 };
+        let length = if tick >= 12 { 0 } else if tick >= 9 { 1 } else { 0 };
         expected.push(length);
     }
     assert_eq!(lengths, expected);
-    assert_eq!(eaten_at, Some(17));
+    assert_eq!(eaten_at, Some(12));
 
     // Hopping right arms it again; no target right: stays in.
     let mut inputs = PlayerInputs::default();

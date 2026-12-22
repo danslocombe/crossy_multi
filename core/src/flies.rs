@@ -59,13 +59,12 @@ pub struct FliesConfig {
     // The tongue: how far it reaches with no flies eaten and at most.
     pub base_reach : i32,
     pub max_reach : i32,
-    // How it goes out once it has a target in reach while standing still: nothing for tongue_delay_ticks, then it
-    // reaches tile n at tongue_step_ticks * n ^ tongue_step_exponent after that (1: a tile every tongue_step_ticks;
-    // below 1 it speeds up as it goes out): tongue_tile_ticks. It goes out once a stop: at full reach it stays out
-    // for tongue_hold_ticks, then goes back in, and once it's back in (that way, or after catching something) it stays
-    // in till they've moved. A tongue acquired the moment they land starts as if from tongue_move_delay_ticks after
-    // the hop's press (a hop is HOP_TICKS, 8), so it may be out some way already.
-    pub tongue_delay_ticks : u32,
+    // How it goes out once it has a target in reach while standing still: it reaches tile n at
+    // tongue_step_ticks * n ^ tongue_step_exponent after acquiring it (1: a tile every tongue_step_ticks; below 1 it
+    // speeds up as it goes out): tongue_tile_ticks. It goes out once a stop: at full reach it stays out for
+    // tongue_hold_ticks, then goes back in, and once it's back in (that way, or after catching something) it stays in
+    // till they've moved. A tongue acquired the moment they land starts as if from tongue_move_delay_ticks after the
+    // hop's press (a hop is HOP_TICKS, 8), so it may be out some way already.
     pub tongue_step_ticks : u32,
     pub tongue_step_exponent : f32,
     pub tongue_hold_ticks : u32,
@@ -91,7 +90,6 @@ impl Default for FliesConfig {
             fly_wait_max_ticks : 90,
             base_reach : 2,
             max_reach : 5,
-            tongue_delay_ticks : 0,
             tongue_step_ticks : 10,
             tongue_step_exponent : 1.0,
             tongue_hold_ticks : 10,
@@ -297,7 +295,6 @@ pub fn tick(frame_id : u32, state : &FliesState, player_states : &mut PlayerIdMa
     }
 
     // Tongues that aren't growing yet start when they have a target in reach.
-    let delay = flies_config().tongue_delay_ticks;
     for id in player_states.valid_ids() {
         let player = *player_states.get(id).unwrap();
         if player.play != PlayState::Playing || player.move_state != MoveState::Stationary {
@@ -310,7 +307,7 @@ pub fn tick(frame_id : u32, state : &FliesState, player_states : &mut PlayerIdMa
         if !waiting || !tongue_has_target(&player, frame_id, &state, player_states, map) {
             continue;
         }
-        let mut start = frame_id + delay;
+        let mut start = frame_id;
         if let MinigameState::Flies(flies_player) = &player.minigame {
             if flies_player.tongue_land_frame == frame_id {
                 start = tongue_start_frame(frame_id, true);
@@ -692,14 +689,13 @@ pub fn tongue_reach(player : &PlayerState) -> i32 {
 // A move, as the tongue counts it: a hop, from the press to landing.
 pub const HOP_TICKS : u32 = MOVE_TICKS + 1;
 
-// The frame a tongue acquired when they stop at frame_id starts growing from: tongue_delay_ticks after; coming to a
-// stop from a move (moved), tongue_move_delay_ticks after the move started (so it may be out some way already).
+// The frame a tongue acquired when they stop at frame_id starts growing from: now, or coming to a stop from a move
+// (moved), tongue_move_delay_ticks after the move started (so it may be out some way already).
 pub fn tongue_start_frame(frame_id : u32, moved : bool) -> u32 {
-    let cfg = flies_config();
     if moved {
-        return (frame_id + cfg.tongue_move_delay_ticks).saturating_sub(HOP_TICKS);
+        return (frame_id + flies_config().tongue_move_delay_ticks).saturating_sub(HOP_TICKS);
     }
-    frame_id + cfg.tongue_delay_ticks
+    frame_id
 }
 
 // How many ticks after a tongue starts growing (FliesPlayerState::tongue_start) it reaches its nth tile:

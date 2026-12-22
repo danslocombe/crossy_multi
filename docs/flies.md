@@ -15,7 +15,7 @@ lobby.
 - **The tongue** points the way the toad last hopped. While they stand still it only starts growing once there's a
   valid target in reach in its line (a wall or standing toad two tiles off or more, a takeable prize, or a fly);
   with nothing there it stays in. Once growing it reaches tile n `tongue_step_ticks * n ^ tongue_step_exponent` ticks
-  after `tongue_delay_ticks` (an exponent below 1 speeds it up as it goes out), up to its reach (`base_reach` and a
+  after acquiring it (an exponent below 1 speeds it up as it goes out), up to its reach (`base_reach` and a
   tile for each fly eaten, to `max_reach`). Moving takes it back in, so it can be cancelled before it strikes. It goes
   out once a stop: at full reach it stays out for `tongue_hold_ticks`, then goes back in, and once it's back in (that
   way, or after a yank or a grab) it stays in till they've moved (`FliesPlayerState::tongue_spent`). A tongue
@@ -82,7 +82,7 @@ the ini as it is, and its timings expect the defaults.
 |---|---|
 | `game_ticks`, `countdown_ticks`, `end_ticks` | 30s, 3s, 4s |
 | `base_reach`, `max_reach` | 2 tiles, 5 tiles (`MAX_TONGUE`, 10, at most) |
-| `tongue_delay_ticks`, `tongue_step_ticks`, `tongue_step_exponent` | 0, 10, 1: a tile every 10 ticks once it has a target |
+| `tongue_step_ticks`, `tongue_step_exponent` | 10, 1: a tile every 10 ticks once it has a target |
 | `tongue_hold_ticks` | 10: at full reach, how long it stays out before going back in (it's then spent till they move) |
 | `tongue_move_delay_ticks` | 0: a target acquired the moment they land counts from this many ticks after the hop's press |
 | `yank_ticks` | 7 (a hop's time, however far) |
