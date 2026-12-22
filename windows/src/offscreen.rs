@@ -14,12 +14,9 @@ use crate::sprites;
 
 #[derive(Debug, Default, FieldsInspect)]
 pub struct OffscreenConfig {
-    // The bubble: its radius, and how far its centre is kept in from the screen's edges.
     pub radius: f32,
     pub margin: f32,
     pub fill_color: ConfigColor,
-    // The arrow on its rim pointing to the player: how far it sticks out, and how wide its base is. The rim and arrow
-    // are in the player's colour.
     pub arrow_len: f32,
     pub arrow_width: f32,
 }

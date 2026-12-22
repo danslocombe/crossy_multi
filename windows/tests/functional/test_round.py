@@ -21,8 +21,7 @@ class CarDeath(unittest.TestCase):
     def test_run_over_on_the_road(self):
         run = rt.run("car_death.rtt")
         self.assertEqual(run.rows(1)[4], "Road")
-        # The round's crowd is there from the start, though start_round fast-forwards to it (it used to be made only
-        # when the client saw the countdown start).
+        # The round's crowd is there from the start, even though start_round fast-forwards to it.
         self.assertGreater(run.state_at(1)["spectators"], 0)
 
         death, hop = death_during_hop(self, run, 1)
@@ -103,7 +102,6 @@ class ScreenKill(unittest.TestCase):
 class GameWinner(unittest.TestCase):
     def test_the_winner_can_walk_onto_the_lobby_river(self):
         # During the winner screen there's no raft, but the winner can walk onto the lobby river where it would be.
-        # This used to crash the game (rt.run fails on a panic).
         run = rt.run("winner_raft.rtt")
         won = run.first("game_won")
         boarded = run.events("hop", controller=1)[-2]

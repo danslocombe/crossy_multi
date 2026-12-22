@@ -47,9 +47,9 @@ fn a_player_leaving_mid_round_makes_room_for_a_joiner() {
     }
 }
 
-// Found by the rollback harness (a machine joining just after everyone else left mid-round): the game's back on the
-// lobby's map (round 0), so the one left goes back to the lobby's line. Left up the round, a machine joining then
-// (its map is only ever generated for the state it's welcomed with: the lobby's) read rows it never generated.
+// A machine joining just after everyone else left mid-round: the game's back on the lobby's map (round 0), so the
+// one left goes back to the lobby's line. Left up the round, a machine joining then (its map is only ever generated
+// for the state it's welcomed with: the lobby's) would read rows it never generated.
 #[test]
 fn everyone_else_leaving_mid_round_goes_back_to_the_lobby_line() {
     let mut config = GameConfig::default();
@@ -84,9 +84,8 @@ fn everyone_else_leaving_mid_round_goes_back_to_the_lobby_line() {
     assert_eq!(joiner.state.get_player(PlayerId(0)), sim.state.get_player(PlayerId(0)));
 }
 
-// The audit's third bug: at "go" the rules put every player in the round, so someone joining during the countdown
-// appeared ahead of the line. Joiners in the countdown (its first tick and its last) wait out the round, and the
-// next lineup puts them on the line with everyone else.
+// Someone joining during the countdown (its first tick and its last) waits out the round; the next lineup puts
+// them on the line with everyone else.
 #[test]
 fn joining_during_the_countdown_waits_for_the_next_lineup() {
     let mut config = GameConfig::default();
@@ -186,8 +185,7 @@ fn leave(sim : &mut Sim, id : PlayerId) {
 }
 
 // Someone leaving in a game: with enough players left it goes on, without it goes back to the lobby at once (through
-// the all-left screen), whatever the phase. It used to be checked only in a round, so a countdown ran on to "go"
-// with one player left.
+// the all-left screen), whatever the phase.
 #[test]
 fn a_game_goes_on_after_a_leave_while_it_has_enough_players() {
     let phases : [fn(&CrossyRulesetFST) -> bool; 2] = [in_warmup, in_round];

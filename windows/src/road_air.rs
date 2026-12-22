@@ -26,40 +26,29 @@ use crate::{c_str_leaky, config_types::ConfigColor, entities::Car, player_local:
 pub struct RoadAirConfig {
     pub enabled: bool,
 
-    // The grid: cell_px game pixels per cell (1 to 4), covering each road plus rows_above and rows_below rows of air.
     pub cell_px: i32,
     pub rows_above: i32,
     pub rows_below: i32,
-    // Solver: pressure passes per tick (more is less squashy), velocity kept per tick, swirl strength.
     pub pressure_iterations: i32,
     pub velocity_keep: f32,
     pub vorticity: f32,
 
-    // Cars: how much the cells under a car take its velocity (1 solid, 0 not there), and the heat they add a tick.
     pub car_drag: f32,
     pub car_heat: f32,
-    // Exhaust, behind a moving car over exhaust_px pixels (fading): fumes and heat added a tick, and a jet out of the
-    // back (cells a tick).
     pub exhaust_px: f32,
     pub exhaust_fumes: f32,
     pub exhaust_heat: f32,
     pub exhaust_speed: f32,
-    // Players: while hopping, the air within player_radius pixels of them is pulled towards their velocity by
-    // player_drag (at their centre, fading to nothing at the edge), so they push a region of air the way they go;
-    // landing pushes the air out by land_push (cells a tick) within land_radius pixels.
     pub player_radius: f32,
     pub player_drag: f32,
     pub land_push: f32,
     pub land_radius: f32,
 
-    // Kept per tick; the road warms its rows by road_heat a tick; hot air rises at buoyancy cells a tick per unit.
     pub fumes_keep: f32,
     pub temperature_keep: f32,
     pub road_heat: f32,
     pub buoyancy: f32,
 
-    // Fumes draw in solid bands, thin to dense: density from fumes_band_N draws fumes_band_N_color at
-    // fumes_band_N_opacity (the highest band reached wins).
     pub fumes_band_1: f32,
     pub fumes_band_1_color: ConfigColor,
     pub fumes_band_1_opacity: f32,
@@ -70,13 +59,10 @@ pub struct RoadAirConfig {
     pub fumes_band_3_color: ConfigColor,
     pub fumes_band_3_opacity: f32,
 
-    // The shimmer: pixels of sideways shift per unit of temperature, along a wave (radians per pixel down the
-    // screen, radians per tick, moving upward).
     pub shift_px: f32,
     pub wave_freq: f32,
     pub wave_speed: f32,
 
-    // Shows the temperature (red) and fumes (blue) instead.
     pub debug_view: bool,
 }
 

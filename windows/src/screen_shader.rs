@@ -13,37 +13,25 @@ use crate::{c_str_leaky, FrameBufferToScreenInfo, BLACK, WHITE};
 
 #[derive(Debug, Default, FieldsInspect)]
 pub struct ScreenShaderConfig {
-    // Disturbance (jitter, colour noise, white bars) per unit of VisualEffects::noise.
     pub noise_amp_mult: f32,
-    // Disturbance below start does nothing, ramping up to full effect at full.
     pub shader_amp_effect_start: f32,
     pub shader_amp_effect_full: f32,
     pub jitter_effect_mult: f32,
-    // Per-line colour noise: base whenever there's any disturbance, plus mult per unit.
     pub color_effect_base: f32,
     pub color_effect_mult: f32,
 
-    // Steady CRT look.
     pub crt_horizontal_pixel_blur_amp: f32,
-    // Bright pixels bleed sideways.
     pub crt_brightness_bleed_amp: f32,
-    // Red and blue offset sideways, in source pixels.
     pub crt_rgb_convergence_amp: f32,
-    // One scanline per game row.
     pub crt_scanline_amp: f32,
-    // RGB stripes, crt_mask_pixel_size screen pixels wide each.
     pub crt_aperture_grille_amp: f32,
     pub crt_mask_pixel_size: f32,
-    // Brightness to make up for the scanlines and grille darkening.
     pub crt_mask_gain: f32,
     pub crt_tone_curve_amp: f32,
 
-    // Edge darkening, 0 to 1.
     pub vignette_strength: f32,
-    // Width of the black border the screen curve cuts off, in uv.
     pub border_size: f32,
 
-    // Glitch pass (glitch.fs), driven by VisualEffects::tear / VisualEffects::palette_scramble.
     pub glitch_enabled: bool,
     pub tear_band_rows: i32,
     pub tear_band_chance: f32,
@@ -65,7 +53,6 @@ pub fn screen_shader_config() -> &'static ScreenShaderConfig {
     unsafe { g_screen_shader_config.assume_init_ref() }
 }
 
-// The look of the whole picture: the screen shader multiplies the game's colour by tint, amount of the way from white.
 #[derive(Debug, Default, FieldsInspect)]
 pub struct ColorGradeConfig {
     pub tint: ConfigColor,

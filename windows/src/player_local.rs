@@ -57,7 +57,7 @@ pub struct PlayerInputController {
 
     // The machine's peer: its slots are its players' ids (PeerId(0) in a local game).
     pub peer: PeerId,
-    // A networked game's --net-device: only this device joins (pads reach every window on the PC).
+    // net_device: only this device joins (pads reach every window on the PC).
     pub only_device: Option<InputDevice>,
 }
 

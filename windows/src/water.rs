@@ -20,48 +20,31 @@ use crate::{c_str_leaky, config_types::ConfigColor, player_local::PlayerLocal, r
 pub struct WaterConfig {
     pub enabled: bool,
 
-    // Wave step: how strongly each cell is pulled towards its neighbours (stable below 0.5), the velocity kept
-    // per step, and steps per tick (more spreads faster).
     pub wave_speed: f32,
     pub damping: f32,
     pub steps_per_tick: i32,
-    // Pull of each cell back to the rest level, per step, so pushes that don't balance (a log group half off
-    // screen) can't raise or lower the whole river.
     pub restore: f32,
 
-    // Pushes. Impulses are velocity added at the centre, falling off to nothing at radius (pixels); negative
-    // pushes the water down.
     pub land_impulse: f32,
     pub land_radius: f32,
     pub hop_impulse: f32,
     pub hop_radius: f32,
     pub drown_impulse: f32,
     pub drown_radius: f32,
-    // Log wakes: velocity per pixel the log moved, added just ahead of a log group and taken away behind it.
     pub log_push: f32,
-    // Turbulence behind each log group: per tick, the chance per pixel row of a small ripple dropped up to
-    // wake_spread pixels behind it, and its impulse.
     pub wake_chance: f32,
     pub wake_spread: f32,
     pub wake_impulse: f32,
 
-    // Depth: the underwater layer blends towards depth_color the further it is from a bank, by up to depth_fade
-    // at depth_px pixels from the nearest bank (so narrow rivers stay shallow), in depth_steps bands (0 smooth).
     pub depth_color: ConfigColor,
     pub depth_fade: f32,
     pub depth_px: f32,
     pub depth_steps: i32,
-    // The submerged part of each floating log, in the underwater layer: the log's shape tinted (multiplied) by
-    // underlog_tint at underlog_opacity, underlog_px lower than the log.
     pub underlog_tint: ConfigColor,
     pub underlog_opacity: f32,
     pub underlog_px: f32,
-    // The far (top) bank's face: bank_wall_px opaque rows at the top of each river, with the water's surface and
-    // everything under it bank_wall_px lower, below them. 0 turns it off.
     pub bank_wall_px: f32,
     pub bank_wall_color: ConfigColor,
-    // The far (top) bank's shadow on the water and anything floating there (Client::draw_floating):
-    // bank_shadow_px rows under its face, strongest (bank_shadow_opacity) against it. The near (bottom) bank's shallow edge: shallow_px lighter rows above it.
     pub bank_shadow_color: ConfigColor,
     pub bank_shadow_px: f32,
     pub bank_shadow_opacity: f32,
@@ -69,9 +52,6 @@ pub struct WaterConfig {
     pub shallow_px: f32,
     pub shallow_opacity: f32,
 
-    // Patches: darker areas drifting with the river's current (patch_drift times its rows' average), pushed by the ripples
-    // (patch_ripple pixels per unit of slope), patch_scale pixels across, changing shape at patch_morph pixels a
-    // tick. Noise above patch_threshold draws patch_color.
     pub patch_scale: f32,
     pub patch_threshold: f32,
     pub patch_drift: f32,
@@ -80,21 +60,16 @@ pub struct WaterConfig {
     pub patch_color: ConfigColor,
     pub patch_opacity: f32,
 
-    // Drawing (water.fs): the slope towards the upper left (light) above crest_threshold draws crest_color,
-    // below -trough_threshold trough_color; height above foam_threshold draws foam_color.
     pub crest_threshold: f32,
     pub trough_threshold: f32,
     pub foam_threshold: f32,
-    // Each blended over the water at its opacity, so the checker shows through.
     pub crest_color: ConfigColor,
     pub crest_opacity: f32,
     pub trough_color: ConfigColor,
     pub trough_opacity: f32,
     pub foam_color: ConfigColor,
     pub foam_opacity: f32,
-    // Shows the raw heights instead (red up, blue down).
     pub debug_view: bool,
-    // Pixels the underwater layer and the reflection band shift per unit of slope.
     pub underwater_refraction: f32,
     pub reflection_refraction: f32,
 }

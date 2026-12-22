@@ -72,7 +72,6 @@ pub struct SessionState {
     pub prev_rules: Option<CrossyRulesetFST>,
 }
 
-// The background checkerboard: two alternating colours per row type.
 #[derive(Debug, Default, FieldsInspect)]
 pub struct RowColorsConfig {
     pub grass_0: ConfigColor,
@@ -84,19 +83,14 @@ pub struct RowColorsConfig {
     pub icy_0: ConfigColor,
     pub icy_1: ConfigColor,
 
-    // Lobby rows above the start fade to lobby_fade_color over this many rows.
     pub lobby_fade_rows: f32,
     pub lobby_fade_color: ConfigColor,
 }
 
 pub static mut g_row_colors_config: MaybeUninit<RowColorsConfig> = MaybeUninit::uninit();
 
-// The flies minigame's HUD (ui.ini): its clock, the marker over the prize, and the flies' shadows.
 #[derive(Debug, Default, FieldsInspect)]
 pub struct FliesHudConfig {
-    // The clock: the seconds left, centred at the top of the screen, clock_scale times the small digits, their top at
-    // clock_y. In the last clock_warn_seconds it's clock_warn_color; in the last clock_beep_seconds it beeps each
-    // second (reactions.rs) and swells by clock_pulse (of its size) on the beep, shrinking back over the second.
     pub clock_scale: f32,
     pub clock_y: f32,
     pub clock_color: ConfigColor,
@@ -104,8 +98,6 @@ pub struct FliesHudConfig {
     pub clock_warn_color: ConfigColor,
     pub clock_beep_seconds: u32,
     pub clock_pulse: f32,
-    // The marker over the prize: an arrow pointing down at it, its tip marker_gap pixels above the prize, marker_width
-    // wide and marker_height tall, outlined; bobbing marker_bob_px up and down, marker_bob_speed radians a tick.
     pub marker_gap: f32,
     pub marker_width: f32,
     pub marker_height: f32,
@@ -113,11 +105,8 @@ pub struct FliesHudConfig {
     pub marker_outline: ConfigColor,
     pub marker_bob_px: f32,
     pub marker_bob_speed: f32,
-    // The flies' shadows on the ground: fly_shadow_y pixels down their tile, black at fly_shadow_opacity.
     pub fly_shadow_y: f32,
     pub fly_shadow_opacity: f32,
-    // A tongue going back in (after it catches something, or its hold at full reach) is drawn reeling in this many ticks
-    // a tile (the game has it in at once), with a fly on its tip if it caught one.
     pub tongue_retract_ticks_per_tile: f32,
 }
 
@@ -131,17 +120,12 @@ pub fn row_colors_config() -> &'static RowColorsConfig {
     unsafe { g_row_colors_config.assume_init_ref() }
 }
 
-// Road markings, painted on the road's checker: a line along each outer edge of a road, and a dashed line where
-// the traffic changes direction.
 #[derive(Debug, Default, FieldsInspect)]
 pub struct RoadMarkingsConfig {
     pub enabled: bool,
-    // edge_px pixels wide, edge_inset_px in from the road's top and bottom edges.
     pub edge_color: ConfigColor,
     pub edge_px: i32,
     pub edge_inset_px: i32,
-    // centre_px pixels wide, on the upper of the two rows where the direction changes: dashes centre_dash pixels
-    // long with centre_gap pixel gaps.
     pub centre_color: ConfigColor,
     pub centre_px: i32,
     pub centre_dash: i32,
@@ -156,21 +140,15 @@ pub fn road_markings_config() -> &'static RoadMarkingsConfig {
 
 #[derive(Debug, Default, FieldsInspect)]
 pub struct CameraConfig {
-    // Follow smoothing, dan_lerp k (higher is slower).
     pub follow_k: f32,
-    // In the lobby k eases back to follow_k with this dan_lerp k (after the title screen sets it high).
     pub lobby_k_ease: f32,
-    // While the title screen is up the camera waits above the lobby.
     pub title_y: f32,
     pub title_k: f32,
 
-    // During the round warmup countdown the camera pans down from warmup_pan_rows above the start,
-    // easing in over warmup_pan_duration_s, starting warmup_pan_start_s before the countdown ends.
     pub warmup_pan_start_s: f32,
     pub warmup_pan_duration_s: f32,
     pub warmup_pan_rows: f32,
 
-    // Pixels of shake per unit of VisualEffects::screenshake.
     pub screenshake_mult: f32,
 }
 
@@ -183,21 +161,15 @@ pub fn camera_config() -> &'static CameraConfig {
 #[derive(Debug, Default, FieldsInspect)]
 pub struct VisualEffectsConfig {
     pub whiteout_frames: i32,
-    // whiteout() scrambles the palette (the glitch pass, see [ScreenShaderConfig]) rather than flashing white.
-    // Off by default.
     pub whiteout_palette_swap: bool,
-    // Palette remaps rolled per frame after whiteout() (with whiteout_palette_swap), and the fraction kept each tick.
     pub palette_scramble: f32,
     pub palette_scramble_decay: f32,
-    // 0..1 strength of the torn bands after screenshake() (0 by default), and the fraction kept each tick.
     pub tear: f32,
     pub tear_decay: f32,
-    // Strengths set by screenshake() / noise(), and how fast they decay each tick.
     pub screenshake: f32,
     pub noise: f32,
     pub screenshake_decay: f32,
     pub noise_decay: f32,
-    // Gamepad rumble strength and decay per tick.
     pub vibration: f32,
     pub vibration_decay: f32,
 }
@@ -210,13 +182,10 @@ pub fn visual_effects_config() -> &'static VisualEffectsConfig {
 
 #[derive(Debug, Default, FieldsInspect)]
 pub struct MusicConfig {
-    // Low pass cutoff on the title screen, and the cutoff that counts as open.
     pub title_lowpass_hz: f32,
     pub open_lowpass_hz: f32,
-    // dan_lerp k towards the cutoff (higher is slower), normally and when leaving the title screen.
     pub lowpass_k: f32,
     pub title_fade_out_lowpass_k: f32,
-    // Crowd volume is 1 / (1 + falloff * pixels the camera is below the start).
     pub crowd_volume_falloff: f32,
 }
 
@@ -311,14 +280,10 @@ impl Client {
         self.title_screen = None;
         self.pause = None;
 
-        // This window's players are its peer's slots; they join by pressing (or a bot joins now).
+        // This window's players are its peer's slots; they join by pressing.
         self.session.player_input_controller = PlayerInputController::default();
         self.session.player_input_controller.peer = PeerId(args.local_peer as u8);
-        self.session.player_input_controller.only_device = args.device;
         self.session.game.net = Some(net);
-        if args.bot {
-            self.session.player_input_controller.add_bot(self.session.game.predicted());
-        }
 
         let link = if args.loopback {
             "the others bots in this process (loopback)".to_owned()
@@ -327,11 +292,10 @@ impl Client {
             format!("listening on {}", args.peers[args.local_peer])
         };
         let lines = vec![
-            format!("net: peer {} of {}, {}, map seed {}; {}; players join by pressing{}",
+            format!("net: peer {} of {}, {}, map seed {}; {}; players join by pressing",
                 args.local_peer, args.peers.len(), link, map_seed,
-                if args.round { "straight into a round once enough have joined" } else { "in the lobby" },
-                match args.device { Some(device) => format!(" ({:?} only)", device), None => String::new() }),
-            format!("net: {}. Console: net, net_lag, net_outage, net_bot. F2 status line, F3 lag presets.",
+                if args.round { "straight into a round once enough have joined" } else { "in the lobby" }),
+            format!("net: {}. Console: net, net_device, net_bot, net_lag, net_outage. F2 status line, F3 lag presets.",
                 conditions),
         ];
         for line in lines.iter() {
@@ -713,7 +677,7 @@ impl Client {
             self.actor_controller.reset();
         }
 
-        // After pruning, so this matches the old order where animation stepped inside draw.
+        // After pruning, so visual animation runs once per tick.
         let _b = crate::timed_block!("TickVisuals");
         self.scene.world.entities.tick_visuals();
     }

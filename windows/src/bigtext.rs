@@ -20,21 +20,16 @@ struct Face {
     close_triggered: bool,
 }
 
-// The winner announcement: a face sliding in between letterbox bars, and the spinning pinwheel behind it.
 #[derive(Debug, Default, FieldsInspect)]
 pub struct BigTextConfig {
-    // Where the face sits, at the top of the screen or the bottom (when the winner is near the top).
     pub face_pos_top: V2,
     pub face_pos_bot: V2,
     pub fade_in_frames: i32,
     pub fade_out_frames: i32,
-    // Letterbox bar height and face scale when fully in.
     pub letterbox: f32,
     pub face_scale: f32,
-    // How far the face slides out sideways as it fades out.
     pub face_x_off_max: f32,
 
-    // Pinwheel angular speed (radians per tick) slows from fast to base over pinwheel_slowdown_frames.
     pub pinwheel_speed_fast: f32,
     pub pinwheel_speed_base: f32,
     pub pinwheel_slowdown_frames: f32,

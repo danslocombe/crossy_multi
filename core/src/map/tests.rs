@@ -137,7 +137,7 @@ fn uncrossable_ice(seeds : u32) -> (u32, Vec<(String, i32, i32)>) {
 }
 
 // Every ice section can be crossed: generation checks its puzzle against the walls of the rows around it, the right
-// way up. (It used to check the puzzle upside down, ignoring those walls, and let sections stack: 7% couldn't be.)
+// way up.
 #[test]
 fn ice_sections_can_be_crossed() {
     let (sections, stuck) = uncrossable_ice(30);

@@ -9,40 +9,31 @@ use froggy_rand::{FroggyGenArgs, FroggyRand};
 use fields_iter::FieldsInspect;
 use std::mem::MaybeUninit;
 
-// Small visual-only entities: dust, bubbles, snow, crowns, spectators.
 #[derive(Debug, Default, FieldsInspect)]
 pub struct ParticlesConfig {
-    // Dust puffs start at a random scale and lose dust_shrink scale per tick.
     pub dust_scale: FroggyGenArgs,
     pub dust_shrink: f32,
 
-    // Dust kicked up when a player starts a hop, hop_dust_offset pixels from them.
     pub hop_dust_count: i32,
     pub hop_dust_offset: FroggyGenArgs,
 
-    // Chance per tick an outfit switcher puffs dust, and how far from it.
     pub outfit_switcher_dust_chance: f32,
     pub outfit_switcher_dust_offset: FroggyGenArgs,
 
-    // Bubbles left by a drowning player.
     pub drown_bubble_count: i32,
     pub drown_bubble_offset: FroggyGenArgs,
     pub drown_bubble_scale: FroggyGenArgs,
-    // Scale lost and pixels risen per tick.
     pub bubble_shrink: f32,
     pub bubble_rise: f32,
 
-    // Chance per tick per visible icy row of a new snowflake.
     pub snowflake_spawn_chance: f32,
     pub snowflake_fall: f32,
     pub snowflake_sway: f32,
     pub snowflake_sway_freq: f32,
-    // Radius grows by snowflake_grow per tick up to snowflake_max_radius.
     pub snowflake_grow: f32,
     pub snowflake_max_radius: f32,
     pub snowflake_lifetime: i32,
 
-    // A winner's crowns appear one at a time, crown_stagger_frames apart, and last crown_lifetime frames.
     pub crown_stagger_frames: i32,
     pub crown_lifetime: i32,
 }
@@ -53,21 +44,13 @@ pub fn particles_config() -> &'static ParticlesConfig {
     unsafe { g_particles_config.assume_init_ref() }
 }
 
-// Scenery: foliage on path rows, spectators around the start, outfit switchers in the lobby.
 #[derive(Debug, Default, FieldsInspect)]
 pub struct PropsConfig {
-    // Chance per tile of a foliage prop on path and lobby rows.
     pub foliage_chance: f32,
-    // The flies arena: chance per tile of a foliage prop in its room, and on the grass round its walls.
     pub arena_foliage_chance: f32,
     pub arena_border_foliage_chance: f32,
-    // The flies arena's crowds standing above and below its stands: the chance of a spectator in each spot.
     pub arena_crowd_chance: f32,
 
-    // The flies arena's bunting across the bottom, over its river's bank (the river reflects it): two strings, each from
-    // the screen's edge to bunting_inner_x pixels from its middle, hung at bunting_y and sagging bunting_sag pixels in the middle. Flags
-    // every bunting_spacing pixels, bunting_flag_w wide and bunting_flag_h long, swinging bunting_sway_px at
-    // bunting_sway_speed radians a tick (each a little behind the one before), in the bunting colours in turn.
     pub bunting_y: f32,
     pub bunting_inner_x: f32,
     pub bunting_sag: f32,
@@ -82,15 +65,12 @@ pub struct PropsConfig {
     pub bunting_2: ConfigColor,
     pub bunting_3: ConfigColor,
 
-    // Chance of a spectator in each spot: on the stands, in front of them, below them.
     pub spectator_stands_chance: f32,
     pub spectator_front_chance: f32,
     pub spectator_below_chance: f32,
-    // Chance per tick a spectator starts a jump, and how long the jump lasts.
     pub spectator_jump_chance: f32,
     pub spectator_jump_frames: i32,
 
-    // Chance per tick in the lobby of a new outfit switcher (up to 4, once anyone has joined).
 }
 
 pub static mut g_props_config: MaybeUninit<PropsConfig> = MaybeUninit::uninit();

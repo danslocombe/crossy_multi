@@ -8,22 +8,16 @@ use froggy_rand::FroggyRand;
 use fields_iter::FieldsInspect;
 use std::mem::MaybeUninit;
 
-// Cloth and rope simulation for the title curtains and the raft's flag and sail.
 #[derive(Debug, Default, FieldsInspect)]
 pub struct RopeConfig {
-    // Velocity kept per tick.
     pub friction: f32,
-    // Constraint relaxation passes per tick; more is stiffer.
     pub constraint_iterations: usize,
 
-    // Gusty wind (tick_wind): the fraction kept per tick, and the chance per tick of a gust either way.
     pub wind_decay: f32,
     pub wind_gust_chance: f32,
     pub wind_gust: f32,
-    // Sideways force per unit of wind, and the constant downward pull.
     pub wind_force: f32,
     pub gravity: f32,
-    // Wind against the raft's motion, per pixel moved.
     pub raft_motion_wind: f32,
 }
 

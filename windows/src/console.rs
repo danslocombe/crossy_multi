@@ -86,6 +86,7 @@ pub fn init_console() {
         Command::new("net_outage", Box::new(do_net_outage)),
         Command::new("net_stop", Box::new(do_net_stop)),
         Command::new("net_bot", Box::new(do_net_bot)),
+        Command::new("net_device", Box::new(do_net_device)),
     ];
 
     let command_set = CommandSet {
@@ -110,6 +111,10 @@ pub fn init_console() {
             AutocompleteHandler {
                 name: "net_bot".to_owned(),
                 lambda: autocomplete_on_off,
+            },
+            AutocompleteHandler {
+                name: "net_device".to_owned(),
+                lambda: autocomplete_net_device,
             },
         ],
     };
@@ -252,7 +257,7 @@ fn do_clear(args: &[&str], _client: &mut Client) {
     crate::config::clear_variant(args[0], true);
 }
 
-// Networked games (--net, net_game.rs). These change this window only; net_lag and net_outage act on both
+// Networked games (--net, net_game.rs). These change this window's behaviour; net_lag and net_outage act on both
 // directions of its link, so one window can set the whole connection.
 
 fn complete_from(options: &[&str], args: &[&str]) -> Vec<String> {
@@ -277,6 +282,10 @@ fn autocomplete_on_off(args: &[&str]) -> Vec<String> {
     complete_from(&["on", "off"], args)
 }
 
+fn autocomplete_net_device(args: &[&str]) -> Vec<String> {
+    complete_from(&["any", "arrows", "wasd", "pad0", "pad1", "pad2", "pad3"], args)
+}
+
 fn not_networked() {
     err!("Not a networked game: launch with --net 0 and --net 1 (or the net_local.bat script)");
 }
@@ -291,7 +300,7 @@ fn do_net(_args: &[&str], client: &mut Client) {
     info!("net: {}; {} bots in this window",
         net.conditions_text(),
         client.session.player_input_controller.bots().len());
-    info!("net: net_lag <ms> [jitter ms] [loss %] | net_lag off | net_outage [seconds] | net_stop <peer> [seconds] (loopback) | net_bot on|off | F2 status line | F3 lag presets");
+    info!("net: net_lag <ms> [jitter ms] [loss %] | net_lag off | net_outage [seconds] | net_stop <peer> [seconds] (loopback) | net_bot on|off | net_device any|arrows|wasd|pad0..pad3 | F2 status line | F3 lag presets");
 }
 
 // net_lag <ms> [jitter ms] [loss %]: fake one-way delay on this window's link, both ways. net_lag off.
@@ -428,6 +437,49 @@ fn do_net_bot(args: &[&str], client: &mut Client) {
     else {
         client.session.player_input_controller.unbind_bot(player, &mut client.scene.world.entities.players);
         info!("net: the bot's stopped driving {:?}", player);
+    }
+}
+
+// net_device any|arrows|wasd|pad0..pad3: only this device joins in this window.
+fn do_net_device(args: &[&str], client: &mut Client) {
+    if client.session.game.net.is_none() {
+        not_networked();
+        return;
+    }
+    if args.len() > 1 {
+        err!("Usage: net_device any|arrows|wasd|pad0..pad3");
+        return;
+    }
+    let Some(arg) = args.first() else {
+        let current = client.session.player_input_controller.only_device;
+        if let Some(device) = current {
+            info!("net: only {:?} joins in this window", device);
+        }
+        else {
+            info("net: any device joins in this window");
+        }
+        return;
+    };
+    let word = arg.to_lowercase();
+    let device = match word.as_str() {
+        "any" => None,
+        "arrows" => Some(crate::input::InputDevice::Arrows),
+        "wasd" => Some(crate::input::InputDevice::Wasd),
+        "pad0" => Some(crate::input::InputDevice::Pad(0)),
+        "pad1" => Some(crate::input::InputDevice::Pad(1)),
+        "pad2" => Some(crate::input::InputDevice::Pad(2)),
+        "pad3" => Some(crate::input::InputDevice::Pad(3)),
+        _ => {
+            err!("Usage: net_device any|arrows|wasd|pad0..pad3 (got '{}')", arg);
+            return;
+        }
+    };
+    client.session.player_input_controller.only_device = device;
+    if let Some(device) = device {
+        info!("net: only {:?} joins in this window", device);
+    }
+    else {
+        info("net: any device joins in this window");
     }
 }
 
@@ -1107,8 +1159,6 @@ fn image_data_to_png(raw_data: &[u8], width: u32, height: u32, data: &mut Vec<u8
 
         writer.write_image_data(&processed_data).unwrap();
     }
-
-    //data
 }
 
 fn do_add_player(args: &[&str], client: &mut Client) {

@@ -113,7 +113,7 @@ impl River {
 //
 // @FIXME Outside the Lobby state there's no raft, but after a game the players are back on the lobby's start line
 // during the winner screen (EndWinner, EndAllLeft: round 0, so the lobby's map) and the winner can walk onto the
-// lobby river (scene winner_raft). It's treated as at x 0 (it used to crash the game). Block the hop, or drown
+// lobby river (scene winner_raft). It's treated as at x 0. Block the hop, or drown
 // them? docs/next-steps.md, decision 10.
 pub fn lobby_raft_x(ruleset_fst : &CrossyRulesetFST) -> f64 {
     if let CrossyRulesetFST::Lobby { raft_pos, .. } = ruleset_fst {

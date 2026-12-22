@@ -23,25 +23,17 @@ use crate::{c_str_leaky, config_types::ConfigColor, player_local::PlayerLocal};
 pub struct SnowConfig {
     pub enabled: bool,
 
-    // A player sweeps a path sweep_radius pixels either side of their feet (feet_y below the top of their tile),
-    // its edge moved in or out by up to edge_noise_px per pixel; the snow within ridge_px beyond it is pushed into
-    // a ridge.
     pub feet_y: f32,
     pub sweep_radius: f32,
     pub edge_noise_px: f32,
     pub ridge_px: f32,
 
-    // Drifts: depth 1 against anything that isn't ice, 0 drift_px away, plus drift_noise times smooth noise
-    // (noise_scale pixels across); ice below drift_threshold, a thinning stipple for stipple_band above it, then
-    // snow.
     pub drift_px: f32,
     pub drift_noise: f32,
     pub noise_scale: f32,
     pub drift_threshold: f32,
     pub stipple_band: f32,
 
-    // Snow in two tones, alternating by tile like the board's checker; rim_color where snow meets swept ice; the
-    // pushed-aside ridges.
     pub snow_0: ConfigColor,
     pub snow_1: ConfigColor,
     pub rim_color: ConfigColor,

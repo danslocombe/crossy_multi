@@ -17,19 +17,13 @@ use crate::c_str_leaky;
 #[derive(Debug, Default, FieldsInspect)]
 pub struct BloomConfig {
     pub enabled: bool,
-    // How much of the blurred light composite.fs adds.
     pub blend: f32,
-    // Light target size per framebuffer pixel: 1 blurs in game pixels (chunky), 4 is smooth.
     pub scale: i32,
-    // Blur: kernel_size taps each side (max 8), blur_step game pixels apart.
     pub blur_step: f32,
     pub kernel_size: i32,
 
-    // Emitters. Opacity 0 turns one off.
     pub crown_glow_opacity: f32,
-    // The light on the end of bots' antennas (antenna.rs).
     pub antenna_glow_opacity: f32,
-    // The flies minigame's prize (the golden fly): a circle of prize_glow_radius pixels behind it.
     pub prize_glow_opacity: f32,
     pub prize_glow_radius: f32,
     pub prize_glow_color: crate::config_types::ConfigColor,

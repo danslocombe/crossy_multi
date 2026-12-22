@@ -119,7 +119,6 @@ fn a_comment_only_cuts_its_own_line() {
     assert_eq!(*field::<usize>(&manager, "size"), 4);
 }
 
-// A file with no comments at all used to walk off the end of the buffer.
 #[test]
 fn a_file_without_comments_parses() {
     let ini = "[TestConfig]\nspeed = 2.0\ncount = 3\nsize = 4\n";
@@ -644,6 +643,5 @@ fn lines_that_fail_to_apply_are_marked() {
     assert!(values[0].failed);
     assert!(values[1].failed);
     assert!(!values[2].failed);
-    // A short ADSR used to index past the end of its parts.
     assert!(values[3].failed);
 }
