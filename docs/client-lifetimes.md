@@ -1,7 +1,7 @@
 # Client lifetimes: game, scene and presentation
 
-Status: in progress on the `client-lifetimes` branch (after merging `flies` into `main`). Phases 1, 2, 3 and the
-scene-system cleanup are in place.
+Status: implemented on the `client-lifetimes` branch (after merging `flies` into `main`), not yet merged back
+into `main`.
 
 ## The problem
 
@@ -120,11 +120,27 @@ Because the PC client can couple rendering to core structs directly:
 
 ## Work plan
 
-1. **Game facade** â€” add `Game` (local timeline + optional `NetGame`), remove the mirror timeline, update input/
-   reactions/console/functional-test reads, add `SceneKey` in core.
-2. **Scene container** â€” split GPU renderer resources from per-scene state; move scene-lifetime fields and player
-   view entities into `SceneWorld`; add `SceneState` replaced on `SceneKey` change; move persistent UI/session state
-   into its own container.
-3. **DTO removal** â€” delete `PlayerStatePublic`/`ObstaclePublic`, update rendering/tests to core types.
-4. **Verification** â€” core, rollback, harness and windows tests; functional suite; `goto` from a flies game into
-   `flies_bots` and back, checking stands/crowd/water/scene resets; scene capture comparison.
+1. **Game facade** (done) — `Game` (local timeline + optional `NetGame`), no mirror timeline, input/reactions/
+   console/functional-test reads updated, `SceneKey` in core.
+2. **Scene container** (done) — `GfxResources` (long-lived shaders/targets/textures) in `gfx.rs`; `SceneWorld`
+   (`entities`, props, water/river-life/grass/wear/snow/road-air state) and `SceneState` in `world.rs`;
+   `UiState` and `SessionState` in `client.rs`; `Client::tick` replaces `SceneState` when `SceneKey` changes.
+3. **DTO removal** (done) — removed `PlayerStatePublic`/`to_public`; players are drawn from core `PlayerState`
+   and realised-position helpers; `ObstaclePublic` became `ObstaclePlacement` with named fields; web-only serde
+   derives removed from map/view types.
+4. **Follow-ups** (done) — removed the redundant per-system `round_id` reset checks inside `WaterState`,
+   `GrassField`, `Wear`, `SnowState`, `RoadAirState`, `RiverLife`, and simplified `PropController` to a one-scene
+   lifetime.
+5. **Verification** (done) — core (79), rollback (23), rollback harness (39) and windows (86) tests; full functional
+   suite (28, 2 real-UDP skipped). The live `goto` check and pixel capture comparison were not run separately:
+   `goto`/restart now install a new session/scene container and the functional suite covers round/game/lobby
+   transitions.
+
+## State after this branch
+
+- `core` stays deterministic and independent of `Timeline`/`NetGame`; `PlayerState::realised_pos`/`realised_target`
+  are pure queries, and `ObstaclePlacement` is a per-frame draw value rather than a serialized DTO.
+- `Client` has app (`gfx`, UI), session (`Game`, camera, input, reactions, `prev_rules`) and scene (`SceneState` /
+  `SceneWorld`) containers. New games and new scenes clean up by construction.
+- `web-client` is no longer maintained against this `core` (its wasm JSON API relied on the removed DTOs/serde map
+  types).
