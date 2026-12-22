@@ -198,8 +198,8 @@ window) goes straight into a round once enough have joined instead: bots can't b
 whose join isn't committed yet (it would move a player nobody's drawing), and reports the slots whose join was
 turned away or whose player is gone, so their devices are free (a join waits for the slot's join frame to change,
 so one asked again while the session's stalled isn't taken as done: found by the harness); it also has the
-committed, predicted and view states. `NetGame` adds the socket or loopback, the fake lag, `net_outcomes`, and the
-status lines; nothing about drawing is in `NetPeer`. Players are drawn from the committed state (they appear once
+committed, predicted and view states. `NetGame` adds the socket or loopback, the fake lag and the status lines; nothing about drawing is in
+`NetPeer`. Players are drawn from the committed state (they appear once
 their join is committed); "one of mine" is `peer_of(id)` (hop drawing, speculative reactions). While a window's
 pause menu is open its session keeps going (its players standing still), so it doesn't stall the others.
 
@@ -231,8 +231,6 @@ roadtoads --net 1 --net-device pad0    # window B, pad 0
   - `net_stop <peer> [seconds]` (loopback): one of the bots' machines stops dead after a while, as if it crashed;
     the others wait the disconnect timeout, then it's removed.
   - `net_bot on|off`: a bot or this window's device drives its player (one person can watch, then play).
-  - `net_outcomes committed|predicted`, `net_hops constant|smooth|raw`: the presentation choices below, live.
-  - `--net-input-delay <frames>` (launch only): this window's presses apply that many frames later.
   An outside tool works too if it can affect loopback traffic.
 - A status line at the top of each window (F2 hides it; it's in `--screenshot` captures): the round trip to each
   peer, rollbacks and their mean depth in frames, stalls, `waiting for peer N`, `SESSION OVER`, `DESYNC`. The
@@ -246,16 +244,12 @@ roadtoads --net 1 --net-device pad0    # window B, pad 0
   but for a peer being removed. Shown as predicted, a toad in a car's path before we hear it hopped away dies
   and comes back, and the round it was ending flashes its winner up and goes on: with two players, 2-3 times a
   minute at 45-80ms ("round ends undone" below; in two windows of bots at 50ms, 2 in 90s against 0). From the
-  committed frame they're about one one-way trip late (3 frames at 50ms). `--net-predicted-outcomes` (or
-  `net_outcomes predicted`) shows them as predicted, to compare. The client logs `net: a rollback undid the end
-  of round N` and `net: a rollback undid PlayerId(n)'s death` when either happens. The harness checks the rule's
-  premise in every run: a committed frame's state must be the same when it's confirmed ("committed frames that
-  changed", a failure unless someone left).
-  - A death a rollback undoes anyway (predicted outcomes) is taken back: the player reappears and its corpse goes.
-    Before, the player stayed invisible for the round.
+  committed frame they're about one one-way trip late (3 frames at 50ms). The harness checks the rule's premise
+  in every run: a committed frame's state must be the same when it's confirmed ("committed frames that changed",
+  a failure unless someone left).
   - Other windows' players' hops arrive a one-way trip late (5/7 of the way through at 80ms). How they're drawn
-    (`windows/src/hop_drawing.rs`, `--net-hops` or `net_hops`):
-    - `constant` (the default): one rule for every player. A hop first seen `s` of the way through is drawn from
+    (`windows/src/hop_drawing.rs`):
+    - One rule for every networked player: a hop first seen `s` of the way through is drawn from
       `min(s, 1/2)` to its end at a steady speed, on screen for exactly its length from when it's seen. Past
       halfway a player counts as on the target (`MovingState::past_halfway`: `push` pushes them from it, a player
       hopping in behind isn't blocked), so the second half can be drawn late, even after the simulation has landed
@@ -280,13 +274,8 @@ roadtoads --net 1 --net-device pad0    # window B, pad 0
       (`ConstantHop::facing`; in a local game as the hop starts): pushes, hops straight up or down, and going back
       after an undone hop don't. Only as a hop starts, so a press the other way mid-hop isn't turned back. Local
       games' captures unchanged.
-    - `smooth`: other windows' late hops from where the player was to the target over the ticks left (at 100ms
-      a one-tick hop).
-    - `raw`: as simulated, jumping in partway.
-
     Two bot windows, release build, jitter a quarter of the delay, remote hops' drawn length in frames (a local
-    hop is 8, with its landing frame): `constant` 8 at 30, 60 and 100ms, a first-frame jump of at most half a tile;
-    `smooth` 1-4 at 60ms, 1-2 at 100ms; `raw` 2-4 at 60ms, 1 at 100ms (a whole tile's jump).
+    hop is 8, with its landing frame): 8 at 30, 60 and 100ms, a first-frame jump of at most half a tile.
 - `windows/tests/functional/test_net.py` plays the `net_loopback` scene (`start net`: a loopback game in test mode,
   hidden and 16 ticks a frame, deterministic; the JSON's `net` has the session's numbers), plain and at 60ms+20
   jitter with 3% loss, and checks it connects, keeps up, measures a sensible round trip, rolls back and never

@@ -38,11 +38,9 @@ Notes from the client lifetimes work: things to fix or keep in mind, not blocker
 - **Manual live verification not done:** automated core/rollback/harness/windows/functional tests pass, but a real
   `goto flies_bots` from a live flies game and scene-capture comparison were not run separately.
 
-## Note: "rollback undid the end of round" log in Client::tick
+## Note: predicted outcome and presentation hooks (done)
 
-Wins normally come from committed outcomes (`Client::committed()` / `NetGame::committed()`), which only move
-forward. The transition check (`RoundCooldown -> Round` for the same round) logs:
-- when `net_outcomes predicted` / `--net-predicted-outcomes` is on, because `NetGame::committed()` then returns the
-  predicted present, which a rollback can undo; and
-- in the rare case a peer removal changes a previously committed frame.
-It is diagnostic, not a normal path for committed outcomes. The comment there should say so.
+The `net_outcomes predicted` / `--net-predicted-outcomes`, `net_hops` / `--net-hops` (smooth/raw) and
+`--net-input-delay` hooks, plus the `RoundCooldown -> Round` rollback log in `Client::tick`, have been removed.
+`NetGame::committed()` always returns the committed frame; hops are drawn with the single constant-length rule for
+networked players; the rollback `SessionConfig.input_delay` remains available to the harness/tests only.

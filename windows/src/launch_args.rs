@@ -33,12 +33,6 @@
 //   --net-device <device>      Only this device joins in this window: arrows, wasd, pad0..pad3 (pads reach every
 //                              window on the PC; keys only the focused one). Default: any.
 //   --net-bot                  A bot joins this window's game at the start.
-//   --net-predicted-outcomes   Show who's alive, round ends and winners as predicted (they can be undone) instead
-//                              of once they're committed (a few frames later).
-//   --net-input-delay <frames> This window's presses apply this many frames later (others see them sooner).
-//   --net-hops <mode>          How hops are drawn (hop_drawing.rs): constant (default: every hop on screen for its
-//                              length, a late one's first half skipped and second half slowed), smooth (other
-//                              windows' late hops over the time they have left), raw (as they are). Live: net_hops.
 //   --net-delay-ms <ms>        Fake one-way latency on this window's link, both ways (so set it in one window:
 //   --net-jitter-ms <ms>       the round trip is twice it), plus up to this much more per message,
 //   --net-loss <0..1>          and this chance of losing each message. Live: net_lag, F3.
@@ -111,9 +105,6 @@ pub struct LaunchArgs {
     pub net_device: Option<String>,
     pub net_bot: bool,
     pub net_round: bool,
-    pub net_predicted_outcomes: bool,
-    pub net_hops: Option<String>,
-    pub net_input_delay: u32,
     pub net_delay_ms: u32,
     pub net_jitter_ms: u32,
     pub net_loss: f32,
@@ -227,20 +218,6 @@ impl LaunchArgs {
             else if arg.eq_ignore_ascii_case("--net-loopback") {
                 parsed.net_loopback = true;
             }
-            else if arg.eq_ignore_ascii_case("--net-predicted-outcomes") {
-                parsed.net_predicted_outcomes = true;
-            }
-            else if arg.eq_ignore_ascii_case("--net-hops") && next.is_some() {
-                parsed.net_hops = Some(next.unwrap().clone());
-                i += 1;
-            }
-            else if arg.eq_ignore_ascii_case("--net-input-delay") && next.is_some() {
-                match next.unwrap().parse::<u32>() {
-                    Ok(frames) if frames <= 8 => parsed.net_input_delay = frames,
-                    _ => println!("Expected 0 to 8 frames after --net-input-delay, got '{}'", next.unwrap()),
-                }
-                i += 1;
-            }
             else if arg.eq_ignore_ascii_case("--net-delay-ms") && next.is_some() {
                 parsed.net_delay_ms = parse_positive(arg, next.unwrap()).unwrap_or(0) as u32;
                 i += 1;
@@ -323,17 +300,6 @@ impl LaunchArgs {
             }
         };
 
-        let hops = match self.net_hops.as_deref() {
-            None => crate::hop_drawing::HopDrawing::Constant,
-            Some(mode) => match crate::hop_drawing::HopDrawing::parse(mode) {
-                Some(hops) => hops,
-                None => {
-                    println!("Expected --net-hops constant, smooth or raw, got '{}'", mode);
-                    return None;
-                }
-            },
-        };
-
         Some(crate::net_game::NetArgs {
             local_peer,
             peers,
@@ -342,9 +308,6 @@ impl LaunchArgs {
             loss : self.net_loss,
             bot : self.net_bot,
             round : self.net_round,
-            predicted_outcomes : self.net_predicted_outcomes,
-            hops,
-            input_delay : self.net_input_delay,
             device,
             loopback,
         })

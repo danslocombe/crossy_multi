@@ -331,7 +331,7 @@ impl Client {
                 args.local_peer, args.peers.len(), link, map_seed,
                 if args.round { "straight into a round once enough have joined" } else { "in the lobby" },
                 match args.device { Some(device) => format!(" ({:?} only)", device), None => String::new() }),
-            format!("net: {}. Console: net, net_lag, net_outage, net_bot, net_outcomes, net_hops. F2 status line, F3 lag presets.",
+            format!("net: {}. Console: net, net_lag, net_outage, net_bot. F2 status line, F3 lag presets.",
                 conditions),
         ];
         for line in lines.iter() {
@@ -346,7 +346,8 @@ impl Client {
     // state, the pad driving it (for rumble), an antenna if a bot drives it. net: in a networked game, this window's
     // peer and how hops are drawn (hop_drawing.rs). Entities go when their player's gone from the committed state
     // (Client::tick).
-    fn create_player_entities(&mut self, net: Option<(PeerId, crate::hop_drawing::HopDrawing)>) {
+    fn create_player_entities(&mut self) {
+        let online = self.session.game.is_online();
         let committed = self.session.game.committed();
         let map = self.session.game.map();
         for (id, state) in committed.player_states.iter() {
@@ -366,8 +367,8 @@ impl Client {
             player.skin = Skin::from_enum(state.skin);
             player.controller_id = controller_id;
             player.steam_controller_id = steam_controller_id;
-            if let Some((local_peer, hops)) = net {
-                player.hop_drawing = hops.for_player(crossy_rollback::peer_of(id) == local_peer);
+            if online {
+                player.constant_hops = true;
             }
             if state.bot {
                 player.antenna = Some(crate::antenna::Antenna::new(player.antenna_root(), player.x_flip));
@@ -500,14 +501,12 @@ impl Client {
         }
 
         let inputs = self.session.player_input_controller.tick(self.session.game.predicted(), self.session.game.map(), &mut self.scene.world.entities.players);
-        let mut net_players = None;
         if let Some(net) = self.session.game.net.as_mut() {
             let _b = crate::timed_block!("NetTick");
             // This window's players whose join was turned away, or who are gone: whatever drove them is free.
             for gone in net.tick(&inputs) {
                 self.session.player_input_controller.remove(*gone);
             }
-            net_players = Some((PeerId(net.local_peer as u8), net.args.hops));
         }
         if self.leave_lost_session() {
             return;
@@ -518,21 +517,11 @@ impl Client {
             // Whatever drove a player that's gone (left, drowned in the lobby, or turned away when full) is free.
             self.session.player_input_controller.unbind_missing(self.session.game.local.top_state());
         }
-        self.create_player_entities(net_players);
+        self.create_player_entities();
 
         let transitions = {
             StateTransition::new(&self.committed().rules_state.fst, &self.session.prev_rules)
         };
-
-        // Diagnostic: with net_outcomes predicted (or if a peer removal changes a previously committed frame), a
-        // round that was shown ending can go on again; normal committed outcomes don't roll back a win.
-        if self.session.game.is_online() {
-            if let (Some(CrossyRulesetFST::RoundCooldown(was)), CrossyRulesetFST::Round(now)) = (&self.session.prev_rules, &self.committed().rules_state.fst) {
-                if was.round_state.round_id == now.round_id {
-                    crate::console::info(&format!("net: a rollback undid the end of round {}", now.round_id));
-                }
-            }
-        }
 
         let view = self.session.game.view();
         let committed = self.session.game.committed();
@@ -578,7 +567,7 @@ impl Client {
         let scene_key = self.session.game.committed().rules_state.scene_key();
         if self.scene.key != scene_key {
             self.scene = SceneState::new(scene_key);
-            self.create_player_entities(net_players);
+            self.create_player_entities();
         }
 
         let view = self.session.game.view();

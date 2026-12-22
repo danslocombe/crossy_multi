@@ -2,7 +2,7 @@ use crossy_multi_core::{bot::{Bot, BotSearch}, crossy_ruleset::CrossyRulesetFST,
 use crossy_rollback::PeerId;
 use froggy_rand::FroggyRand;
 
-use crate::{audio, client::VisualEffects, console, diff, entities::{Bubble, Corpse, Crown, Entity, EntityContainer, EntityType, IsEntity}, hop_drawing::{ConstantHop, HopDrawing}, input::InputDevice, lerp_snap, sprites};
+use crate::{audio, client::VisualEffects, console, diff, entities::{Bubble, Corpse, Crown, Entity, EntityContainer, EntityType, IsEntity}, hop_drawing::ConstantHop, input::InputDevice, lerp_snap, sprites};
 
 #[derive(Debug)]
 pub struct PlayerLocal {
@@ -13,15 +13,9 @@ pub struct PlayerLocal {
     pub x_flip: bool,
     pub image_index: i32,
     pub buffered_input: Input,
-    // Networked games: how hops are drawn (hop_drawing.rs). Smooth: a hop first seen late (its input arrived after
-    // it started) is drawn from where the player was to the target over the ticks it has left, instead of jumping
-    // in partway. The hop being drawn: its start, ticks, and (to tell a new one) the target and ticks left last
-    // seen. Constant: constant_hop.
-    pub hop_drawing: HopDrawing,
-    pub hop_from: V2,
-    pub hop_ticks: f32,
-    pub hop_seen_target: V2,
-    pub hop_seen_remaining: u32,
+    // Networked games draw every hop as a constant-length hop (constant_hop, hop_drawing.rs); local games draw
+    // hops as the simulation has them.
+    pub constant_hops: bool,
     pub constant_hop: ConstantHop,
     pub created_crowns: bool,
     pub t : i32,
@@ -523,11 +517,7 @@ impl PlayerLocal {
             x_flip: false,
             image_index: 0,
             buffered_input: Input::None,
-            hop_drawing: HopDrawing::Raw,
-            hop_from: V2::default(),
-            hop_ticks: 0.0,
-            hop_seen_target: V2::default(),
-            hop_seen_remaining: 0,
+            constant_hops: false,
             constant_hop: ConstantHop::default(),
             created_crowns: false,
             t: 0,
@@ -606,7 +596,7 @@ impl PlayerLocal {
 
         // The hop being drawn, if any: where the player is along it, and how far through (for the sprite's frame).
         let mut drawn_hop: Option<(V2, f32)> = None;
-        if self.hop_drawing == HopDrawing::Constant {
+        if self.constant_hops {
             if self.constant_hop.tick(player_state, view.frame_id, from_v2, target_v2, self.pos) {
                 drawn_hop = Some((self.constant_hop.pos(), self.constant_hop.progress));
             }
@@ -619,35 +609,15 @@ impl PlayerLocal {
             let x1 = target_v2.x;
             let y1 = target_v2.y;
 
-            let mut x0 = x0;
-            let mut y0 = y0;
-            if self.hop_drawing == HopDrawing::Smooth {
-                // A new hop: not moving before, more ticks left than last time, or another target (a target on a
-                // log moves, but less than half a tile a tick).
-                let target = V2::new(x1, y1);
-                let new_hop = !self.moving
-                    || remaining > self.hop_seen_remaining
-                    || diff(target.y, self.hop_seen_target.y) > 0.5
-                    || diff(target.x, self.hop_seen_target.x) > 0.5;
-                if new_hop {
-                    self.hop_from = self.pos;
-                    self.hop_ticks = remaining.max(1) as f32;
-                }
-                self.hop_seen_target = target;
-                self.hop_seen_remaining = remaining;
-
-                x0 = self.hop_from.x;
-                y0 = self.hop_from.y;
-                lerp_t = 1.0 - remaining as f32 / self.hop_ticks;
-            }
-
+            let x0 = x0;
+            let y0 = y0;
             drawn_hop = Some((V2::new(x0 + lerp_t * (x1 - x0), y0 + lerp_t * (y1 - y0)), lerp_t));
         }
 
         // Facing: a player's own sideways hop turns them that way as it starts (pushes don't). Players whose input is
         // read here also turn on the press (update_inputs), before any hop and mid-hop; other windows' players only
         // turn this way.
-        let turn = if self.hop_drawing == HopDrawing::Constant {
+        let turn = if self.constant_hops {
             self.constant_hop.facing()
         }
         else if moving && crate::hop_drawing::remaining_move_ticks(player_state) == MOVE_TICKS && crate::hop_drawing::own_hop(player_state) {
@@ -670,7 +640,7 @@ impl PlayerLocal {
         }
         else {
             // Standing (constant length hops: or still hopping in the simulation, between drawn hops).
-            let (x0, y0) = if self.hop_drawing == HopDrawing::Constant {
+            let (x0, y0) = if self.constant_hops {
                 let p = crate::hop_drawing::sim_pos(player_state, from_v2, target_v2);
                 (p.x, p.y)
             }

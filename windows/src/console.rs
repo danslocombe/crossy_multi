@@ -86,8 +86,6 @@ pub fn init_console() {
         Command::new("net_outage", Box::new(do_net_outage)),
         Command::new("net_stop", Box::new(do_net_stop)),
         Command::new("net_bot", Box::new(do_net_bot)),
-        Command::new("net_outcomes", Box::new(do_net_outcomes)),
-        Command::new("net_hops", Box::new(do_net_hops)),
     ];
 
     let command_set = CommandSet {
@@ -112,14 +110,6 @@ pub fn init_console() {
             AutocompleteHandler {
                 name: "net_bot".to_owned(),
                 lambda: autocomplete_on_off,
-            },
-            AutocompleteHandler {
-                name: "net_outcomes".to_owned(),
-                lambda: autocomplete_net_outcomes,
-            },
-            AutocompleteHandler {
-                name: "net_hops".to_owned(),
-                lambda: autocomplete_net_hops,
             },
         ],
     };
@@ -287,14 +277,6 @@ fn autocomplete_on_off(args: &[&str]) -> Vec<String> {
     complete_from(&["on", "off"], args)
 }
 
-fn autocomplete_net_outcomes(args: &[&str]) -> Vec<String> {
-    complete_from(&["committed", "predicted"], args)
-}
-
-fn autocomplete_net_hops(args: &[&str]) -> Vec<String> {
-    complete_from(&["constant", "smooth", "raw"], args)
-}
-
 fn not_networked() {
     err!("Not a networked game: launch with --net 0 and --net 1 (or the net_local.bat script)");
 }
@@ -306,13 +288,10 @@ fn do_net(_args: &[&str], client: &mut Client) {
         return;
     };
     info!("{}", net.status_line());
-    info!("net: {}; input delay {} frames; outcomes shown {}; hops drawn {}; {} bots in this window",
+    info!("net: {}; {} bots in this window",
         net.conditions_text(),
-        net.args.input_delay,
-        if net.args.predicted_outcomes { "as predicted" } else { "once committed" },
-        net.args.hops.name(),
         client.session.player_input_controller.bots().len());
-    info!("net: net_lag <ms> [jitter ms] [loss %] | net_lag off | net_outage [seconds] | net_stop <peer> [seconds] (loopback) | net_bot on|off | net_outcomes committed|predicted | net_hops constant|smooth|raw | F2 status line | F3 lag presets");
+    info!("net: net_lag <ms> [jitter ms] [loss %] | net_lag off | net_outage [seconds] | net_stop <peer> [seconds] (loopback) | net_bot on|off | F2 status line | F3 lag presets");
 }
 
 // net_lag <ms> [jitter ms] [loss %]: fake one-way delay on this window's link, both ways. net_lag off.
@@ -450,48 +429,6 @@ fn do_net_bot(args: &[&str], client: &mut Client) {
         client.session.player_input_controller.unbind_bot(player, &mut client.scene.world.entities.players);
         info!("net: the bot's stopped driving {:?}", player);
     }
-}
-
-// net_outcomes committed|predicted: show who's alive, round ends and winners once they're committed, or as predicted
-// (NetGame::committed).
-fn do_net_outcomes(args: &[&str], client: &mut Client) {
-    let Some(net) = client.session.game.net.as_mut() else {
-        not_networked();
-        return;
-    };
-    match args.first() {
-        Some(arg) if arg.eq_ignore_ascii_case("committed") => net.args.predicted_outcomes = false,
-        Some(arg) if arg.eq_ignore_ascii_case("predicted") => net.args.predicted_outcomes = true,
-        _ => {
-            err!("Usage: net_outcomes committed|predicted");
-            return;
-        }
-    }
-    info!("net: outcomes (deaths, round ends, winners) shown {}", if net.args.predicted_outcomes { "as predicted" } else { "once committed" });
-}
-
-// net_hops constant|smooth|raw: how hops are drawn (hop_drawing.rs). constant: every hop on screen for its length (a
-// late one's first half skipped, its second half slowed); smooth: other windows' late hops over the ticks they
-// have left; raw: as they are, jumping in partway.
-fn do_net_hops(args: &[&str], client: &mut Client) {
-    let Some(net) = client.session.game.net.as_mut() else {
-        not_networked();
-        return;
-    };
-    let hops = match args.first() {
-        Some(arg) => crate::hop_drawing::HopDrawing::parse(arg),
-        None => None,
-    };
-    let Some(hops) = hops else {
-        err!("Usage: net_hops constant|smooth|raw");
-        return;
-    };
-    net.args.hops = hops;
-    for player in client.scene.world.entities.players.inner.iter_mut() {
-        player.hop_drawing = hops.for_player(net.is_local(player.player_id));
-        player.constant_hop.reset();
-    }
-    info!("net: hops drawn {}", hops.name());
 }
 
 fn autocomplete_skin(args: &[&str]) -> Vec<String> {

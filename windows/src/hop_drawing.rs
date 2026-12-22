@@ -1,7 +1,7 @@
 // How players' hops are drawn in a networked game, where another window's hop is first seen partway through (its
 // input arrived late) and a rollback can change or undo a hop already being drawn. See docs/rollback.md.
 //
-// Constant length hops (HopDrawing::Constant), one rule for every player: a hop first seen s of the way through
+// Constant length hops, one rule for every player: a hop first seen s of the way through
 // (0 to 1) is drawn from min(s, 1/2) to its end at a steady speed, on screen for exactly its length from when it's
 // seen. Past halfway a player counts as on the target (pushes push them from there), so drawing the second half
 // late, even after the simulation has landed them, doesn't misdraw anything a push depends on; before halfway the
@@ -14,47 +14,6 @@
 
 use crossy_multi_core::math::V2;
 use crossy_multi_core::player::{MoveState, PlayerState, MOVE_TICKS, PUSHED_MOVE_TICKS};
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum HopDrawing {
-    // As the simulation has them: a hop seen late jumps in partway.
-    Raw,
-    // Other windows' players: a hop seen late is drawn from where the player was over the ticks it has left.
-    Smooth,
-    // Every player: the rule above.
-    Constant,
-}
-
-impl HopDrawing {
-    pub fn parse(s: &str) -> Option<Self> {
-        if s.eq_ignore_ascii_case("raw") {
-            return Some(HopDrawing::Raw);
-        }
-        if s.eq_ignore_ascii_case("smooth") {
-            return Some(HopDrawing::Smooth);
-        }
-        if s.eq_ignore_ascii_case("constant") {
-            return Some(HopDrawing::Constant);
-        }
-        None
-    }
-
-    pub fn name(self) -> &'static str {
-        match self {
-            HopDrawing::Raw => "raw",
-            HopDrawing::Smooth => "smooth",
-            HopDrawing::Constant => "constant",
-        }
-    }
-
-    // What a player draws with in a networked game drawing hops this way: smoothing is only for other windows'.
-    pub fn for_player(self, is_local: bool) -> Self {
-        match self {
-            HopDrawing::Smooth if is_local => HopDrawing::Raw,
-            other => other,
-        }
-    }
-}
 
 // Further than this (in tiles, either way) is somewhere else: a log moves less than this a tick.
 const SAME_PLACE_TILES: f32 = 0.5;
@@ -125,7 +84,7 @@ fn within_a_hop(a: V2, b: V2) -> bool {
 // predicts at most a few frames past what it's heard, so a couple is plenty.
 const MAX_PATH: usize = 3;
 
-// A constant length hop being drawn (HopDrawing::Constant), in tiles, and the path the simulation has taken since.
+// A constant length hop being drawn, in tiles, and the path the simulation has taken since.
 #[derive(Debug, Default, Clone, Copy)]
 pub struct ConstantHop {
     // The simulation frame last seen: drawn hops move on as the simulation does (not while a session stalls).

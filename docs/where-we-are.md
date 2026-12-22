@@ -86,5 +86,4 @@ Toads in a walled arena fight over the golden fly with their tongues; whoever ho
 
 - The missing logs when river rows are on screen (`ducks.md`): not looked at; needs a seed or a way to make it happen.
 - Font: redraw `spr_font_small` (black outline, white fill, sized for the 160px screen).
-- `docs/todo.md`: re-record `recorded_3_0` (needs real play), the lobby river on the winner screen, drop `net_hops
-  smooth/raw`.
+- `docs/todo.md`: re-record `recorded_3_0` (needs real play), the lobby river on the winner screen.
