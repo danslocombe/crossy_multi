@@ -87,6 +87,9 @@ pub fn init_console() {
         Command::new("net_stop", Box::new(do_net_stop)),
         Command::new("net_bot", Box::new(do_net_bot)),
         Command::new("net_device", Box::new(do_net_device)),
+        Command::new("net_host", Box::new(do_net_host)),
+        Command::new("net_join", Box::new(do_net_join)),
+        Command::new("net_leave", Box::new(do_net_leave)),
     ];
 
     let command_set = CommandSet {
@@ -300,7 +303,7 @@ fn do_net(_args: &[&str], client: &mut Client) {
     info!("net: {}; {} bots in this window",
         net.conditions_text(),
         client.session.player_input_controller.bots().len());
-    info!("net: net_lag <ms> [jitter ms] [loss %] | net_lag off | net_outage [seconds] | net_stop <peer> [seconds] (loopback) | net_bot on|off | net_device any|arrows|wasd|pad0..pad3 | F2 status line | F3 lag presets");
+    info!("net: net_host [port] [advertise_addr] | net_join <addr:port> | net_leave | net_lag <ms> [jitter ms] [loss %] | net_lag off | net_outage [seconds] | net_stop <peer> [seconds] (loopback) | net_bot on|off | net_device any|arrows|wasd|pad0..pad3 | F2 status line | F3 lag presets");
 }
 
 // net_lag <ms> [jitter ms] [loss %]: fake one-way delay on this window's link, both ways. net_lag off.
@@ -481,6 +484,99 @@ fn do_net_device(args: &[&str], client: &mut Client) {
     else {
         info("net: any device joins in this window");
     }
+}
+
+// net_host [port] [advertise_addr]: promote the current local game to a networked host on UDP.
+fn do_net_host(args: &[&str], client: &mut Client) {
+    if args.len() > 2 {
+        err!("Usage: net_host [port] [advertise_addr]");
+        return;
+    }
+    let mut port : u16 = 7000;
+    if let Some(arg) = args.first() {
+        match arg.parse::<u16>() {
+            Ok(p) => port = p,
+            Err(_) => {
+                err!("Could not parse '{}' as a port", arg);
+                return;
+            }
+        }
+    }
+    let advertised = if let Some(arg) = args.get(1) {
+        match arg.parse::<std::net::SocketAddr>() {
+            Ok(addr) => addr,
+            Err(_) => {
+                err!("Could not parse '{}' as advertise_addr (ip:port)", arg);
+                return;
+            }
+        }
+    }
+    else {
+        std::net::SocketAddr::from(([127, 0, 0, 1], port))
+    };
+    let bind_addr = std::net::SocketAddr::from(([0, 0, 0, 0], port));
+    let socket = match std::net::UdpSocket::bind(bind_addr) {
+        Ok(socket) => socket,
+        Err(e) => {
+            err!("Could not bind {}: {}", bind_addr, e);
+            return;
+        }
+    };
+    if let Err(e) = socket.set_nonblocking(true) {
+        err!("Could not make the socket non-blocking: {}", e);
+        return;
+    }
+    match client.promote_to_net_host(socket, advertised) {
+        Ok(()) => {
+            info!("net: hosted; others can net_join {}", advertised);
+        }
+        Err(e) => {
+            err!("net_host: {}", e);
+        }
+    }
+}
+
+// net_join <addr:port>: start an async join handshake with a host.
+fn do_net_join(args: &[&str], client: &mut Client) {
+    if args.len() != 1 {
+        err!("Usage: net_join <addr:port>");
+        return;
+    }
+    let host_addr = match args[0].parse::<std::net::SocketAddr>() {
+        Ok(addr) => addr,
+        Err(_) => {
+            err!("Could not parse '{}' as addr:port", args[0]);
+            return;
+        }
+    };
+    let bind_addr = std::net::SocketAddr::from(([0, 0, 0, 0], 0));
+    let socket = match std::net::UdpSocket::bind(bind_addr) {
+        Ok(socket) => socket,
+        Err(e) => {
+            err!("Could not bind a client socket: {}", e);
+            return;
+        }
+    };
+    if let Err(e) = socket.set_nonblocking(true) {
+        err!("Could not make the socket non-blocking: {}", e);
+        return;
+    }
+    match client.begin_join_net(socket, host_addr) {
+        Ok(()) => {}
+        Err(e) => {
+            err!("net_join: {}", e);
+        }
+    }
+}
+
+fn do_net_leave(_args: &[&str], client: &mut Client) {
+    let pending = client.pending_net.is_some();
+    let online = client.session.game.net.is_some();
+    if !pending && !online {
+        err!("Not in a networked session or join");
+        return;
+    }
+    client.leave_net_session();
 }
 
 fn autocomplete_skin(args: &[&str]) -> Vec<String> {

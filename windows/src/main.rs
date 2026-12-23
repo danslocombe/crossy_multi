@@ -78,6 +78,7 @@ mod reflection;
 mod scene;
 mod bloom;
 mod water;
+mod net_control;
 mod net_game;
 mod net_loopback;
 mod reactions;

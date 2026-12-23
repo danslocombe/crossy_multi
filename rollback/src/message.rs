@@ -80,6 +80,7 @@ impl Message {
 //
 // Bump VERSION whenever this changes: messages from other versions are dropped.
 const VERSION : u8 = 4;
+pub const MESSAGE_VERSION : u8 = VERSION;
 
 const KIND_INPUTS : u8 = 0;
 const KIND_HELLO : u8 = 1;

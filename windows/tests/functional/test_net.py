@@ -85,13 +85,11 @@ class NetLoopback(unittest.TestCase):
         self.assertGreaterEqual(net["confirmed"], net["frame"] - 1, net)
         self.assertEqual(net["stalled"], 0, net)
 
-    def test_going_to_a_new_lobby_is_refused(self):
-        # A networked game's menu has no Lobby, and the console's lobby is refused: the run is the plain one, the
-        # same map.
-        plain = rt.run("net_loopback.rtt")
+    def test_going_to_a_new_lobby_leaves_the_session(self):
+        # Console lobby now leaves the session cleanly (sending Leave) and installs a local lobby.
         run = rt.run("net_loopback.rtt", extra_args=["-c", "lobby"], tag="lobby")
-        self.check_session(run)
-        self.assertEqual(run.data["map"], plain.data["map"])
+        self.assertIsNone(run.data["net"])
+        self.assertEqual(run.data["states"][-1]["state"], "Lobby")
 
     def test_two_players_in_one_window(self):
         # Players join by pressing, as many as a window has devices: here two, as peer 0's first two slots.

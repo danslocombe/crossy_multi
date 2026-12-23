@@ -48,6 +48,10 @@ pub struct Client {
     // Scene-lifetime state for the current SceneKey; replaced whole when the key changes.
     pub scene: SceneState,
 
+    // A runtime join handshake in progress, and transport close notices still being resent after leaving.
+    pub pending_net: Option<crate::net_game::PendingJoin>,
+    pub pending_close: Option<crate::net_game::PendingClose>,
+
     actor_controller: ActorController,
 
     bg_music: TitleBGMusic,
@@ -253,6 +257,8 @@ impl Client {
                 prev_rules: None,
             },
             scene: SceneState::new(scene_key),
+            pending_net: None,
+            pending_close: None,
             actor_controller,
             bg_music: TitleBGMusic::new(),
             frame_ring_buffer: RingBuffer::new_with_value(60 * 60, None),
@@ -340,29 +346,147 @@ impl Client {
         }
     }
 
-    // A networked game whose session is over for this window (the coordinator's gone: there's no host migration; or
-    // the coordinator removed this window) falls back to a new local game in the lobby, where its players join again
-    // by pressing. True if it did.
-    fn leave_lost_session(&mut self) -> bool {
-        let Some(net) = self.session.game.net.as_ref() else {
-            return false;
+    fn reset_for_network_change(&mut self, scene_key: crossy_multi_core::crossy_ruleset::SceneKey, reaction_start : Option<u32>) {
+        self.title_screen = None;
+        self.t_leave_title_screen = None;
+        self.pause = None;
+        self.session.player_input_controller = PlayerInputController::default();
+        self.session.reactions = crate::reactions::Reactions::new();
+        if let Some(frame) = reaction_start {
+            self.session.reactions.start_at(frame);
+        }
+        self.session.camera = Camera::new();
+        self.session.prev_rules = None;
+        self.ui.big_text_controller = Default::default();
+        self.actor_controller.reset();
+        self.scene = SceneState::new(scene_key);
+    }
+
+    // Promote the current local game to a runtime host: keep the scene/entities/bindings, clear overlays, and use the
+    // current state and seed as the session start.
+    pub fn promote_to_net_host(&mut self, socket: std::net::UdpSocket, advertised: std::net::SocketAddr) -> Result<(), String> {
+        if self.session.game.is_online() {
+            return Err("already in a networked game".to_owned());
+        }
+        if self.pending_net.is_some() {
+            return Err("a join is already in progress".to_owned());
+        }
+        let state = self.session.game.local.top_state().clone();
+        let seed = self.session.game.local.map().get_seed();
+        let net = crate::net_game::NetGame::start_host(socket, advertised, state, seed);
+        for player in self.scene.world.entities.players.inner.iter_mut() {
+            player.constant_hops = true;
+            player.constant_hop.reset();
+        }
+        self.title_screen = None;
+        self.t_leave_title_screen = None;
+        self.pause = None;
+        self.session.player_input_controller.peer = PeerId(0);
+        self.session.game.net = Some(net);
+        crate::console::info(&format!("net: hosting at {} (map seed {})", advertised, seed));
+        Ok(())
+    }
+
+    // Start an async join handshake. The session installs when Welcome arrives (tick_pending_connections).
+    pub fn begin_join_net(&mut self, socket: std::net::UdpSocket, host_addr: std::net::SocketAddr) -> Result<(), String> {
+        if self.session.game.is_online() {
+            return Err("already in a networked game; net_leave first".to_owned());
+        }
+        if self.pending_net.is_some() {
+            return Err("a join is already in progress".to_owned());
+        }
+        self.pending_net = Some(crate::net_game::PendingJoin::new(socket, host_addr));
+        crate::console::info(&format!("net: joining {}", host_addr));
+        Ok(())
+    }
+
+    fn install_joined_net(&mut self, pending: crate::net_game::PendingJoin) {
+        let net = match pending.into_net() {
+            Ok(net) => net,
+            Err(e) => {
+                crate::console::err(&format!("net: {}", e));
+                return;
+            }
         };
-        if !net.peer.session.is_removed() {
+        let scene_key = net.committed().rules_state.scene_key();
+        let welcome_frame = net.peer.session.welcome_frame();
+        let local_peer = net.local_peer;
+        self.reset_for_network_change(scene_key, Some(welcome_frame));
+        self.session.player_input_controller.peer = PeerId(local_peer as u8);
+        self.session.game.net = Some(net);
+        self.create_player_entities();
+        crate::console::info(&format!("net: joined as peer {}", local_peer));
+    }
+
+    fn tick_pending_connections(&mut self) {
+        let mut result = Ok(());
+        if let Some(pending) = self.pending_net.as_mut() {
+            result = pending.tick();
+        }
+        match result {
+            Ok(()) => {}
+            Err(e) => {
+                crate::console::err(&format!("net: {}", e));
+                self.pending_net = None;
+            }
+        }
+        let joined = match self.pending_net.as_ref() {
+            Some(pending) => pending.is_joined(),
+            None => false,
+        };
+        if joined {
+            if let Some(pending) = self.pending_net.take() {
+                self.install_joined_net(pending);
+            }
+        }
+        if let Some(pending) = self.pending_close.as_mut() {
+            if pending.tick() {
+                self.pending_close = None;
+            }
+        }
+    }
+
+    // Explicitly leave the networked session (or cancel a pending join), back to a local lobby.
+    pub fn leave_net_session(&mut self) {
+        if self.pending_net.take().is_some() {
+            crate::console::info("net: join cancelled");
+            return;
+        }
+        let Some(mut net) = self.session.game.net.take() else {
+            return;
+        };
+        let was_closed = net.is_closed();
+        if !was_closed {
+            net.send_leave();
+        }
+        self.pending_close = crate::net_game::PendingClose::from_net(net);
+        let config = GameConfig::default();
+        self.seed = crate::shitty_rand_seed();
+        self.session.game.replace_local(config, &self.seed);
+        let scene_key = self.session.game.committed().rules_state.scene_key();
+        self.reset_for_network_change(scene_key, None);
+        crate::console::info("net: left the session; back to a local lobby");
+    }
+
+    // A networked game whose session is over for this window (the coordinator's gone: there's no host migration; or
+    // the coordinator removed this window, or sent SessionClosed) falls back to a new local game in the lobby.
+    fn leave_lost_session(&mut self) -> bool {
+        let should_leave = match self.session.game.net.as_ref() {
+            Some(net) => net.peer.session.is_removed() || net.is_closed(),
+            None => false,
+        };
+        if !should_leave {
             return false;
         }
-
         crate::console::info("net: the session's over: back to a local lobby");
-        self.session.game.net = None;
-        self.goto_loby_seed(&crate::shitty_rand_seed(), Some(false));
+        self.leave_net_session();
         true
     }
 
-    // A new local game in the lobby. Not in a networked game: its session would carry on over the new local game (a
-    // different map from the simulation's, the controls lost), and leaving a session isn't built yet.
+    // A new local game in the lobby. If online, leaves the session first.
     pub fn goto_loby_seed(&mut self, seed: &str, bypass_lobby: Option<bool>) {
         if self.session.game.is_online() {
-            crate::console::err("Can't go to a new lobby in a networked game (leaving a session isn't built yet)");
-            return;
+            self.leave_net_session();
         }
 
         let mut config = self.session.game.local.top_state().rules_state.config.clone();
@@ -397,6 +521,7 @@ impl Client {
     pub fn tick(&mut self) {
         self.bg_music.tick();
         self.ui.visual_effects.tick();
+        self.tick_pending_connections();
 
         if let Some(pause) = self.pause.as_mut() {
             match pause.tick(&mut self.ui.visual_effects) {

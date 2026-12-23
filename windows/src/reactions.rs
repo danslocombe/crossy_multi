@@ -34,6 +34,8 @@ const KEY_PUSHED: u8 = 2;
 pub struct Reactions {
     cursor: ReactionCursor,
     fired: FiredKeys,
+    // Set on a join: suppress reactions until the session has caught up to this frame.
+    skip_until: Option<u32>,
 }
 
 impl Reactions {
@@ -41,7 +43,15 @@ impl Reactions {
         Self {
             cursor: ReactionCursor::new(0),
             fired: FiredKeys::new(),
+            skip_until: None,
         }
+    }
+
+    // A joined client starts reacting only after the host frame it joined at (no historical catch-up burst).
+    pub fn start_at(&mut self, frame: u32) {
+        self.cursor = ReactionCursor::new(frame);
+        self.fired = FiredKeys::new();
+        self.skip_until = Some(frame);
     }
 }
 
@@ -172,6 +182,18 @@ pub fn react(client: &mut Client) {
             timeline: &client.session.game.local,
         }, None),
     };
+
+    if let Some(target) = reactions.skip_until {
+        if frames.committed < target {
+            reactions.cursor = ReactionCursor::new(frames.committed);
+            reactions.fired = FiredKeys::new();
+            return;
+        }
+        reactions.cursor = ReactionCursor::new(frames.committed);
+        reactions.fired = FiredKeys::new();
+        reactions.skip_until = None;
+        return;
+    }
 
     // A new game (a new timeline) starts again from frame 0.
     if frames.committed < reactions.cursor.reacted_to() {
