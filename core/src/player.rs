@@ -4,7 +4,7 @@ use crate::player_id_map::PlayerIdMap;
 use crate::map::Map;
 use crate::game::*;
 use crate::skin::PlayerSkin;
-use crate::blocks::{ActiveBlockRegions, BlockPush, block_push_destination};
+use crate::blocks::{ActiveBlockRegions, BlockPush, PushedPlayer, PushedPlayerOutcome, block_push_destination, pushed_player_outcome};
 
 
 // Everything about one player, for as long as they're in the game: a player who leaves takes it all with them.
@@ -348,13 +348,36 @@ impl PlayerState {
         let new_pos = map.try_apply_input(ctx.frame_id, ctx.rules_state, &self.pos, input)?;
 
         // A block in the way: try to push it one tile in the hop direction. The block occupies the tile the player
-        // is hopping into, so there's no player push on this move.
+        // is hopping into, so there's no player push on this move. A stationary player in the block's destination
+        // is pushed on, killed in lava, or crushed if they have nowhere to go.
         if let Pos::Coord(coord) = new_pos {
             if let Some((block_id, block)) = ctx.blocks.block_at(coord) {
                 let destination = block_push_destination(
-                    block_id, block, input, self.id, ctx.frame_id, ctx.rules_state,
-                    ctx.player_states, ctx.blocks, map)?;
-                block_push = Some(BlockPush { id : block_id, by : self.id, destination });
+                    block_id, block, input, ctx.frame_id, ctx.rules_state, ctx.blocks, map)?;
+                let mut pushed_player = None;
+                for (other_id, other) in ctx.player_states.iter() {
+                    if other_id == self.id || other.play != PlayState::Playing {
+                        continue;
+                    }
+                    let at_destination = other.pos == Pos::Coord(destination);
+                    let moving_to_destination = match &other.move_state {
+                        MoveState::Moving(moving) => moving.target == Pos::Coord(destination),
+                        MoveState::Stationary => false,
+                    };
+                    if !at_destination && !moving_to_destination {
+                        continue;
+                    }
+                    if !at_destination || other.move_state != MoveState::Stationary {
+                        return None;
+                    }
+                    let def = map.block_region(block_id.round_id, block_id.region_index)?;
+                    let outcome = pushed_player_outcome(
+                        def, destination, input, ctx.frame_id, ctx.rules_state,
+                        ctx.player_states, ctx.blocks, map)?;
+                    pushed_player = Some(PushedPlayer { player : other_id, outcome });
+                    break;
+                }
+                block_push = Some(BlockPush { id : block_id, by : self.id, destination, pushed_player });
                 return Some((MovingState::with_push(new_pos, push_info), None, block_push));
             }
         }

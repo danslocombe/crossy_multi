@@ -60,6 +60,7 @@ pub fn init_console() {
         Command::new("arena", Box::new(do_arena)),
         Command::new("min_players", Box::new(do_set_min_players)),
         Command::new("invincible", Box::new(do_invincible)),
+        Command::new("block_stages", Box::new(do_block_stages)),
         Command::new("glitch", Box::new(do_glitch)),
         Command::new("perf_dump", Box::new(do_perf_dump)),
         Command::new("restart", Box::new(do_restart)),
@@ -111,6 +112,10 @@ pub fn init_console() {
             },
             AutocompleteHandler {
                 name: "net_bot".to_owned(),
+                lambda: autocomplete_on_off,
+            },
+            AutocompleteHandler {
+                name: "block_stages".to_owned(),
                 lambda: autocomplete_on_off,
             },
         ],
@@ -741,6 +746,24 @@ fn do_invincible(args: &[&str], client: &mut Client) {
     };
     timeline.top_state_mut_unsafe().rules_state.config.invincible = on;
     info!("Invincible {}", if on { "on" } else { "off" });
+}
+
+// block_stages [on|off]: generate the prototype block/lava stages in race rounds.
+fn do_block_stages(args : &[&str], client : &mut Client) {
+    let on = match args.first() {
+        None => true,
+        Some(&"on") | Some(&"true") => true,
+        Some(&"off") | Some(&"false") => false,
+        Some(other) => {
+            err!("Expected on or off, got '{}'", other);
+            return;
+        }
+    };
+    let Some(timeline) = local_timeline(&mut client.session.game, "block_stages") else {
+        return;
+    };
+    timeline.top_state_mut_unsafe().rules_state.config.block_stages = on;
+    info!("Block stages {}", if on { "on" } else { "off" });
 }
 
 // glitch <tear 0..1> [palette_scramble count]: trigger the glitch pass (torn bands, palette scramble), which

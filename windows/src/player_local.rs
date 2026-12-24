@@ -717,8 +717,8 @@ impl PlayerLocal {
         let corpse_pos = corpse_tile * 8.0;
 
         let drowned = match cause {
-            DeathCause::River | DeathCause::CarriedOff => true,
-            DeathCause::Car => false,
+            DeathCause::River | DeathCause::CarriedOff | DeathCause::Lava => true,
+            DeathCause::Car | DeathCause::Crushed => false,
             DeathCause::BelowScreen => {
                 let row = map.get_row(state.rules_state.fst.get_round_id(), current.y);
                 matches!(row.row_type, RowType::River(_) | RowType::LobbyRiver)

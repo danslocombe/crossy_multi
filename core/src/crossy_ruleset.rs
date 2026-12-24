@@ -4,6 +4,8 @@ use crate::game::{PlayerId, Pos, CoordPos, TICKS_PER_SECOND};
 use crate::player::{PlayerState, PlayState};
 use crate::player_id_map::PlayerIdMap;
 use crate::map::{Map, RowType};
+use crate::map::block_stage::BlockStageCell;
+use crate::blocks::ActiveBlockRegions;
 use crate::events::{DeathCause, Event};
 use crate::skin::{PlayerSkin, ALL_SKINS};
 use froggy_rand::FroggyRand;
@@ -33,6 +35,8 @@ pub struct GameConfig {
     // Dev only: nobody dies (no cars, rivers or falling off the screen) and nothing blocks (but the screen's edges),
     // so a scripted run can go on as long as it likes (profiling long rounds).
     pub invincible : bool,
+    // Prototype: generate block/lava stages in race rounds (off by default while they are being built/tuned).
+    pub block_stages : bool,
 }
 
 impl Default for GameConfig {
@@ -42,6 +46,7 @@ impl Default for GameConfig {
             minimum_players : 2,
             bypass_lobby: false,
             invincible: false,
+            block_stages: false,
         }
     }
 }
@@ -159,8 +164,8 @@ use CrossyRulesetFST::*;
 impl RulesState
 {
     // events: what happened, added to (see events.rs).
-    pub fn tick(&self, frame_id : u32, player_states : &mut PlayerIdMap<PlayerState>, map : &Map, events : &mut Vec<Event>) -> Self {
-        let new_fst = self.fst.tick(frame_id, player_states, map, &self.config, events);
+    pub fn tick(&self, frame_id : u32, player_states : &mut PlayerIdMap<PlayerState>, map : &Map, blocks : &ActiveBlockRegions, events : &mut Vec<Event>) -> Self {
+        let new_fst = self.fst.tick(frame_id, player_states, map, blocks, &self.config, events);
 
         if (self.fst.in_lobby() && !new_fst.in_lobby())
         {
@@ -194,7 +199,7 @@ impl CrossyRulesetFST
         }
     }
 
-    pub fn tick(&self, frame_id : u32, player_states : &mut PlayerIdMap<PlayerState>, map : &Map, game_config : &GameConfig, events : &mut Vec<Event>) -> Self {
+    pub fn tick(&self, frame_id : u32, player_states : &mut PlayerIdMap<PlayerState>, map : &Map, blocks : &ActiveBlockRegions, game_config : &GameConfig, events : &mut Vec<Event>) -> Self {
         match self {
             Lobby{time_with_all_players_in_ready_zone, raft_pos, switchers} => {
 
@@ -305,7 +310,7 @@ impl CrossyRulesetFST
                 new_state.screen_y = update_screen_y(new_state.screen_y, player_states);
 
                 if !game_config.invincible {
-                    kill_players(frame_id, new_state.round_id, map, player_states, new_state.screen_y, self, events);
+                    kill_players(frame_id, new_state.round_id, map, blocks, player_states, new_state.screen_y, self, events);
                 }
 
                 if (count_playing(player_states) < game_config.minimum_players as usize) {
@@ -326,7 +331,7 @@ impl CrossyRulesetFST
                 let mut new_state = state.clone();
                 new_state.round_state.screen_y = update_screen_y(new_state.round_state.screen_y, player_states);
                 if !game_config.invincible {
-                    kill_players(frame_id, state.round_state.round_id, map, player_states, new_state.round_state.screen_y, &self, events);
+                    kill_players(frame_id, state.round_state.round_id, map, blocks, player_states, new_state.round_state.screen_y, &self, events);
                 }
 
                 match state.remaining_ticks.checked_sub(1) {
@@ -581,13 +586,13 @@ fn update_screen_y(mut screen_y : i32, player_states : &PlayerIdMap<PlayerState>
 }
 
 // Whether the rules kill this player this tick (kill_cause). Only reads, so bots can ask about future ticks.
-pub fn should_kill(frame_id : u32, round_id : u8, map : &Map, player_state : &PlayerState, screen_y : i32, ruleset_fst: &CrossyRulesetFST) -> bool {
-    kill_cause(frame_id, round_id, map, player_state, screen_y, ruleset_fst).is_some()
+pub fn should_kill(frame_id : u32, round_id : u8, map : &Map, blocks : &ActiveBlockRegions, player_state : &PlayerState, screen_y : i32, ruleset_fst: &CrossyRulesetFST) -> bool {
+    kill_cause(frame_id, round_id, map, blocks, player_state, screen_y, ruleset_fst).is_some()
 }
 
-// Why the rules kill this player this tick, if they do: in a river, hit by a car (at where they're hopping to, to be
-// generous), carried off the screen on a log, or fallen off the bottom of the screen.
-pub fn kill_cause(frame_id : u32, round_id : u8, map : &Map, player_state : &PlayerState, screen_y : i32, ruleset_fst: &CrossyRulesetFST) -> Option<DeathCause> {
+// Why the rules kill this player this tick, if they do: in a river or unfilled lava, hit by a car (at where they're
+// hopping to, to be generous), carried off the screen on a log, or fallen off the bottom of the screen.
+pub fn kill_cause(frame_id : u32, round_id : u8, map : &Map, blocks : &ActiveBlockRegions, player_state : &PlayerState, screen_y : i32, ruleset_fst: &CrossyRulesetFST) -> Option<DeathCause> {
     // TODO also check position you are moving to
     //if let Stationary = player_state.move_state {
         match &player_state.pos {
@@ -600,6 +605,11 @@ pub fn kill_cause(frame_id : u32, round_id : u8, map : &Map, player_state : &Pla
                 let row = map.get_row(round_id, y);
                 if let RowType::River(_) = row.row_type {
                     return Some(DeathCause::River);
+                }
+                if let Some(BlockStageCell::Lava) = map.block_stage_cell(round_id, *coord_pos) {
+                    if !blocks.has_bridge_at(*coord_pos) {
+                        return Some(DeathCause::Lava);
+                    }
                 }
 
                 let mut coord_pos_to_check_car_collision = *coord_pos;
@@ -633,14 +643,14 @@ pub fn kill_cause(frame_id : u32, round_id : u8, map : &Map, player_state : &Pla
     //}
 }
 
-fn kill_players(frame_id : u32, round_id : u8, map : &Map, player_states : &mut PlayerIdMap<PlayerState>, screen_y : i32, ruleset_fst: &CrossyRulesetFST, events : &mut Vec<Event>) {
+fn kill_players(frame_id : u32, round_id : u8, map : &Map, blocks : &ActiveBlockRegions, player_states : &mut PlayerIdMap<PlayerState>, screen_y : i32, ruleset_fst: &CrossyRulesetFST, events : &mut Vec<Event>) {
     for id in player_states.valid_ids() {
         let player_state = player_states.get_mut(id).unwrap();
         if player_state.play != PlayState::Playing {
             continue;
         }
 
-        if let Some(cause) = kill_cause(frame_id, round_id, map, player_state, screen_y, ruleset_fst) {
+        if let Some(cause) = kill_cause(frame_id, round_id, map, blocks, player_state, screen_y, ruleset_fst) {
             debug_log!("Killing {:?} at {:?}", id, player_state.pos);
             player_state.play = PlayState::Out;
             events.push(Event::Death { player : id, cause });

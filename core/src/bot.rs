@@ -1415,7 +1415,7 @@ fn step_tick(world : &World, node : &Node, input : Input, stepped_ticks : &mut u
     let y = next.player.pos.get_y_grid();
     next.screen_y = next.screen_y.min(y - SCREEN_Y_BUFFER);
     if !rules_state.config.invincible {
-        if should_kill(frame_id, world.round_id, world.map, &next.player, next.screen_y, &rules_state.fst) {
+        if should_kill(frame_id, world.round_id, world.map, &world.state.blocks, &next.player, next.screen_y, &rules_state.fst) {
             return None;
         }
         if world.params.car_margin_tiles > 0.0 && too_close_to_car(world, &next.player, frame_id) {
@@ -1520,7 +1520,7 @@ fn push_kills(world : &World, push : &crate::player::Push, ctx : &StepContext, t
     // A push is shorter than a hop; this bounds it whatever happens.
     for _ in 0..(4 * HOP_TICKS + world.params.kill_window_ticks) {
         let frame_id = tick_frame(world, t);
-        if should_kill(frame_id, world.round_id, world.map, &victim, screen_y, &rules_state.fst) {
+        if should_kill(frame_id, world.round_id, world.map, &world.state.blocks, &victim, screen_y, &rules_state.fst) {
             return true;
         }
 

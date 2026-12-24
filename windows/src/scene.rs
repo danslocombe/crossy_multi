@@ -49,7 +49,7 @@ pub struct Scene {
 }
 
 // The events a mark can be on: the types the test JSON reports.
-pub const MARK_EVENTS: [&str; 16] = ["state", "title_left", "join", "leave", "hop", "slide", "push", "block_push", "death", "round_won", "game_won", "skin", "fly", "prize", "yank", "overtime"];
+pub const MARK_EVENTS: [&str; 17] = ["state", "title_left", "join", "leave", "hop", "slide", "push", "block_push", "block_bridged", "death", "round_won", "game_won", "skin", "fly", "prize", "yank", "overtime"];
 
 pub fn load(path: &str) -> Result<Scene, String> {
     match std::fs::read_to_string(path) {

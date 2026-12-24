@@ -1272,6 +1272,26 @@ DISCONNECTED",
                     raylib_sys::DrawRectangle(x * 8, y * 8, 8, 8, col);
                 }
 
+                if let RowType::BlockStage(descr) = &row.row_type {
+                    use crossy_multi_core::map::block_stage::BlockStageCell;
+                    for x in 0..20 {
+                        match descr.cells.cell(x) {
+                            BlockStageCell::Wall => {
+                                sprites::draw("block", 0, x as f32 * 8.0, y as f32 * 8.0);
+                            }
+                            BlockStageCell::NoBlock => {
+                                let col = lerp_color_rgba(*colors.grass_1, BLACK, 0.35);
+                                raylib_sys::DrawRectangle(x * 8, y * 8, 8, 8, col);
+                            }
+                            BlockStageCell::Lava => {
+                                raylib_sys::DrawRectangle(x * 8, y * 8, 8, 8, ORANGE);
+                                raylib_sys::DrawRectangle(x * 8 + 2, y * 8 + 2, 4, 4, RED);
+                            }
+                            BlockStageCell::Floor => {},
+                        }
+                    }
+                }
+
                 if let RowType::Road(descr) = &row.row_type {
                     self.draw_road_markings(round_id, y, descr.inverted);
                 }

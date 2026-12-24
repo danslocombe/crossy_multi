@@ -20,6 +20,8 @@ pub enum Event {
     Pushed { player : PlayerId, by : PlayerId, from : Pos, to : Pos },
     // A player's hop push starts pushing a block from `from` towards `to` (blocks.rs).
     BlockPushed { block : BlockId, by : PlayerId, from : CoordPos, to : CoordPos },
+    // A block landed in lava and became a bridge there.
+    BlockBridged { block : BlockId, at : CoordPos },
     Death { player : PlayerId, cause : DeathCause },
     // A player joins the game (in a round they're out of it until the next).
     Joined { player : PlayerId },
@@ -64,4 +66,8 @@ pub enum DeathCause {
     CarriedOff,
     // Fallen too far below the bottom of the screen.
     BelowScreen,
+    // Hopped or was pushed into unfilled lava in a block stage.
+    Lava,
+    // Pushed by a block into a wall, another block, another player or the stage edge.
+    Crushed,
 }

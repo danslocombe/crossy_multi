@@ -366,3 +366,21 @@ similar to `IcyGraph`.
   `Success` and has at least one block/lava; stepwise vs at-once map generation stays identical.
 - Functional scene crossing a block stage in a round (once a stable seed/stage exists) and a rollback harness case
   with blocks/bridges/chain pushes.
+
+
+## Stage implementation status
+
+Built (prototype, behind `GameConfig::block_stages`, off by default; console `block_stages on` in a local game):
+
+- `core/src/map/block_stage.rs`: `BlockStageCell` / `BlockStageDescr` rows, a region-registered stage generator
+  with the state-graph verifier (`verify_stage_graph`), and tests for the verifier, generated stages and runtime
+  mechanics in `core/src/map/block_stage/tests.rs`.
+- `RowType::BlockStage` and `Map::block_stage_cell`; `MapRound::generate_to_y` adds a stage branch when
+  `block_stages` is on, registers its `BlockRegionDef`, and narrows the path wall width above it.
+- `BlockSlot` supports `BlockMoveState::Bridge` for a block consumed into lava; `BlockBridged` event; landing on an
+  unfilled `Lava` turns a moving block into a bridge.
+- `DeathCause::Lava` (walking or being pushed into unfilled lava) and `DeathCause::Crushed` (block pushes a player
+  into a wall/outside stage/block/another player, single victim only). Direct player-player pushes into walls are
+  still blocked.
+- Client draws placeholder stage tiles (wall sprite, NoBlock tint, orange/red lava) and bridges/blocks from the view.
+- Rollback `VERSION` bumped to 5; no new network message fields (all state is in `GameState`).

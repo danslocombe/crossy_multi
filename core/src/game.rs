@@ -7,7 +7,7 @@ use crate::player_id_map::PlayerIdMap;
 use crate::crossy_ruleset::{RulesState, GameConfig};
 
 use crate::player::*;
-use crate::events::Event;
+use crate::events::{DeathCause, Event};
 use crate::skin::PlayerSkin;
 use froggy_rand::FroggyRand;
 
@@ -401,7 +401,7 @@ impl GameState {
         // Blocks: sync the active regions to the simulation's screen/round, then advance blocks already moving
         // before players step (a push started this tick isn't shortened by this tick).
         self.blocks.sync_to_band(map, &self.rules_state);
-        self.blocks.tick_moving();
+        self.blocks.tick_moving(map, &self.rules_state, events);
 
         self.player_inputs = player_inputs.unwrap_or_default();
         self.join_and_leave(events);
@@ -427,6 +427,35 @@ impl GameState {
             if let Some(block_push) = block_push {
                 if let Some(from) = self.blocks.start_push(block_push.id, block_push.destination) {
                     events.push(Event::BlockPushed { block : block_push.id, by : block_push.by, from, to : block_push.destination });
+
+                    if let Some(pushed) = block_push.pushed_player {
+                        let before = *self.get_player(pushed.player).unwrap();
+                        if before.play == PlayState::Playing {
+                            match pushed.outcome {
+                                crate::blocks::PushedPlayerOutcome::Crush => {
+                                    let mut dead = before;
+                                    dead.play = PlayState::Out;
+                                    self.set_player_state(pushed.player, dead);
+                                    events.push(Event::Death { player : pushed.player, cause : DeathCause::Crushed });
+                                }
+                                crate::blocks::PushedPlayerOutcome::Push(target) => {
+                                    let mut pushed_state = before;
+                                    let mut push_info = PushInfo::empty_at_frame(self.frame_id);
+                                    push_info.pushed_by = Some(block_push.by);
+                                    let mut moving = MovingState::with_push(Pos::Coord(target), push_info);
+                                    moving.remaining_ticks = PUSHED_MOVE_TICKS;
+                                    pushed_state.move_state = MoveState::Moving(moving);
+                                    self.set_player_state(pushed.player, pushed_state);
+                                    events.push(Event::Pushed {
+                                        player : pushed.player,
+                                        by : block_push.by,
+                                        from : before.pos,
+                                        to : Pos::Coord(target),
+                                    });
+                                }
+                            }
+                        }
+                    }
                 }
             }
 
@@ -442,7 +471,7 @@ impl GameState {
             }
         }
 
-        self.rules_state = self.rules_state.tick(self.frame_id, &mut self.player_states, map, events);
+        self.rules_state = self.rules_state.tick(self.frame_id, &mut self.player_states, map, &self.blocks, events);
 
         // A round change can change the round id or the screen band: sync the new round's regions (and drop old).
         self.blocks.sync_to_band(map, &self.rules_state);

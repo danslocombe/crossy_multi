@@ -76,7 +76,7 @@ impl Message {
 // NEVER is sent as 0, other frames as frame + 1, where a frame can be NEVER.
 //
 // Bump VERSION whenever this changes: messages from other versions are dropped.
-const VERSION : u8 = 4;
+const VERSION : u8 = 5;
 
 const KIND_INPUTS : u8 = 0;
 const KIND_HELLO : u8 = 1;

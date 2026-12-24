@@ -751,6 +751,8 @@ fn death_cause_name(cause: DeathCause) -> &'static str {
         DeathCause::River => "river",
         DeathCause::CarriedOff => "log",
         DeathCause::BelowScreen => "screen",
+        DeathCause::Lava => "lava",
+        DeathCause::Crushed => "crushed",
     }
 }
 
@@ -799,6 +801,9 @@ fn event_json(event: &Event, tick: i64, client: &Client, controllers: usize, pre
         Event::BlockPushed { block, by, from, to } => {
             let controller = event_controller(client, controllers, prev, *by);
             Some(json!({ "tick": tick, "type": "block_push", "by": controller, "block": [block.round_id, block.region_index, block.slot], "from": [from.x, from.y], "to": [to.x, to.y] }))
+        }
+        Event::BlockBridged { block, at } => {
+            Some(json!({ "tick": tick, "type": "block_bridged", "block": [block.round_id, block.region_index, block.slot], "at": [at.x, at.y] }))
         }
         Event::Death { player, cause } => {
             let controller = event_controller(client, controllers, prev, *player)?;

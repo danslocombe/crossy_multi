@@ -72,6 +72,7 @@ fn policy(event: &Event, local_peer: Option<PeerId>) -> Policy {
         // A push we didn't know about can save a toad, and a round that seemed over can go on. A new player is shown
         // only once their join is committed (everything about them is final then).
         Event::BlockPushed { .. }
+        | Event::BlockBridged { .. }
         | Event::Slide { .. }
         | Event::Death { .. }
         | Event::Joined { .. }
@@ -192,6 +193,9 @@ fn react_to_event(frame: &Frame, event: &Event, effects: &mut Effects) {
             rumble(effects, *player);
         }
         Event::BlockPushed { .. } => {
+            audio::play("push");
+        }
+        Event::BlockBridged { .. } => {
             audio::play("push");
         }
         Event::Death { player, cause } => react_to_death(frame, *player, *cause, effects),

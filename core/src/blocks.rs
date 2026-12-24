@@ -1,10 +1,10 @@
 use serde::{Deserialize, Serialize};
 
 use crate::game::{CoordPos, Input, PlayerId, Pos};
-use crate::map::{BlockRegionDef, Map};
+use crate::map::{BlockRegionDef, Map, block_stage::BlockStageCell};
 use crate::player::PlayState;
 use crate::player_id_map::PlayerIdMap;
-use crate::{crossy_ruleset::RulesState, player::PlayerState};
+use crate::{crossy_ruleset::RulesState, player::PlayerState, events::Event};
 
 // Pushable blocks (docs/pushable-blocks.md): fixed map regions, each with a fixed maximum of blocks that must stay
 // inside the region. Only regions in the active band around the screen are in GameState; offscreen regions are
@@ -55,6 +55,8 @@ pub struct BlockId {
 pub enum BlockMoveState {
     Stationary,
     Moving { remaining_ticks : u32, target : CoordPos },
+    // A block consumed into lava: this slot is now a bridge at pos (safe walkable tile, no longer a block).
+    Bridge,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -69,17 +71,24 @@ impl BlockSlot {
     }
 
     pub fn occupies(&self, pos : CoordPos) -> bool {
+        if matches!(self.move_state, BlockMoveState::Bridge) {
+            return false;
+        }
         if self.pos == pos {
             return true;
         }
         match self.move_state {
-            BlockMoveState::Stationary => false,
+            BlockMoveState::Stationary | BlockMoveState::Bridge => false,
             BlockMoveState::Moving { target, .. } => target == pos,
         }
     }
 
     pub fn is_moving(&self) -> bool {
         matches!(self.move_state, BlockMoveState::Moving { .. })
+    }
+
+    pub fn is_bridge(&self) -> bool {
+        matches!(self.move_state, BlockMoveState::Bridge)
     }
 }
 
@@ -207,9 +216,26 @@ impl ActiveBlockRegions {
         None
     }
 
+    pub fn has_bridge_at(&self, pos : CoordPos) -> bool {
+        for region in self.regions.iter() {
+            let Some(region) = region else {
+                continue;
+            };
+            for slot in 0..region.block_count as usize {
+                let block = region.blocks[slot];
+                if block.is_bridge() && block.pos == pos {
+                    return true;
+                }
+            }
+        }
+        false
+    }
+
     // Advances blocks that are already moving. Does not decrement a block started this tick (called before players
-    // move). Blocks that reach the end of their move land on their target.
-    pub fn tick_moving(&mut self) {
+    // move). A block landing on an unfilled Lava cell becomes a bridge there.
+    pub fn tick_moving(&mut self, map : &Map, rules_state : &RulesState, events : &mut Vec<Event>) {
+        let snapshot = *self;
+        let round_id = rules_state.fst.get_round_id();
         for region in self.regions.iter_mut() {
             let Some(region) = region else {
                 continue;
@@ -225,7 +251,18 @@ impl ActiveBlockRegions {
                     }
                     None => {
                         block.pos = target;
-                        block.move_state = BlockMoveState::Stationary;
+                        let new_bridge = map.block_stage_cell(round_id, target) == Some(BlockStageCell::Lava)
+                            && !snapshot.has_bridge_at(target);
+                        if new_bridge {
+                            block.move_state = BlockMoveState::Bridge;
+                            events.push(Event::BlockBridged {
+                                block : BlockId { round_id : region.round_id, region_index : region.region_index, slot : slot as u8 },
+                                at : target,
+                            });
+                        }
+                        else {
+                            block.move_state = BlockMoveState::Stationary;
+                        }
                     }
                 }
             }
@@ -307,28 +344,41 @@ fn region_ref(slot : &Option<ActiveBlockRegion>) -> Option<&ActiveBlockRegion> {
 #[cfg(test)]
 mod tests;
 
-// What a player's hop starts: a block pushed, if any.
+#[derive(Debug, Clone, Copy)]
+pub enum PushedPlayerOutcome {
+    // The victim is pushed to this tile (it may be Lava: they die on arrival unless it is bridged).
+    Push(CoordPos),
+    // The victim has nowhere to go: crushed by the block.
+    Crush,
+}
+
+#[derive(Debug, Clone, Copy)]
+pub struct PushedPlayer {
+    pub player : PlayerId,
+    pub outcome : PushedPlayerOutcome,
+}
+
+// What a player's hop starts: a block pushed, and a player the block pushes on, if any.
 #[derive(Debug, Clone, Copy)]
 pub struct BlockPush {
     pub id : BlockId,
     pub by : PlayerId,
     pub destination : CoordPos,
+    pub pushed_player : Option<PushedPlayer>,
 }
 
-// Whether a block can be pushed in dir, returning its destination. Reads players and blocks from the step context's
-// owning state; kept here as a free function so StepContext and blocks don't depend on each other's fields.
+// Whether a block can be pushed in dir, returning its destination (ignoring players, which player.rs handles for
+// the two-stage push). Stage cells restrict destinations: Floor/bridge/Lava allowed, Wall/NoBlock blocked.
 pub fn block_push_destination(
     id : BlockId,
     block : BlockSlot,
     dir : Input,
-    pusher : PlayerId,
     frame_id : u32,
     rules_state : &RulesState,
-    player_states : &PlayerIdMap<PlayerState>,
     blocks : &ActiveBlockRegions,
     map : &Map,
 ) -> Option<CoordPos> {
-    if block.is_moving() {
+    if block.is_moving() || block.is_bridge() {
         return None;
     }
 
@@ -337,24 +387,70 @@ pub fn block_push_destination(
     if !def.bounds.contains(destination) {
         return None;
     }
-    if map.block_solid(frame_id, rules_state, destination) {
+    let round_id = rules_state.fst.get_round_id();
+    if let Some(cell) = map.block_stage_cell(round_id, destination) {
+        match cell {
+            BlockStageCell::Wall | BlockStageCell::NoBlock => return None,
+            BlockStageCell::Floor | BlockStageCell::Lava => {},
+        }
+    }
+    else if map.block_solid(frame_id, rules_state, destination) {
         return None;
     }
     if blocks.block_id_at(destination).is_some() {
         return None;
     }
-    for (other_id, player) in player_states.iter() {
-        if other_id == pusher || player.play != PlayState::Playing {
+    Some(destination)
+}
+
+// What happens to a stationary Playing victim of a block being pushed in dir: pushed on, killed in lava (handled on
+// landing), or crushed if there is nowhere valid to go. None means the block push itself is blocked.
+pub fn pushed_player_outcome(
+    def : &BlockRegionDef,
+    victim_pos : CoordPos,
+    dir : Input,
+    frame_id : u32,
+    rules_state : &RulesState,
+    player_states : &PlayerIdMap<PlayerState>,
+    blocks : &ActiveBlockRegions,
+    map : &Map,
+) -> Option<PushedPlayerOutcome> {
+    let round_id = rules_state.fst.get_round_id();
+    let target = victim_pos.apply_input(dir);
+    let stage = map.block_stage_cell(round_id, victim_pos).is_some();
+
+    // Another block or another Playing player in the way: this crushed the single victim (no further chain).
+    if blocks.block_id_at(target).is_some() {
+        return Some(PushedPlayerOutcome::Crush);
+    }
+    for (_, player) in player_states.iter() {
+        if player.play != PlayState::Playing {
             continue;
         }
-        if player.pos == Pos::Coord(destination) {
-            return None;
+        if player.pos == Pos::Coord(target) {
+            return Some(PushedPlayerOutcome::Crush);
         }
         if let crate::player::MoveState::Moving(moving) = &player.move_state {
-            if moving.target == Pos::Coord(destination) {
-                return None;
+            if moving.target == Pos::Coord(target) {
+                return Some(PushedPlayerOutcome::Crush);
             }
         }
     }
-    Some(destination)
+
+    if stage {
+        match map.block_stage_cell(round_id, target) {
+            None | Some(BlockStageCell::Wall) => return Some(PushedPlayerOutcome::Crush),
+            Some(BlockStageCell::Floor) | Some(BlockStageCell::NoBlock) | Some(BlockStageCell::Lava) => {
+                return Some(PushedPlayerOutcome::Push(target));
+            }
+        }
+    }
+
+    if !def.bounds.contains(target) {
+        return None;
+    }
+    if map.block_solid(frame_id, rules_state, target) {
+        return Some(PushedPlayerOutcome::Crush);
+    }
+    Some(PushedPlayerOutcome::Push(target))
 }

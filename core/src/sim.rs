@@ -42,7 +42,8 @@ impl Sim {
     // above the state's screen for anything to read until the next tick. See map::GENERATE_AHEAD_ROWS. Map rows depend
     // only on the seed, round and row, so going back to an earlier state (a rollback) needs nothing from the map.
     fn generate_map_ahead(&mut self) {
-        self.map.generate_ahead(self.state.get_round_id(), self.state.rules_state.fst.get_screen_y());
+        let block_stages = self.state.rules_state.config.block_stages;
+        self.map.generate_ahead_with_stages(self.state.get_round_id(), self.state.rules_state.fst.get_screen_y(), block_stages);
     }
 }
 

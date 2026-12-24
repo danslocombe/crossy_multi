@@ -1,6 +1,7 @@
 use std::hash::Hash;
 
 use icy::IcyDescr;
+use block_stage::BlockStageCell;
 use froggy_rand::FroggyRand;
 
 pub mod road;
@@ -8,6 +9,7 @@ pub mod river;
 pub mod obstacle_row;
 pub mod bushes;
 pub mod icy;
+pub mod block_stage;
 pub mod arena;
 
 #[cfg(test)]
@@ -55,6 +57,8 @@ pub enum RowType {
   LobbyMain,
   LobbyRiverBankLower,
   IcyRow(IcyDescr),
+  // A pushable block / lava / wall stage (block_stage.rs).
+  BlockStage(block_stage::BlockStageDescr),
   // The flies minigame's arena (flies.rs): grass, with blocks where `blocks` has a bit set (bit x for column x).
   Arena { blocks : u32 },
 }
@@ -204,6 +208,18 @@ impl Map {
         None
     }
 
+    // The static cell of a block stage at pos, or None if that row isn't a block stage row (or isn't generated).
+    pub fn block_stage_cell(&self, round_id : u8, pos : CoordPos) -> Option<BlockStageCell> {
+        if pos.x < 0 || pos.x >= SCREEN_SIZE {
+            return Some(BlockStageCell::Wall);
+        }
+        let map_row = self.try_map_row(round_id, pos.y)?;
+        match &map_row.row.row_type {
+            RowType::BlockStage(descr) => Some(descr.cells.cell(pos.x)),
+            _ => None,
+        }
+    }
+
     // Whether a tile is solid for a block push: the map's rows, without Map::solid's dev invincible bypass.
     pub fn block_solid(&self, frame_id : u32, rule_state : &RulesState, pos : CoordPos) -> bool {
         if pos.x < 0 || pos.x >= SCREEN_SIZE {
@@ -229,12 +245,17 @@ impl Map {
     // Generates round_id (and any rounds before it) up to GENERATE_AHEAD_ROWS above screen_y. Rows only depend on
     // the seed, the round and the rows below them, so when this runs doesn't change what's generated.
     pub fn generate_ahead(&mut self, round_id : u8, screen_y : i32) {
+        self.generate_ahead_with_stages(round_id, screen_y, false);
+    }
+
+    // As generate_ahead, with the prototype block/lava stage generator on or off.
+    pub fn generate_ahead_with_stages(&mut self, round_id : u8, screen_y : i32, block_stages : bool) {
         if round_id == ARENA_ROUND_ID {
             if self.arena.is_none() {
                 self.arena = Some(MapRound::new_arena(self.seed, &self.arena_layout));
             }
             if let Some(arena) = self.arena.as_mut() {
-                arena.generate_to_y(RowId::from_y(screen_y - GENERATE_AHEAD_ROWS));
+                arena.generate_to_y(RowId::from_y(screen_y - GENERATE_AHEAD_ROWS), block_stages);
             }
             return;
         }
@@ -244,7 +265,7 @@ impl Map {
             self.rounds.push(MapRound::new(self.seed, rid));
         }
 
-        self.rounds[round_id as usize].generate_to_y(RowId::from_y(screen_y - GENERATE_AHEAD_ROWS));
+        self.rounds[round_id as usize].generate_to_y(RowId::from_y(screen_y - GENERATE_AHEAD_ROWS), block_stages);
     }
 
     // The row at y, or None if it isn't generated (or is below the bottom of the level).
@@ -596,7 +617,7 @@ impl MapRound {
         }
     }
 
-    fn generate_to_y(&mut self, row_id_target : RowId) {
+    fn generate_to_y(&mut self, row_id_target : RowId, block_stages : bool) {
         if self.round_id == ARENA_ROUND_ID {
             while self.next_row_id().0 <= row_id_target.0 {
                 self.push_row(RowType::Arena { blocks : ARENA_ALL_BLOCKS }, RowObstacles::None);
@@ -624,17 +645,16 @@ impl MapRound {
                 // No ice straight after a river or more ice: a section's puzzle is checked stopping on a row below and
                 // above it, and you'd slide from one section straight into the next.
                 let prev_was_icy = match self.rows.last() {
-                    Some(map_row) => matches!(map_row.row.row_type, RowType::River(_) | RowType::IcyRow(_)),
+                    Some(map_row) => matches!(map_row.row.row_type, RowType::River(_) | RowType::IcyRow(_) | RowType::BlockStage(_)),
                     None => false,
                 };
+                let mut entry_open = [true; SCREEN_SIZE as usize];
+                if let Some(below) = self.rows.last() {
+                    entry_open = open_columns(&below.row);
+                }
                 if !prev_was_icy && rng.gen_unit("feature_type") < 0.15
                 {
                     // The puzzle has to be solvable entering from the open columns of the row below.
-                    let mut entry_open = [true; SCREEN_SIZE as usize];
-                    if let Some(below) = self.rows.last() {
-                        entry_open = open_columns(&below.row);
-                    }
-
                     let mut icy_rows = Vec::new();
                     if icy::try_gen_icy_section(rng, row_id, &entry_open, &mut icy_rows)
                     {
@@ -647,6 +667,30 @@ impl MapRound {
                         // And leaving it upwards anywhere: the walls of the path above are no wider than the ice's
                         // (the next path row's walls are this, plus or minus one).
                         self.gen_state_wall_width = self.gen_state_wall_width.min(icy::ICE_WALL_WIDTH - 1);
+                        continue;
+                    }
+                    else {
+                        self.push_row(RowType::Path {
+                            wall_width : self.gen_state_wall_width as u32,
+                        }, RowObstacles::None);
+                        continue;
+                    }
+                }
+                else if block_stages && !prev_was_icy && rng.gen_unit("feature_type_stage") < 0.15
+                {
+                    let mut stage_rows = Vec::new();
+                    let mut stage_regions = Vec::new();
+                    if block_stage::try_gen_block_stage(rng, row_id, &entry_open, &mut stage_rows, &mut stage_regions)
+                    {
+                        for row in stage_rows {
+                            debug_assert!(row.row_id.0 == self.next_row_id().0);
+                            self.push_row(row.row_type, RowObstacles::None);
+                        }
+                        for mut def in stage_regions {
+                            def.index = self.block_regions.len() as u16;
+                            self.block_regions.push(def);
+                        }
+                        self.gen_state_wall_width = self.gen_state_wall_width.min(block_stage::BLOCK_STAGE_WALL_WIDTH - 1);
                         continue;
                     }
                     else {
@@ -748,6 +792,7 @@ fn open_columns(row : &Row) -> [bool; SCREEN_SIZE as usize] {
             RowType::Path { wall_width } => !outside_walls(x, *wall_width as i32),
             RowType::Bushes(descr) => !outside_walls(x, descr.path_descr.wall_width as i32),
             RowType::IcyRow(descr) => !(outside_walls(x, descr.path_descr.wall_width as i32) || descr.blocks.get(x)),
+            RowType::BlockStage(descr) => matches!(descr.cells.cell(x), BlockStageCell::Floor | BlockStageCell::NoBlock),
             RowType::StartingBarrier | RowType::Stands => !outside_walls(x, STANDS_WIDTH),
             _ => true,
         };
@@ -777,6 +822,9 @@ impl Row {
                 // @Perf
                 //let hydrated = descr.hydrate();
                 outside_walls(x, descr.path_descr.wall_width as i32) || descr.blocks.get(x)
+            }
+            RowType::BlockStage(descr) => {
+                descr.cells.cell(x) == BlockStageCell::Wall
             }
             RowType::Bushes(s) => {
                 outside_walls(x, s.path_descr.wall_width as i32)
