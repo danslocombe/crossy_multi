@@ -1,0 +1,9 @@
+# A block/lava stage on the first screen (goto blocks). block_stages is a prototype flag, enabled before the race map
+# is generated; start_round runs after it so the stage generation sees it on.
+seed blocks12
+ticks 600
+controllers 2
+start lobby
+command block_stages on
+command start_round 2
+mark go 1

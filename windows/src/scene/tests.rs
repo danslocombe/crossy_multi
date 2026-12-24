@@ -110,6 +110,7 @@ enum Feature {
     River,
     Road,
     Ice,
+    BlockStage,
 }
 
 // The start line is row 12 on round 1; the first screen goes up to row 0.
@@ -120,6 +121,7 @@ fn feature(row_type: &RowType) -> Option<Feature> {
         RowType::River(_) => Some(Feature::River),
         RowType::Road(_) => Some(Feature::Road),
         RowType::IcyRow(_) => Some(Feature::Ice),
+        RowType::BlockStage(_) => Some(Feature::BlockStage),
         _ => None,
     }
 }
@@ -153,6 +155,23 @@ fn place_scenes_start_with_their_feature() {
     assert_eq!(ice, Feature::Ice);
     let (river, _) = first_feature("rivers").unwrap();
     assert_eq!(river, Feature::River);
+}
+
+#[test]
+fn blocks_scene_has_a_stage_on_the_first_screen() {
+    let scene = load(&scene_path("blocks")).unwrap();
+    let mut map = Map::new(&scene.seed);
+    map.generate_ahead_with_stages(1, 0, true);
+    let mut y = FIRST_ROW_ABOVE_START;
+    let mut found = None;
+    while y >= 0 {
+        if feature(&map.get_row(1, y).row_type) == Some(Feature::BlockStage) {
+            found = Some(y);
+            break;
+        }
+        y -= 1;
+    }
+    assert!(found.is_some(), "blocks (seed '{}') has no block stage on the first screen", scene.seed);
 }
 
 #[test]

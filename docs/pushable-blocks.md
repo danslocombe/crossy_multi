@@ -384,3 +384,5 @@ Built (prototype, behind `GameConfig::block_stages`, off by default; console `bl
   still blocked.
 - Client draws placeholder stage tiles (wall sprite, NoBlock tint, orange/red lava) and bridges/blocks from the view.
 - Rollback `VERSION` bumped to 5; no new network message fields (all state is in `GameState`).
+- Scene `blocks` (`goto blocks`) starts round 1 with `block_stages` on, on a seed whose first screen has a stage
+  (`seed blocks12`).
