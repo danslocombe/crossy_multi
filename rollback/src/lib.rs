@@ -25,7 +25,7 @@ pub mod net_peer;
 pub use input::{frame_player_inputs, peer_of, player_id, player_inputs, PeerId, PeerInput, PeerLife, RosterEvent, COORDINATOR, MAX_LOCAL_PLAYERS, MAX_PEERS, NEVER};
 pub use timeline::Timeline;
 pub use checksum::{checksum, encode_state, decode_state};
-pub use message::{Inputs, Message, Welcome};
+pub use message::{Inputs, Message, Welcome, MESSAGE_VERSION};
 pub use reactions::{FiredKeys, ReactionCursor, ReactionKey};
 pub use session::{Session, SessionConfig, SessionStats, UpdateResult, Desync, ConfirmedInputs};
 pub use net_peer::NetPeer;

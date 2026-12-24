@@ -1,8 +1,6 @@
 """A whole game, start to finish: rounds, the winner screen, back to the lobby.
 
-Played by a bot (bot_game.rtt) for now: the recording of real play this used to replay (recorded_3_0) no longer
-works since players join through core (they appear somewhere else), and is to be re-recorded (docs/todo.md). The
-recording's test is in git (windows/tests/functional/test_recorded.py before the players plan's step 2).
+Played by a bot (bot_game.rtt) for now; the recording of real play (recorded_3_0) is to be re-recorded (docs/todo.md).
 """
 
 import unittest

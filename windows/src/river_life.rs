@@ -19,9 +19,6 @@ use crate::{config_types::ConfigColor, grass::GrassStalk, rope::RopeWorld, water
 pub struct RiverLifeConfig {
     pub enabled: bool,
 
-    // Fish: up to fish_max_per_row per river row, each there with fish_chance. Wander at fish_speed (pixels per
-    // tick), turning by up to fish_turn radians a tick; dart away at fish_flee_speed from splashes within
-    // fish_flee_radius, slowing by fish_flee_decay a tick. Now and then rise to the surface (a small ripple).
     pub fish_max_per_row: i32,
     pub fish_chance: f32,
     pub fish_speed: f32,
@@ -34,9 +31,6 @@ pub struct RiverLifeConfig {
     pub fish_color: ConfigColor,
     pub fish_opacity: f32,
 
-    // Water striders: up to strider_max_per_row per river row, each there with strider_chance. Still, then a skate
-    // (with strider_skate_chance a tick) at strider_skate_speed, slowing by strider_friction a tick, leaving a ripple.
-    // Skate away from splashes within strider_flee_radius.
     pub strider_max_per_row: i32,
     pub strider_chance: f32,
     pub strider_skate_chance: f32,
@@ -48,12 +42,6 @@ pub struct RiverLifeConfig {
     pub strider_opacity: f32,
 
 
-    // Weeds on the riverbed: long ribbons (rope stalks, grass.rs) in the underwater layer, lying along the current
-    // and waving. Up to weed_tufts_per_row clumps per river row, each there with weed_chance, of weed_stalks ribbons
-    // spread weed_spread pixels; rooted weed_root_px (from, to) below the row's top, and at least weed_min_depth_px
-    // below the river's top so they keep clear of the reflection band.
-    // Each is weed_length pixels long, skewed towards the short end by weed_length_skew (1 as the range gives, 3
-    // mostly short with a few long), in ropes of about weed_segment_len.
     pub weed_tufts_per_row: i32,
     pub weed_chance: f32,
     pub weed_stalks: FroggyGenArgs,
@@ -63,17 +51,11 @@ pub struct RiverLifeConfig {
     pub weed_segment_len: f32,
     pub weed_root_px: FroggyGenArgs,
     pub weed_min_depth_px: f32,
-    // Rest direction: weed_lie pixels downstream for each pixel up the screen (0 standing, 3 nearly lying along the
-    // current; still water picks a way per row), turned by up to weed_angle_jitter radians per ribbon. Held there by
-    // a push of weed_stand along it, weed_stand_falloff times less each node along. Velocity kept per tick.
     pub weed_lie: f32,
     pub weed_angle_jitter: f32,
     pub weed_stand: f32,
     pub weed_stand_falloff: f32,
     pub weed_drag: f32,
-    // Moved by the water: pixels a tick per unit of its slope, downhill; a wave travelling root to tip, a sideways
-    // push of weed_wave_amp pixels a tick, every weed_wave_period ticks, weed_wave_length pixels from crest to
-    // crest along the ribbon; and a shove from splashes within weed_splash_radius.
     pub weed_water_push: f32,
     pub weed_wave_amp: f32,
     pub weed_wave_period: f32,
@@ -82,7 +64,6 @@ pub struct RiverLifeConfig {
     pub weed_splash_radius: f32,
     pub weed_color: ConfigColor,
     pub weed_tip_color: ConfigColor,
-    // Blended over the riverbed at this opacity (overlapping stalks build up).
     pub weed_opacity: f32,
 }
 

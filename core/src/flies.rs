@@ -43,37 +43,24 @@ pub const COUNTDOWN_TICKS : u32 = 3 * TICKS_PER_SECOND;
 #[derive(Debug, FieldsInspect)]
 pub struct FliesConfig {
     pub game_ticks : u32,
-    // How long results show.
     pub end_ticks : u32,
 
-    // Flies about at once, tiles tried a tick for a new one, and how far (in steps) a new one must be from every toad.
     pub fly_count : usize,
     pub spawn_tries : u32,
     pub spawn_min_distance : i32,
-    // A fly's step to a neighbouring tile takes fly_step_ticks; it waits fly_wait_min_ticks to fly_wait_max_ticks
-    // between steps.
     pub fly_step_ticks : u32,
     pub fly_wait_min_ticks : u32,
     pub fly_wait_max_ticks : u32,
 
-    // The tongue: how far it reaches with no flies eaten and at most.
     pub base_reach : i32,
     pub max_reach : i32,
-    // How it goes out once it has a target in reach while standing still: it reaches tile n at
-    // tongue_step_ticks * n ^ tongue_step_exponent after acquiring it (1: a tile every tongue_step_ticks; below 1 it
-    // speeds up as it goes out): tongue_tile_ticks. It goes out once a stop: at full reach it stays out for
-    // tongue_hold_ticks, then goes back in, and once it's back in (that way, or after catching something) it stays in
-    // till they've moved. A tongue acquired the moment they land starts as if from tongue_move_delay_ticks after the
-    // hop's press (a hop is HOP_TICKS, 8), so it may be out some way already.
     pub tongue_step_ticks : u32,
     pub tongue_step_exponent : f32,
     pub tongue_hold_ticks : u32,
     pub tongue_move_delay_ticks : u32,
 
-    // A yank's move to the end, however far.
     pub yank_ticks : u32,
 
-    // How long a toad that's taken the prize keeps it whatever happens.
     pub prize_grace_ticks : u32,
 }
 

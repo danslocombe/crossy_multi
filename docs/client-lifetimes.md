@@ -26,7 +26,9 @@ Everything client-side belongs to one of three lifetimes:
    buffer, global animation clock, `VisualEffects` (a flash or shake runs on over whatever's replaced under it).
 2. **Session/game** — one installed game: the `Game` source, input bindings/bots, reaction cursor/fired keys,
    camera and transition state (`prev_rules`). Survives rounds; replaced only when a new game is installed (`goto`,
-   `new`, going online, returning to a local lobby after losing a net session), always by `Client::install_session`.
+   `new`, going online, returning to a local lobby after losing a net session), always by `Client::install_session`,
+   which tells a networked game's other machines that this one's gone. Hosting (`Client::promote_to_net_host`) isn't a
+   new game: the session's `Game` goes from `Local` to `Online` where it is, and the rest stays.
    `BigTextController` (in `UiState`) and the title's actors (`actor_controller`) aren't in `SessionState`, but
    `install_session` makes them afresh too.
 3. **Scene/round** — one `SceneKey`: props/crowd/foliage entities, cars and logs entities, bubbles/corpses/dust/

@@ -7,7 +7,7 @@ use crate::input::{PeerId, PeerInput, PeerLife, RosterEvent, MAX_LOCAL_PLAYERS, 
 pub enum Message {
     Inputs(Inputs),
     // A machine asking the coordinator to join the session.
-    Hello { from : PeerId },
+    Hello { from : PeerId, incarnation : u32 },
     // The coordinator's answer: everything a joining machine needs to start.
     Welcome(Welcome),
 }
@@ -16,6 +16,7 @@ pub enum Message {
 #[derive(Debug, Clone, PartialEq)]
 pub struct Inputs {
     pub from : PeerId,
+    pub incarnation : u32,
 
     // The sender's clock (its update count, from 1) when it sent this, and the latest clock it has from the
     // recipient (0 for none) with how many updates ago it got it: the recipient's round trip is its clock now, less
@@ -49,10 +50,12 @@ pub struct Inputs {
 #[derive(Debug, Clone, PartialEq)]
 pub struct Welcome {
     pub from : PeerId,
+    pub from_incarnation : u32,
     pub to : PeerId,
+    pub to_incarnation : u32,
     // The coordinator's frame when it sent this (the joiner catches up towards it).
     pub frame : u32,
-    pub lives : [PeerLife; MAX_PEERS],
+    pub lives : [Vec<PeerLife>; MAX_PEERS],
     // A confirmed state (encode_state) to start from: its frame is final for every peer.
     pub state : Vec<u8>,
     // inputs[peer]: that peer's inputs from the state's frame + 1 on, as far as the coordinator has them.
@@ -63,7 +66,7 @@ impl Message {
     pub fn from(&self) -> PeerId {
         match self {
             Message::Inputs(inputs) => inputs.from,
-            Message::Hello { from } => *from,
+            Message::Hello { from, .. } => *from,
             Message::Welcome(welcome) => welcome.from,
         }
     }
@@ -76,7 +79,8 @@ impl Message {
 // NEVER is sent as 0, other frames as frame + 1, where a frame can be NEVER.
 //
 // Bump VERSION whenever this changes: messages from other versions are dropped.
-const VERSION : u8 = 3;
+const VERSION : u8 = 4;
+pub const MESSAGE_VERSION : u8 = VERSION;
 
 const KIND_INPUTS : u8 = 0;
 const KIND_HELLO : u8 = 1;
@@ -98,6 +102,7 @@ impl Message {
             Message::Inputs(m) => {
                 out.push(KIND_INPUTS);
                 out.push(m.from.0);
+                write_varint(out, m.incarnation as u64);
                 write_varint(out, m.sent_at as u64);
                 write_varint(out, m.echo as u64);
                 write_varint(out, m.echo_age as u64);
@@ -118,19 +123,26 @@ impl Message {
                     out.extend_from_slice(&m.checksum.to_le_bytes());
                 }
             }
-            Message::Hello { from } => {
+            Message::Hello { from, incarnation } => {
                 out.push(KIND_HELLO);
                 out.push(from.0);
+                write_varint(out, *incarnation as u64);
             }
             Message::Welcome(w) => {
                 out.push(KIND_WELCOME);
                 out.push(w.from.0);
                 out.push(w.to.0);
+                write_varint(out, w.from_incarnation as u64);
+                write_varint(out, w.to_incarnation as u64);
                 write_varint(out, w.frame as u64);
-                for life in w.lives.iter() {
-                    write_frame(out, life.from);
-                    write_frame(out, life.until);
-                    write_frame(out, life.leave_frame);
+                for slot_lives in w.lives.iter() {
+                    write_varint(out, slot_lives.len() as u64);
+                    for life in slot_lives.iter() {
+                        write_varint(out, life.incarnation as u64);
+                        write_frame(out, life.from);
+                        write_frame(out, life.until);
+                        write_frame(out, life.leave_frame);
+                    }
                 }
                 write_varint(out, w.state.len() as u64);
                 out.extend_from_slice(&w.state);
@@ -155,6 +167,7 @@ impl Message {
         let message = match r.byte()? {
             KIND_INPUTS => {
                 let from = r.peer()?;
+                let incarnation = r.u32()?;
                 let sent_at = r.u32()?;
                 let echo = r.u32()?;
                 let echo_age = r.u32()?;
@@ -175,6 +188,7 @@ impl Message {
                 }
                 Message::Inputs(Inputs {
                     from,
+                    incarnation,
                     sent_at,
                     echo,
                     echo_age,
@@ -189,18 +203,31 @@ impl Message {
                     checksum,
                 })
             }
-            KIND_HELLO => Message::Hello { from : r.peer()? },
+            KIND_HELLO => {
+                let from = r.peer()?;
+                let incarnation = r.u32()?;
+                Message::Hello { from, incarnation }
+            }
             KIND_WELCOME => {
                 let from = r.peer()?;
                 let to = r.peer()?;
+                let from_incarnation = r.u32()?;
+                let to_incarnation = r.u32()?;
                 let frame = r.u32()?;
-                let mut lives = [PeerLife::ABSENT; MAX_PEERS];
-                for i in 0..MAX_PEERS {
-                    lives[i] = PeerLife {
-                        from : r.frame()?,
-                        until : r.frame()?,
-                        leave_frame : r.frame()?,
-                    };
+                let mut lives : [Vec<PeerLife>; MAX_PEERS] = Default::default();
+                for slot_lives in lives.iter_mut() {
+                    let count = r.varint()? as usize;
+                    if count > r.bytes.len() - r.at {
+                        return None;
+                    }
+                    for _ in 0..count {
+                        slot_lives.push(PeerLife {
+                            incarnation : r.u32()?,
+                            from : r.frame()?,
+                            until : r.frame()?,
+                            leave_frame : r.frame()?,
+                        });
+                    }
                 }
                 let state_len = r.varint()? as usize;
                 let state = r.take(state_len)?.to_vec();
@@ -212,7 +239,7 @@ impl Message {
                 for _ in 0..peer_count {
                     inputs.push(r.inputs()?);
                 }
-                Message::Welcome(Welcome { from, to, frame, lives, state, inputs })
+                Message::Welcome(Welcome { from, from_incarnation, to, to_incarnation, frame, lives, state, inputs })
             }
             _ => return None,
         };
@@ -254,14 +281,16 @@ fn write_input(out : &mut Vec<u8>, input : &PeerInput) {
     write_varint(out, packed);
 
     match input.event {
-        Some(RosterEvent::AddPeer { peer, from_frame }) => {
+        Some(RosterEvent::AddPeer { peer, incarnation, from_frame }) => {
             out.push(EVENT_ADD_PEER);
             out.push(peer.0);
+            write_varint(out, incarnation as u64);
             write_varint(out, from_frame as u64);
         }
-        Some(RosterEvent::RemovePeer { peer, last_frame, leave_frame }) => {
+        Some(RosterEvent::RemovePeer { peer, incarnation, last_frame, leave_frame }) => {
             out.push(EVENT_REMOVE_PEER);
             out.push(peer.0);
+            write_varint(out, incarnation as u64);
             write_varint(out, last_frame as u64);
             write_varint(out, leave_frame as u64);
         }
@@ -400,8 +429,8 @@ impl<'a> Reader<'a> {
             let kind = self.byte()?;
             let peer = self.peer()?;
             input.event = match kind {
-                EVENT_ADD_PEER => Some(RosterEvent::AddPeer { peer, from_frame : self.u32()? }),
-                EVENT_REMOVE_PEER => Some(RosterEvent::RemovePeer { peer, last_frame : self.u32()?, leave_frame : self.u32()? }),
+                EVENT_ADD_PEER => Some(RosterEvent::AddPeer { peer, incarnation : self.u32()?, from_frame : self.u32()? }),
+                EVENT_REMOVE_PEER => Some(RosterEvent::RemovePeer { peer, incarnation : self.u32()?, last_frame : self.u32()?, leave_frame : self.u32()? }),
                 _ => return None,
             };
         }

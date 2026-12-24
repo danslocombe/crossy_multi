@@ -9,10 +9,8 @@ use froggy_rand::FroggyGenArgs;
 
 #[derive(Debug, FieldsInspect)]
 pub struct BotConfig {
-    // Draw each bot's plan (set bot_debug).
     pub debug_view: bool,
 
-    // Playing like a person.
     pub hop_gap: FroggyGenArgs,
     pub hazard_hop_gap: FroggyGenArgs,
     pub hurry_cost: f32,
@@ -22,20 +20,17 @@ pub struct BotConfig {
     pub mistake_chance: f32,
     pub mistake_max_ticks: i32,
 
-    // Aggression and defence (scores in ticks).
     pub kill_reward: f32,
     pub kill_window_ticks: i32,
     pub hunt_range_tiles: i32,
     pub threat_per_tick: f32,
     pub threat_reach_per_tick: f32,
 
-    // Hopping about in the countdown before a round.
     pub fidget_chance: f32,
     pub fidget_up: f32,
     pub fidget_side: f32,
     pub fidget_down: f32,
 
-    // The search.
     pub horizon_ticks: i32,
     pub node_budget: usize,
     pub tick_budget: u32,
@@ -43,7 +38,6 @@ pub struct BotConfig {
     pub safe_wait_ticks: i32,
     pub h_weight_percent: i32,
 
-    // Scores, in ticks.
     pub exposure_per_tick: f32,
     pub bottom_per_tick: f32,
     pub bottom_rows: i32,

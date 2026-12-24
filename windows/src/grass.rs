@@ -14,20 +14,12 @@ use froggy_rand::{FroggyGenArgs, FroggyRand};
 
 use crate::{config_types::ConfigColor, entities::Car, player_local::PlayerLocal, rope::{NodeType, RopeWorld}};
 
-// Grass patches on path rows: clumps of stalks that wave in a rolling breeze, part round players, flatten where they
-// land and get swept by passing cars.
 #[derive(Debug, Default, FieldsInspect)]
 pub struct GrassConfig {
     pub enabled: bool,
 
-    // Up to patches_per_row patches on each path row, each there with patch_chance, patch_width pixels across. A
-    // patch is bushes: fan_density per pixel of width, bunched towards the middle, rooted root_px below the row's
-    // top. Each bush is fan_stalks stalks from one root, fanned evenly across fan_spread radians either side of
-    // straight up (each turned by up to fan_jitter), the outer ones shorter by fan_taper (0 none, 1 nothing at the
-    // edge).
     pub patches_per_row: i32,
     pub patch_chance: f32,
-    // The same in the flies arena's room.
     pub arena_patch_chance: f32,
     pub patch_width: FroggyGenArgs,
     pub fan_density: f32,
@@ -36,41 +28,27 @@ pub struct GrassConfig {
     pub fan_jitter: f32,
     pub fan_taper: f32,
     pub root_px: FroggyGenArgs,
-    // Stalks rooted this far below their row's top or more draw in front of players on the row (in depth order
-    // with the entities); the rest draw on the ground behind them.
     pub front_root_px: f32,
-    // Stalk length in pixels, skewed towards the short end by length_skew (as the weeds), and shorter towards a
-    // patch's edges by edge_taper (0 none, 1 nothing at the edge). In ropes of about segment_len.
     pub length: FroggyGenArgs,
     pub length_skew: f32,
     pub edge_taper: f32,
     pub segment_len: f32,
 
-    // Standing up: a push of stand along up the screen, stand_falloff times less each node up. Velocity kept per
-    // tick.
     pub stand: f32,
     pub stand_falloff: f32,
     pub drag: f32,
-    // The breeze: a sideways push of breeze_amp pixels a tick, in waves breeze_wavelength pixels apart rolling
-    // across every breeze_period ticks.
     pub breeze_amp: f32,
     pub breeze_period: f32,
     pub breeze_wavelength: f32,
-    // Players push stalks within player_radius of a point player_offset from their top left away, by player_push
-    // at the point, and drag them along as they move, by player_sweep per pixel moved; landing shoves within
-    // land_radius by land_push. A point above the player catches only the stalks' tips, for a gentler push.
     pub player_offset: V2,
     pub player_radius: f32,
     pub player_push: f32,
     pub player_sweep: f32,
     pub land_radius: f32,
     pub land_push: f32,
-    // Cars sweep stalks within car_radius of them along with them, by car_push per pixel a tick they move.
     pub car_radius: f32,
     pub car_push: f32,
 
-    // Each bush is colour a or (with color_b_chance) b, shading from its base to its tip colour, like the ground's
-    // two checker colours.
     pub color_a: ConfigColor,
     pub tip_color_a: ConfigColor,
     pub color_b: ConfigColor,

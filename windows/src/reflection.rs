@@ -23,27 +23,19 @@ use crate::{c_str_leaky, config_types::ConfigColor};
 #[derive(Debug, Default, FieldsInspect)]
 pub struct ReflectionConfig {
     pub enabled: bool,
-    // Pixels beyond the screen on every side of the prepass, rounded up to a multiple of 16
-    // (so the dither pattern lines up between the passes).
     pub margin: i32,
 
-    // Each reflection fades out with distance below where the thing stands, fully transparent falloff_px below.
     pub falloff_px: f32,
-    // The band: how far down from the water's edge it reaches.
     pub mirror_depth_px: f32,
-    // Opacity at the bank, fading to 0 at the bottom of the band with this power.
     pub mirror_strength: f32,
     pub mirror_fade_power: f32,
     pub mirror_tint: ConfigColor,
-    // Sideways wobble: pixels, per pixel of depth, per tick.
     pub mirror_ripple_px: f32,
     pub mirror_ripple_freq: f32,
     pub mirror_ripple_speed: f32,
-    // Ordered (Bayer) dither instead of blending.
     pub mirror_dither: bool,
     pub mirror_additive: bool,
 
-    // Reflections on ice: over every ice tile at ice_strength, tinted ice_tint. 0 turns them off.
     pub ice_strength: f32,
     pub ice_tint: ConfigColor,
 }

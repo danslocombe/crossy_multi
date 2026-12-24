@@ -199,15 +199,15 @@ fn net_summary(net: &crate::net_game::NetGame) -> NetSummary {
     let mut connected = true;
     let mut rtt_ms = None;
     let mut peers_removed = [false; crossy_rollback::MAX_PEERS];
-    for p in 0..net.args.peers.len() {
+    for p in 0..net.peer_count() {
         peers_removed[p] = session.lives()[p].is_removed();
     }
-    for p in 0..net.args.peers.len() {
+    for p in 0..net.peer_count() {
         if p == net.local_peer {
             continue;
         }
         let peer = crossy_rollback::PeerId(p as u8);
-        if !session.heard_from(peer) {
+        if session.lives()[p].is_present() && !session.lives()[p].is_removed() && !session.heard_from(peer) {
             connected = false;
         }
         if rtt_ms.is_none() {

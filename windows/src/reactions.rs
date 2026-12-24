@@ -38,10 +38,10 @@ pub struct Reactions {
 }
 
 impl Reactions {
-    // For a new game: each has its own (SessionState::new), so its frames only go forward.
-    pub fn new() -> Self {
+    // For a new game: each has its own (SessionState::new), so its frames only go forward. Reacts to those after `frame`.
+    pub fn new(frame: u32) -> Self {
         Self {
-            cursor: ReactionCursor::new(0),
+            cursor: ReactionCursor::new(frame),
             fired: FiredKeys::new(),
         }
     }

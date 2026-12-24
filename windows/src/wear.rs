@@ -20,17 +20,12 @@ use crate::{config_types::ConfigColor, player_local::PlayerLocal};
 pub struct WearConfig {
     pub enabled: bool,
 
-    // Where in a tile its edges meet: foot_y pixels below its top, in the middle across.
     pub foot_y: f32,
-    // Added to an edge per move along it: a hop, and a move where the player was pushed.
     pub hop_wear: f32,
     pub push_wear: f32,
-    // An edge's capsule radius: radius_per_use per unit of wear, less radius_start, up to radius_max (at most a tile).
     pub radius_per_use: f32,
     pub radius_start: f32,
     pub radius_max: f32,
-    // The capsule's outer rim_px pixels draw edge_color; then a fringe_px band of edge_color specks thinning out
-    // (ordered dither). Inside the rim draws bare_color. Edges are moved in or out by up to edge_noise_px per pixel.
     pub rim_px: f32,
     pub fringe_px: f32,
     pub edge_noise_px: f32,

@@ -48,6 +48,10 @@ pub struct Client {
     // Scene-lifetime state for the current SceneKey; replaced whole when the key changes.
     pub scene: SceneState,
 
+    // A runtime join handshake in progress, and transport close notices still being resent after leaving.
+    pub pending_net: Option<crate::net_game::PendingJoin>,
+    pub pending_close: Option<crate::net_game::PendingClose>,
+
     actor_controller: ActorController,
 
     bg_music: TitleBGMusic,
@@ -80,17 +84,18 @@ impl SessionState {
         if let Some(peer) = game.local_peer() {
             player_input_controller.peer = peer;
         }
+        // From here on: a game joined part way through doesn't play what's been.
+        let reactions = crate::reactions::Reactions::new(game.committed_frame());
         Self {
             game,
             camera: Camera::new(),
             player_input_controller,
-            reactions: crate::reactions::Reactions::new(),
+            reactions,
             prev_rules: None,
         }
     }
 }
 
-// The background checkerboard: two alternating colours per row type.
 #[derive(Debug, Default, FieldsInspect)]
 pub struct RowColorsConfig {
     pub grass_0: ConfigColor,
@@ -102,19 +107,14 @@ pub struct RowColorsConfig {
     pub icy_0: ConfigColor,
     pub icy_1: ConfigColor,
 
-    // Lobby rows above the start fade to lobby_fade_color over this many rows.
     pub lobby_fade_rows: f32,
     pub lobby_fade_color: ConfigColor,
 }
 
 pub static mut g_row_colors_config: MaybeUninit<RowColorsConfig> = MaybeUninit::uninit();
 
-// The flies minigame's HUD (ui.ini): its clock, the marker over the prize, and the flies' shadows.
 #[derive(Debug, Default, FieldsInspect)]
 pub struct FliesHudConfig {
-    // The clock: the seconds left, centred at the top of the screen, clock_scale times the small digits, their top at
-    // clock_y. In the last clock_warn_seconds it's clock_warn_color; in the last clock_beep_seconds it beeps each
-    // second (reactions.rs) and swells by clock_pulse (of its size) on the beep, shrinking back over the second.
     pub clock_scale: f32,
     pub clock_y: f32,
     pub clock_color: ConfigColor,
@@ -122,8 +122,6 @@ pub struct FliesHudConfig {
     pub clock_warn_color: ConfigColor,
     pub clock_beep_seconds: u32,
     pub clock_pulse: f32,
-    // The marker over the prize: an arrow pointing down at it, its tip marker_gap pixels above the prize, marker_width
-    // wide and marker_height tall, outlined; bobbing marker_bob_px up and down, marker_bob_speed radians a tick.
     pub marker_gap: f32,
     pub marker_width: f32,
     pub marker_height: f32,
@@ -131,11 +129,8 @@ pub struct FliesHudConfig {
     pub marker_outline: ConfigColor,
     pub marker_bob_px: f32,
     pub marker_bob_speed: f32,
-    // The flies' shadows on the ground: fly_shadow_y pixels down their tile, black at fly_shadow_opacity.
     pub fly_shadow_y: f32,
     pub fly_shadow_opacity: f32,
-    // A tongue going back in (after it catches something, or its hold at full reach) is drawn reeling in this many ticks
-    // a tile (the game has it in at once), with a fly on its tip if it caught one.
     pub tongue_retract_ticks_per_tile: f32,
 }
 
@@ -149,17 +144,12 @@ pub fn row_colors_config() -> &'static RowColorsConfig {
     unsafe { g_row_colors_config.assume_init_ref() }
 }
 
-// Road markings, painted on the road's checker: a line along each outer edge of a road, and a dashed line where
-// the traffic changes direction.
 #[derive(Debug, Default, FieldsInspect)]
 pub struct RoadMarkingsConfig {
     pub enabled: bool,
-    // edge_px pixels wide, edge_inset_px in from the road's top and bottom edges.
     pub edge_color: ConfigColor,
     pub edge_px: i32,
     pub edge_inset_px: i32,
-    // centre_px pixels wide, on the upper of the two rows where the direction changes: dashes centre_dash pixels
-    // long with centre_gap pixel gaps.
     pub centre_color: ConfigColor,
     pub centre_px: i32,
     pub centre_dash: i32,
@@ -174,21 +164,15 @@ pub fn road_markings_config() -> &'static RoadMarkingsConfig {
 
 #[derive(Debug, Default, FieldsInspect)]
 pub struct CameraConfig {
-    // Follow smoothing, dan_lerp k (higher is slower).
     pub follow_k: f32,
-    // In the lobby k eases back to follow_k with this dan_lerp k (after the title screen sets it high).
     pub lobby_k_ease: f32,
-    // While the title screen is up the camera waits above the lobby.
     pub title_y: f32,
     pub title_k: f32,
 
-    // During the round warmup countdown the camera pans down from warmup_pan_rows above the start,
-    // easing in over warmup_pan_duration_s, starting warmup_pan_start_s before the countdown ends.
     pub warmup_pan_start_s: f32,
     pub warmup_pan_duration_s: f32,
     pub warmup_pan_rows: f32,
 
-    // Pixels of shake per unit of VisualEffects::screenshake.
     pub screenshake_mult: f32,
 }
 
@@ -201,21 +185,15 @@ pub fn camera_config() -> &'static CameraConfig {
 #[derive(Debug, Default, FieldsInspect)]
 pub struct VisualEffectsConfig {
     pub whiteout_frames: i32,
-    // whiteout() scrambles the palette (the glitch pass, see [ScreenShaderConfig]) rather than flashing white.
-    // Off by default.
     pub whiteout_palette_swap: bool,
-    // Palette remaps rolled per frame after whiteout() (with whiteout_palette_swap), and the fraction kept each tick.
     pub palette_scramble: f32,
     pub palette_scramble_decay: f32,
-    // 0..1 strength of the torn bands after screenshake() (0 by default), and the fraction kept each tick.
     pub tear: f32,
     pub tear_decay: f32,
-    // Strengths set by screenshake() / noise(), and how fast they decay each tick.
     pub screenshake: f32,
     pub noise: f32,
     pub screenshake_decay: f32,
     pub noise_decay: f32,
-    // Gamepad rumble strength and decay per tick.
     pub vibration: f32,
     pub vibration_decay: f32,
 }
@@ -228,17 +206,12 @@ pub fn visual_effects_config() -> &'static VisualEffectsConfig {
 
 #[derive(Debug, Default, FieldsInspect)]
 pub struct MusicConfig {
-    // Low pass cutoff on the title screen, and the cutoff that counts as open.
     pub title_lowpass_hz: f32,
     pub open_lowpass_hz: f32,
-    // dan_lerp k towards the cutoff (higher is slower), normally and when leaving the title screen.
     pub lowpass_k: f32,
     pub title_fade_out_lowpass_k: f32,
-    // While the menu's open, on all the game's sound and music but not the menu's (audio.rs): the cutoff, and the
-    // dan_lerp k towards it and back.
     pub menu_lowpass_hz: f32,
     pub menu_lowpass_k: f32,
-    // Crowd volume is 1 / (1 + falloff * pixels the camera is below the start).
     pub crowd_volume_falloff: f32,
 }
 
@@ -300,6 +273,8 @@ impl Client {
             },
             session,
             scene: SceneState::new(scene_key),
+            pending_net: None,
+            pending_close: None,
             actor_controller,
             bg_music: TitleBGMusic::new(),
             frame_ring_buffer: RingBuffer::new_with_value(60 * 60, None),
@@ -310,9 +285,13 @@ impl Client {
 
     // Every new game comes in here: the session is replaced whole, with the scene for where it starts and the UI's state
     // about the game (announcements, the title's actors) made afresh. Nothing of the last game is left but the seed,
-    // and what's the window's own (the title screen, music, transitions).
+    // and what's the window's own (the title screen, music, transitions). If it was a networked game, the others are
+    // told this window's gone, for a while after if need be (pending_close).
     fn install_session(&mut self, game: Game) {
-        self.session = SessionState::new(game);
+        let last = std::mem::replace(&mut self.session, SessionState::new(game));
+        if let Game::Online(net) = last.game {
+            self.pending_close = crate::net_game::PendingClose::from_net(net);
+        }
         self.scene = SceneState::new(self.session.game.committed().rules_state.scene_key());
         self.ui.big_text_controller = Default::default();
         self.actor_controller.reset();
@@ -338,11 +317,6 @@ impl Client {
         self.install_session(Game::Online(net));
         self.title_screen = None;
 
-        // Players join by pressing (or a bot joins now).
-        self.session.player_input_controller.only_device = args.device;
-        if args.bot {
-            self.session.player_input_controller.add_bot(self.session.game.predicted());
-        }
 
         let link = if args.loopback {
             "the others bots in this process (loopback)".to_owned()
@@ -351,11 +325,10 @@ impl Client {
             format!("listening on {}", args.peers[args.local_peer])
         };
         let lines = vec![
-            format!("net: peer {} of {}, {}, map seed {}; {}; players join by pressing{}",
+            format!("net: peer {} of {}, {}, map seed {}; {}; players join by pressing",
                 args.local_peer, args.peers.len(), link, map_seed,
-                if args.round { "straight into a round once enough have joined" } else { "in the lobby" },
-                match args.device { Some(device) => format!(" ({:?} only)", device), None => String::new() }),
-            format!("net: {}. Console: net, net_lag, net_outage, net_bot. F2 status line, F3 lag presets.",
+                if args.round { "straight into a round once enough have joined" } else { "in the lobby" }),
+            format!("net: {}. Console: net, net_device, net_bot, net_lag, net_outage. F2 status line, F3 lag presets.",
                 conditions),
         ];
         for line in lines.iter() {
@@ -423,14 +396,95 @@ impl Client {
         }
     }
 
-    // A networked game whose session is over for this window (the coordinator's gone: there's no host migration; or
-    // the coordinator removed this window) falls back to a new local game in the lobby, where its players join again
-    // by pressing. True if it did.
+    // The local game becomes a networked one with this window its host, from where it is: the same state and seed, so
+    // the scene, the players and what drives them all stay (they're already peer 0's), and nothing's installed afresh.
+    pub fn promote_to_net_host(&mut self, socket: std::net::UdpSocket, advertised: std::net::SocketAddr) -> Result<(), String> {
+        if self.pending_net.is_some() {
+            return Err("a join is already in progress".to_owned());
+        }
+        let Some(timeline) = self.session.game.local_mut() else {
+            return Err("already in a networked game".to_owned());
+        };
+        let state = timeline.top_state().clone();
+        let seed = timeline.map().get_seed();
+        self.session.game = Game::Online(crate::net_game::NetGame::start_host(socket, advertised, state, seed));
+        for player in self.scene.world.entities.players.inner.iter_mut() {
+            player.constant_hops = true;
+            player.constant_hop.reset();
+        }
+        self.title_screen = None;
+        self.t_leave_title_screen = None;
+        self.pause = None;
+        crate::console::info(&format!("net: hosting at {} (map seed {})", advertised, seed));
+        Ok(())
+    }
+
+    // Asks a host to let this window join. This window's game goes on until the host's arrives
+    // (tick_pending_connections).
+    pub fn begin_join_net(&mut self, socket: std::net::UdpSocket, host_addr: std::net::SocketAddr) -> Result<(), String> {
+        if self.session.game.is_online() {
+            return Err("already in a networked game; net_leave first".to_owned());
+        }
+        if self.pending_net.is_some() {
+            return Err("a join is already in progress".to_owned());
+        }
+        self.pending_net = Some(crate::net_game::PendingJoin::new(socket, host_addr));
+        crate::console::info(&format!("net: joining {}", host_addr));
+        Ok(())
+    }
+
+    fn install_joined_net(&mut self, pending: crate::net_game::PendingJoin) {
+        let net = match pending.into_net() {
+            Ok(net) => net,
+            Err(e) => {
+                crate::console::err(&format!("net: {}", e));
+                return;
+            }
+        };
+        let local_peer = net.local_peer;
+        self.install_session(Game::Online(net));
+        self.title_screen = None;
+        self.t_leave_title_screen = None;
+        self.create_player_entities(&[]);
+        crate::console::info(&format!("net: joined as peer {}", local_peer));
+    }
+
+    // A join on its way in, and the last networked game's goodbyes on their way out. Every tick, whatever's on screen.
+    fn tick_pending_connections(&mut self) {
+        if let Some(mut pending) = self.pending_net.take() {
+            match pending.tick() {
+                Err(e) => crate::console::err(&format!("net: {}", e)),
+                Ok(()) if pending.is_joined() => self.install_joined_net(pending),
+                Ok(()) => self.pending_net = Some(pending),
+            }
+        }
+        if let Some(pending) = self.pending_close.as_mut() {
+            if pending.tick() {
+                self.pending_close = None;
+            }
+        }
+    }
+
+    // Leaves the networked game for a new local lobby (install_session tells the others), or gives up on a join.
+    pub fn leave_net_session(&mut self) {
+        if self.pending_net.take().is_some() {
+            crate::console::info("net: join cancelled");
+            return;
+        }
+        if self.session.game.is_online() {
+            self.new_local_game(&crate::shitty_rand_seed(), Some(false));
+            crate::console::info("net: left the session; back to a local lobby");
+        }
+    }
+
+    // A networked game whose session is over for this window (the coordinator's gone or closed it: there's no host
+    // migration; or the coordinator removed this window) falls back to a new local game in the lobby, where its players
+    // join again by pressing. True if it did.
     fn leave_lost_session(&mut self) -> bool {
         let Some(net) = self.session.game.net() else {
             return false;
         };
-        if !net.peer.session.is_removed() {
+        if !net.peer.session.is_removed() && !net.is_closed() {
             return false;
         }
 
@@ -439,19 +493,18 @@ impl Client {
         true
     }
 
-    // A new local game in the lobby. Not in a networked game: the other windows would wait for this one until it timed
-    // out (telling them it's leaving isn't built yet).
+    // A new local game in the lobby. From a networked game, this window leaves it.
     pub fn goto_loby_seed(&mut self, seed: &str, bypass_lobby: Option<bool>) {
-        if self.session.game.is_online() {
-            crate::console::err("Can't go to a new lobby in a networked game (leaving a session isn't built yet)");
-            return;
-        }
         self.new_local_game(seed, bypass_lobby);
     }
 
-    // With the config of the game before (min_players, invincible), but for bypass_lobby if given.
+    // With the config of the game before (min_players, invincible), but for bypass_lobby if given. A networked game's
+    // was its host's: the default after one.
     fn new_local_game(&mut self, seed: &str, bypass_lobby: Option<bool>) {
-        let mut config = self.session.game.committed().rules_state.config;
+        let mut config = GameConfig::default();
+        if !self.session.game.is_online() {
+            config = self.session.game.committed().rules_state.config;
+        }
         if let Some(bl) = bypass_lobby {
             config.bypass_lobby = bl;
         }
@@ -477,6 +530,9 @@ impl Client {
     }
 
     pub fn tick(&mut self) {
+        // First: a join that lands replaces the game, and closes the menu.
+        self.tick_pending_connections();
+
         // As the tick starts: the press that closes the menu isn't the game's.
         let menu_open = self.pause.is_some();
         let paused = self.is_paused();
@@ -763,7 +819,7 @@ impl Client {
             self.actor_controller.reset();
         }
 
-        // After pruning, so this matches the old order where animation stepped inside draw.
+        // After pruning, so visual animation runs once per tick.
         let _b = crate::timed_block!("TickVisuals");
         self.scene.world.entities.tick_visuals();
     }

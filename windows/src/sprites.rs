@@ -7,7 +7,6 @@ use raylib_sys::Color;
 
 use crate::config_types::ConfigColor;
 
-// Outlines drawn round sprites (draw_outline_with_flip): players behind the raft's sail showing through it.
 #[derive(Debug, Default, FieldsInspect)]
 pub struct OutlineConfig {
     pub sail_cutout: bool,

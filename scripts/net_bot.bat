@@ -4,9 +4,11 @@ rem peer 1 is a bot in its own rollback session in the same process, linked by m
 rem socket (--net-loopback, windows\src\net_loopback.rs). Everything goes through the fake lag, so it plays like
 rem a game against another machine. Straight into a round once you've joined (bots can't board the lobby's raft).
 rem
-rem   scripts\net_bot.bat                                          no fake lag
-rem   scripts\net_bot.bat --net-delay-ms 60 --net-jitter-ms 20     60ms each way plus up to 20ms jitter
-rem   scripts\net_bot.bat --net-loss 0.05 --net-device pad0        any other --net-* arguments go through
+rem Arguments are console commands run at startup (after -c):
+rem   scripts\net_bot.bat                              no fake lag
+rem   scripts\net_bot.bat "net_lag 60 20 3"            60ms each way, 20ms jitter, 3% loss
+rem   scripts\net_bot.bat "net_device pad0"            only pad 0 joins this window
+rem   scripts\net_bot.bat "net_lag 60 20 3" "net_device arrows"
 rem
 rem In the window: backtick opens the console. "net" says how it's going; "net_lag 60" fakes 60ms each way
 rem ("net_lag off"); "net_outage 2" drops everything for 2 seconds; "net_bot on" puts a bot on your player too.
@@ -23,4 +25,4 @@ if not exist "%EXE%" (
     exit /b 1
 )
 
-start "Road Toads against a networked bot" "%EXE%" --net-loopback --net-round %*
+start "Road Toads against a networked bot" "%EXE%" --net-loopback --net-round -c %*

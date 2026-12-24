@@ -1,6 +1,5 @@
 # game_winner, then during the winner screen (from tick 1384) p1, the winner, walks left and down onto the lobby
-# river where the raft would be. There's no raft outside the lobby: this used to crash the game. See the @FIXME in
-# core/src/map/river.rs.
+# river where the raft would be. There's no raft outside the lobby. See the @FIXME in core/src/map/river.rs.
 seed rt20
 ticks 1700
 controllers 2

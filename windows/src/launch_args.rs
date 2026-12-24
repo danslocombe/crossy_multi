@@ -30,17 +30,12 @@
 //                              127.0.0.1:7000,127.0.0.1:7001).
 //   --net-round                Straight into a round instead, once enough players have joined (bots can't board
 //                              the lobby's raft yet). Must match in every window.
-//   --net-device <device>      Only this device joins in this window: arrows, wasd, pad0..pad3 (pads reach every
-//                              window on the PC; keys only the focused one). Default: any.
-//   --net-bot                  A bot joins this window's game at the start.
-//   --net-delay-ms <ms>        Fake one-way latency on this window's link, both ways (so set it in one window:
-//   --net-jitter-ms <ms>       the round trip is twice it), plus up to this much more per message,
-//   --net-loss <0..1>          and this chance of losing each message. Live: net_lag, F3.
 //   --net-loopback             The other peers are bots in this process (net_loopback.rs), linked by queues instead
-//                              of UDP: one window, a networked game against bots, with the fake lag above. Implies
-//                              --net 0; --net-peers only says how many peers (default 2). A --test scene that
-//                              starts 'net' always plays this way.
+//                              of UDP: one window, a networked game against bots. Implies --net 0; --net-peers only
+//                              says how many peers (default 2). A --test scene that starts 'net' always plays this
+//                              way.
 //   -c <command>...            Console commands to run before the first tick, one per argument. Must be last.
+//                              Network commands: net_device, net_bot, net_lag, net_outage, net_stop.
 
 #[cfg(feature = "publish")]
 pub const PUBLISH: bool = true;
@@ -102,12 +97,7 @@ pub struct LaunchArgs {
     pub perf_log: Option<String>,
     pub net: Option<usize>,
     pub net_peers: Option<String>,
-    pub net_device: Option<String>,
-    pub net_bot: bool,
     pub net_round: bool,
-    pub net_delay_ms: u32,
-    pub net_jitter_ms: u32,
-    pub net_loss: f32,
     pub net_loopback: bool,
     pub commands: Vec<String>,
 }
@@ -205,33 +195,11 @@ impl LaunchArgs {
                 parsed.net_peers = Some(next.unwrap().clone());
                 i += 1;
             }
-            else if arg.eq_ignore_ascii_case("--net-device") && next.is_some() {
-                parsed.net_device = Some(next.unwrap().clone());
-                i += 1;
-            }
-            else if arg.eq_ignore_ascii_case("--net-bot") {
-                parsed.net_bot = true;
-            }
             else if arg.eq_ignore_ascii_case("--net-round") {
                 parsed.net_round = true;
             }
             else if arg.eq_ignore_ascii_case("--net-loopback") {
                 parsed.net_loopback = true;
-            }
-            else if arg.eq_ignore_ascii_case("--net-delay-ms") && next.is_some() {
-                parsed.net_delay_ms = parse_positive(arg, next.unwrap()).unwrap_or(0) as u32;
-                i += 1;
-            }
-            else if arg.eq_ignore_ascii_case("--net-jitter-ms") && next.is_some() {
-                parsed.net_jitter_ms = parse_positive(arg, next.unwrap()).unwrap_or(0) as u32;
-                i += 1;
-            }
-            else if arg.eq_ignore_ascii_case("--net-loss") && next.is_some() {
-                match next.unwrap().parse::<f32>() {
-                    Ok(loss) if loss >= 0.0 && loss <= 1.0 => parsed.net_loss = loss,
-                    _ => println!("Expected a chance 0 to 1 after --net-loss, got '{}'", next.unwrap()),
-                }
-                i += 1;
             }
             else if arg.eq_ignore_ascii_case("--controllers") && next.is_some() {
                 parsed.controllers = parse_positive(arg, next.unwrap());
@@ -286,29 +254,10 @@ impl LaunchArgs {
             }
         }
 
-        let device = match self.net_device.as_deref() {
-            None => None,
-            Some("arrows") => Some(crate::input::InputDevice::Arrows),
-            Some("wasd") => Some(crate::input::InputDevice::Wasd),
-            Some("pad0") => Some(crate::input::InputDevice::Pad(0)),
-            Some("pad1") => Some(crate::input::InputDevice::Pad(1)),
-            Some("pad2") => Some(crate::input::InputDevice::Pad(2)),
-            Some("pad3") => Some(crate::input::InputDevice::Pad(3)),
-            Some(other) => {
-                println!("Expected --net-device arrows, wasd or pad0..pad3, got '{}'", other);
-                return None;
-            }
-        };
-
         Some(crate::net_game::NetArgs {
             local_peer,
             peers,
-            delay_ms : self.net_delay_ms,
-            jitter_ms : self.net_jitter_ms,
-            loss : self.net_loss,
-            bot : self.net_bot,
             round : self.net_round,
-            device,
             loopback,
         })
     }

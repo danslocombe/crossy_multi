@@ -19,10 +19,10 @@ import rt
 STATUS = re.compile(r"net: peer (\d+) frame (\d+) confirmed (\d+) \| rtt p\d+ (\d+)ms \| rollbacks (\d+)")
 
 
-def run_pair(name, ticks, first_args, ports=(7130, 7131)):
+def run_pair(name, ticks, commands, ports=(7130, 7131)):
     """Both windows for `ticks` ticks (windowed, captures at the end), the second started a second after the first;
-    first_args go to the first only (fake lag applies to both directions of the window it's set in). Returns their
-    console output."""
+    commands are console commands for the first only (fake lag applies to both directions of the window it's set
+    in). Returns their console output."""
     out_dir = os.path.join(rt.OUT_ROOT, name)
     os.makedirs(out_dir, exist_ok=True)
     peers = "127.0.0.1:%d,127.0.0.1:%d" % ports
@@ -30,10 +30,12 @@ def run_pair(name, ticks, first_args, ports=(7130, 7131)):
     for peer in range(2):
         capture_dir = os.path.join(out_dir, "p%d" % peer)
         os.makedirs(capture_dir, exist_ok=True)
-        args = [rt.binary(), "--net", str(peer), "--net-peers", peers, "--net-bot", "--net-round",
+        args = [rt.binary(), "--net", str(peer), "--net-peers", peers, "--net-round",
                 "--screenshot", str(ticks), "--screenshot-dir", capture_dir]
+        peer_commands = ["net_bot on"]
         if peer == 0:
-            args += first_args
+            peer_commands += commands
+        args += ["-c"] + peer_commands
         log = open(os.path.join(out_dir, "p%d.txt" % peer), "w")
         processes.append((subprocess.Popen(args, stdout=log, stderr=subprocess.STDOUT, cwd=rt.REPO), log))
         if peer == 0:
@@ -58,7 +60,8 @@ def last_status(output):
     return {"frame": frame, "confirmed": confirmed, "rtt": rtt, "rollbacks": rollbacks}
 
 
-LAGGY = ["--net-delay-ms", "60", "--net-jitter-ms", "20", "--net-loss", "0.03"]
+LAG_COMMAND = "net_lag 60 20 3"
+LAGGY = ["-c", LAG_COMMAND]
 
 
 class NetLoopback(unittest.TestCase):
@@ -82,14 +85,11 @@ class NetLoopback(unittest.TestCase):
         self.assertGreaterEqual(net["confirmed"], net["frame"] - 1, net)
         self.assertEqual(net["stalled"], 0, net)
 
-    def test_going_to_a_new_lobby_is_refused(self):
-        # The audit's fourth: going to a new lobby (pause menu, console) restarted the local game under the session,
-        # so the window drew another seed's map than the one it was simulating. A networked game's menu has no Lobby,
-        # and the console's lobby is refused: the run is the plain one, the same map.
-        plain = rt.run("net_loopback.rtt")
+    def test_going_to_a_new_lobby_leaves_the_session(self):
+        # Console lobby now leaves the session cleanly (sending Leave) and installs a local lobby.
         run = rt.run("net_loopback.rtt", extra_args=["-c", "lobby"], tag="lobby")
-        self.check_session(run)
-        self.assertEqual(run.data["map"], plain.data["map"])
+        self.assertIsNone(run.data["net"])
+        self.assertEqual(run.data["states"][-1]["state"], "Lobby")
 
     def test_two_players_in_one_window(self):
         # Players join by pressing, as many as a window has devices: here two, as peer 0's first two slots.
@@ -161,8 +161,8 @@ class NetLoopback(unittest.TestCase):
         self.assertLess(removed, 8 * 60 + 360)
         self.assertEqual(run.state_at(removed + 170)["net_message"], "disconnected")
         self.assertIsNone(run.state_at(removed + 200)["net_message"])
-        # Leaving isn't dying: the stopped machine's player goes without a corpse (the client used to play a death
-        # for anyone gone from the game). Nobody dies between the stop and a second after the removal.
+        # Leaving isn't dying: the stopped machine's player goes without a corpse. Nobody dies between the stop and
+        # a second after the removal.
         for state in run.data["states"]:
             if 8 * 60 <= state["tick"] <= 8 * 60 + 360 + 60:
                 self.assertEqual(state["corpses"], 0, state["tick"])
@@ -170,14 +170,14 @@ class NetLoopback(unittest.TestCase):
     def test_the_other_machine_going_sends_a_two_player_game_back_to_the_lobby(self):
         # Two machines, one player each: the bot's machine stops dead 8 seconds in (in the countdown). Once it's removed
         # (the 5s timeout) there aren't enough players to go on, so the game goes back to the lobby at once (through
-        # the all-left screen; it used to run the countdown on to "go" first), and this window plays on there.
+        # the all-left screen), and this window plays on there.
         run = rt.run("net_loopback.rtt", extra_args=["-c", "net_stop 1 8"], tag="stop_two")
         self.assertEqual(run.data["net"]["peers_removed"], [False, True, False, False], run.data["net"])
         after_stop = [e for e in run.events("state") if e["tick"] > 8 * 60]
         self.assertEqual([e["state"] for e in after_stop], ["EndAllLeft", "Lobby"], after_stop)
         self.assertLess(after_stop[0]["tick"], 8 * 60 + 360, after_stop)
         self.assertGreater(run.last("hop", controller=1)["tick"], after_stop[1]["tick"])
-        # The round's crowd went with it: the all-left screen is the lobby (it used to keep the crowd on it).
+        # The round's crowd goes with it: the all-left screen is the lobby.
         self.assertGreater(run.state_at(after_stop[0]["tick"] - 1)["spectators"], 0)
         for tick in range(after_stop[0]["tick"], after_stop[1]["tick"] + 1):
             self.assertEqual(run.state_at(tick)["spectators"], 0, tick)
@@ -217,7 +217,7 @@ class NetWindows(unittest.TestCase):
 
     def test_two_windows_on_a_slow_lossy_link(self):
         ticks = 900
-        statuses = self.check_pair(run_pair("net_pair_slow", ticks, ["--net-delay-ms", "60", "--net-jitter-ms", "20", "--net-loss", "0.03"]), ticks)
+        statuses = self.check_pair(run_pair("net_pair_slow", ticks, [LAG_COMMAND]), ticks)
         for status in statuses:
             # About 120ms there and back plus jitter (both ways set in the first window), measured by the sessions.
             self.assertGreater(status["rtt"], 90, status)

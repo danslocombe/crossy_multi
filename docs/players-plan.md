@@ -66,7 +66,7 @@ mix of machines, with nothing a client can mispredict on screen.
    input controller (on this window's peer's slots, `PlayerInputController::peer`) frees their devices. "One of
    mine" is `peer_of(id)` (`NetGame::is_local`; replaces `NetGame::local_player`). `--net` starts in the lobby;
    `--net-round` goes straight into a round once enough have joined (the lobby bypass now waits for
-   `minimum_players`; bots can't board the raft yet, so the bot scripts and tests use it); `--net-device` is the
+   `minimum_players`; bots can't board the raft yet, so the bot scripts and tests use it); `net_device` is the
    one device that joins in a window. Two desyncs found and fixed on the way (a join and a press in one slot, kept
    locally but not sent). Checked: the session and harness tests (every harness player now joins by asking; 180
    soak runs), the loopback tests, two real windows, and `net_two_local` (two players in one window against a
@@ -119,9 +119,8 @@ mix of machines, with nothing a client can mispredict on screen.
      game they wait for (bots shoved each other less, so rounds ran longer; random players got no winner): 180s
      and 240s. Captures of every other scene identical, the lobby drowning's too.
 8. **Steam peer to peer transport** (see `docs/online-status.md`).
-9. **Online decisions**: pausing, input delay, prediction window, leaving a session (for now a networked game's
-   pause menu has no Lobby and `Client::goto_loby_seed` refuses: it restarted the local game under the session,
-   audit 4). Decided: no host migration. A machine going: the game goes on if enough players are left, otherwise
+9. **Online decisions**: pausing, input delay, prediction window, leaving a session (built, but only in the
+   console: `net_leave`; a networked game's menu still has no Lobby). Decided: no host migration. A machine going: the game goes on if enough players are left, otherwise
    back to the lobby (the countdown, round and cooldown all check). The coordinator going ends the session for the
    others: each falls back to a local game in the lobby (`Client::leave_lost_session`).
 

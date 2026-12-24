@@ -52,6 +52,11 @@ impl NetPeer {
         peer_of(player) == self.local_peer()
     }
 
+    // The coordinator asks for a peer to be removed now (a leave notice or timeout), rather than waiting.
+    pub fn request_remove(&mut self, peer : PeerId) -> bool {
+        self.session.request_remove(peer)
+    }
+
     // A slot's join is asked for and its outcome isn't committed yet.
     pub fn is_joining(&self, slot : usize) -> bool {
         self.joining[slot].is_some()

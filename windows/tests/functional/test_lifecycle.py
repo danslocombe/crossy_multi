@@ -143,11 +143,23 @@ class Sessions(Lifecycle):
         self.assertEqual(run.state_at(1200)["state"], "Round")
         self.assertGreater(run.last("hop", controller=1)["tick"], 1200)
 
+    def test_leaving_a_networked_game_for_a_local_one(self):
+        # In the middle of its first round, by each way there is. A local lobby with nobody in it, then a local round
+        # with none of the session's left (its bot's player, its crowd).
+        for command in ("net_leave", "lobby", "new"):
+            with self.subTest(command):
+                lines = ["at 700 " + command, "at 800 start_round 2"]
+                run = rt.run(with_lines("net_loopback", "leave_by_" + command, lines))
+                self.assertEqual(run.state_at(699)["state"], "Round")
+                self.assertEqual(run.state_at(700)["players"], [])
+                self.assertEqual(states(run)[:5], [("Lobby", 0), ("RoundWarmup", 1), ("Round", 1), ("Lobby", 0), ("Round", 1)])
+                self.assertEqual([p["play"] for p in run.state_at(800)["players"]], ["Playing"])
+                self.check(run)
+
     def test_commands_that_change_the_game_are_refused_online(self):
         # In the session's lobby and in its first round: the run is the plain one.
         commands = ["win", "min_players 1", "invincible", "skin 0 duck", "start_round 2", "flies 2",
-                    "arena core/tests/arenas/test.txt", "lobby", "new", "restart", "goto car_death", "play car_death",
-                    "goto title"]
+                    "arena core/tests/arenas/test.txt", "goto car_death", "play car_death", "goto title"]
         lines = []
         for tick in (5, 700):
             for command in commands:

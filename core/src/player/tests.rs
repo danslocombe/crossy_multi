@@ -57,8 +57,8 @@ fn pusher_moved(sim : &Sim) -> bool {
     sim.state.get_player(PlayerId(0)).unwrap().move_state != MoveState::Stationary
 }
 
-// The audit's first bug: a push checked the tile next to where the player stood, but moved them on from where they
-// were hopping to (past halfway), onto someone else. Both sides of halfway, with each tile taken in turn.
+// A push past halfway acts from the hop's target, before halfway from where the player stands, with each side
+// checked in turn.
 #[test]
 fn a_push_past_halfway_is_blocked_by_whoever_is_beside_the_hop_target() {
     let sim = push_into_hop(true, standing(11, 7, PlayState::Playing));
@@ -87,8 +87,7 @@ fn a_push_before_halfway_goes_on_from_where_the_player_is() {
     assert!(pusher_moved(&sim));
 }
 
-// The audit's second bug: players not in the round (waiting for the next, or out of it) are hidden, and blocked
-// pushes all the same.
+// Players not in the round (waiting for the next, or out of it) are hidden, and don't block pushes.
 #[test]
 fn a_waiting_player_does_not_block_a_push() {
     let sim = push_into_hop(true, standing(11, 7, PlayState::Waiting));

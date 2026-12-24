@@ -658,7 +658,6 @@ impl MapRound {
 }
 
 impl RowId {
-    // Hackkyyyyy because we hardcode screen size.
     pub fn from_y(y : i32) -> Self {
         Self((SCREEN_SIZE - y) as u32)
     }

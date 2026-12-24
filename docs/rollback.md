@@ -190,9 +190,9 @@ starts the session and every other window joins it (`Session::join`: hello until
 machines will join a Steam lobby, so windows can start in any order and a window isn't in the session (and can't
 time out) until it's said hello; a press before the welcome joins once it's come (`NetPeer` holds it). Every window
 starts in the lobby with nobody in it; players join by pressing, as in a local game, up to 8 a window and 8 in all
-(`--net-device` limits a window to one device: pads reach every window on the PC). `--net-round` (in every
+(the `net_device` console command limits a window to one device: pads reach every window on the PC). `--net-round` (in every
 window) goes straight into a round once enough have joined instead: bots can't board the lobby's raft yet, so
-`--net-bot` and the loopback need it. `Client::tick` gives the session this window's players' inputs and joins
+`net_bot` and the loopback need it. `Client::tick` gives the session this window's players' inputs and joins
 (the input controller's, on this peer's slots). What a machine does with its session is `crossy_rollback::NetPeer`
 (`rollback/src/net_peer.rs`), which the harness's peers are too, so its soaks run it: it sends nothing for a slot
 whose join isn't committed yet (it would move a player nobody's drawing), and reports the slots whose join was
@@ -205,13 +205,18 @@ menu is open its game goes on behind it (its players standing still), so it does
 
 ```
 scripts\net_bot.bat                    # one window: you on the arrows, against a bot in this process (loopback)
-scripts\net_bot.bat --net-delay-ms 60 --net-jitter-ms 20
+scripts\net_bot.bat "net_lag 60 20"
 scripts\net_local.bat                  # both windows: you on the arrows in 0, a bot in 1 (--net-round)
 scripts\net_local.bat pad              # window 1 on gamepad 0 (two people), from the lobby
-scripts\net_local.bat bot --net-delay-ms 60 --net-jitter-ms 20 --net-loss 0.02
-roadtoads --net 0 --net-device arrows  # or by hand: window A, the coordinator, the keys
-roadtoads --net 1 --net-device pad0    # window B, pad 0
+scripts\net_local.bat bot "net_lag 60 20 2"
+roadtoads --net 0 -c "net_device arrows"   # or by hand: window A, the coordinator, the keys
+roadtoads --net 1 -c "net_device pad0"     # window B, pad 0
 ```
+
+A running game can go online too, without `--net` (`docs/online-lobby.md`): `net_host [port]` makes the local game a
+networked one from where it is, `net_join <addr:port>` in another window joins it, and `net_leave` (or `lobby`, `new`,
+`restart`) goes back to a local lobby and tells the others, so they don't wait for the disconnect timeout. Closing the
+window doesn't tell them, and nor does leaving a game started with `--net`.
 
 - `--net-loopback` (`scripts\net_bot.bat`): one window, the other peers bots in their own sessions in the same
   process (`windows/src/net_loopback.rs`), linked by queues of encoded messages instead of the socket (only
@@ -219,10 +224,9 @@ roadtoads --net 1 --net-device pad0    # window B, pad 0
   so it plays like another machine on that link. Every peer updates once a tick, in step: nothing reads a clock, so
   a loopback game plays out the same at any speed (what it leaves out is a real socket and drift).
 - The keyboard only reaches the focused window; gamepads reach both. One person can play window A on the
-  keyboard against `--net-bot` in window B.
+  keyboard against `net_bot on` in window B.
 - Fake network conditions act on both directions of the window they're set in, so one window sets the whole
-  link: `--net-delay-ms`, `--net-jitter-ms`, `--net-loss` at launch (net_local.bat gives extra arguments to window
-  0 only), or live in the console (backtick):
+  link, in the console (backtick) or at launch with `-c` (net_local.bat gives extra arguments to window 0 only):
   - `net`: how it's going (frames, round trip, rollbacks, stalls, conditions, presentation) and the commands.
   - `net_lag <ms> [jitter ms] [loss %]` (jitter defaults to a quarter of the delay), `net_lag off`; F3 steps
     through 0, 30, 60, 100 and 150ms.

@@ -32,12 +32,7 @@ fn an_online_game_has_no_local_one() {
     let args = NetArgs {
         local_peer: 0,
         peers: vec!["127.0.0.1:0".parse().unwrap(), "127.0.0.1:9".parse().unwrap()],
-        delay_ms: 0,
-        jitter_ms: 0,
-        loss: 0.0,
-        bot: false,
         round: false,
-        device: None,
         loopback: false,
     };
     let mut game = match NetGame::start(&args, 1234) {

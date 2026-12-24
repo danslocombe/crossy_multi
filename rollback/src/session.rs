@@ -3,7 +3,7 @@ use crossy_multi_core::map::Map;
 use crossy_multi_core::events::Event;
 use crossy_multi_core::{GameState, Input, PlayerInputs};
 use crate::checksum::{checksum, decode_state, encode_state};
-use crate::input::{frame_player_inputs, PeerId, PeerInput, PeerLife, RosterEvent, COORDINATOR, MAX_LOCAL_PLAYERS, MAX_PEERS, NEVER};
+use crate::input::{frame_player_inputs, life_at, PeerId, PeerInput, PeerLife, RosterEvent, COORDINATOR, MAX_LOCAL_PLAYERS, MAX_PEERS, NEVER};
 use crate::message::{Inputs, Message, Welcome};
 use crate::timeline::Timeline;
 
@@ -34,6 +34,8 @@ const MAX_CATCH_UP : u32 = 30;
 #[derive(Debug, Clone)]
 pub struct SessionConfig {
     pub local_peer : PeerId,
+    // The local peer's incarnation for its current life in the session.
+    pub local_incarnation : u32,
     // How many machines might be in the session (peer ids 0 to peer_count - 1). The same on every peer.
     pub peer_count : usize,
     // The furthest the session simulates past the last frame it has every input for. Past it, it stalls.
@@ -59,6 +61,7 @@ impl SessionConfig {
     pub fn new(local_peer : PeerId, peer_count : usize) -> Self {
         Self {
             local_peer,
+            local_incarnation : 0,
             peer_count,
             max_prediction : 8,
             input_delay : 0,
@@ -167,7 +170,7 @@ impl RemotePeer {
 // A roster change the coordinator will put in its next frame's inputs.
 #[derive(Debug, Clone, Copy)]
 enum Queued {
-    Add(PeerId),
+    Add(PeerId, u32),
     Remove(PeerId),
 }
 
@@ -190,6 +193,8 @@ pub struct Session {
     // Local presses given while the session couldn't advance, kept for the next frame it does.
     pending : PeerInput,
     lives : [PeerLife; MAX_PEERS],
+    // Earlier incarnations of reused peer slots, for frame-aware life/leave lookups.
+    past_lives : [Vec<PeerLife>; MAX_PEERS],
     remotes : Vec<RemotePeer>,
 
     // Every input is known up to `committed`: what a client shows outcomes from. Only a peer being removed can change
@@ -208,6 +213,8 @@ pub struct Session {
     // False until a joining session gets its welcome. True once this peer's been removed: it does nothing more.
     joined : bool,
     removed : bool,
+    // The coordinator's frame when the last welcome this session received was sent.
+    welcome_frame : u32,
 
     checksums : Vec<(u32, u64)>,
     latest_checksum : (u32, u64),
@@ -272,6 +279,7 @@ impl Session {
             inputs : vec![[PeerInput::default(); MAX_PEERS]; INPUT_RING],
             pending : PeerInput::default(),
             lives : [PeerLife::ABSENT; MAX_PEERS],
+            past_lives : Default::default(),
             remotes,
             committed : start,
             confirmed : start,
@@ -281,6 +289,7 @@ impl Session {
             queued : Vec::new(),
             joined : false,
             removed : false,
+            welcome_frame : 0,
             checksums : vec![(0, 0); CHECKSUM_RING],
             latest_checksum : (0, 0),
             newly_confirmed : Vec::new(),
@@ -333,9 +342,61 @@ impl Session {
         &self.lives[..self.config.peer_count]
     }
 
+    fn life_at(&self, p : usize, frame : u32) -> Option<PeerLife> {
+        life_at(&self.lives, &self.past_lives, p, frame)
+    }
+
+    fn last_incarnation(&self, p : usize) -> Option<u32> {
+        let mut last : Option<u32> = None;
+        for life in self.past_lives[p].iter() {
+            last = Some(match last {
+                Some(x) => x.max(life.incarnation),
+                None => life.incarnation,
+            });
+        }
+        if self.lives[p].is_present() {
+            last = Some(match last {
+                Some(x) => x.max(self.lives[p].incarnation),
+                None => self.lives[p].incarnation,
+            });
+        }
+        last
+    }
+
+    // The next incarnation to assign when this peer slot joins (or rejoins after removal).
+    pub fn next_incarnation(&self, peer : PeerId) -> u32 {
+        let p = peer.0 as usize;
+        if p >= self.peer_count() {
+            return 1;
+        }
+        match self.last_incarnation(p) {
+            Some(last) => last + 1,
+            None => 1,
+        }
+    }
+
+    // The coordinator asks for a present peer to be removed now, rather than waiting for the timeout.
+    pub fn request_remove(&mut self, peer : PeerId) -> bool {
+        if !self.joined || !self.is_coordinator() || self.removed {
+            return false;
+        }
+        let p = peer.0 as usize;
+        if p >= self.peer_count() || p == self.local() || !self.lives[p].is_present() || self.lives[p].is_removed() || self.remotes[p].removing {
+            return false;
+        }
+        self.remotes[p].removing = true;
+        self.queued.push(Queued::Remove(peer));
+        true
+    }
+
     // A joining session is in once it's been welcomed.
     pub fn is_joined(&self) -> bool {
         self.joined
+    }
+
+    // The coordinator's frame when this joining session's welcome was sent.
+    pub fn welcome_frame(&self) -> u32 {
+        self.welcome_frame
     }
 
     // Out of the session: the coordinator removed it, or it stopped hearing from the coordinator. It does nothing more.
@@ -413,38 +474,58 @@ impl Session {
             return;
         }
         match message {
-            Message::Hello { from } => self.receive_hello(*from),
+            Message::Hello { from, incarnation } => self.receive_hello(*from, *incarnation),
             Message::Welcome(welcome) => self.receive_welcome(welcome),
             Message::Inputs(inputs) => self.receive_inputs(inputs),
         }
     }
 
     // The coordinator queues adding a machine that asks (once).
-    fn receive_hello(&mut self, from : PeerId) {
+    fn receive_hello(&mut self, from : PeerId, incarnation : u32) {
         let p = from.0 as usize;
         if !self.joined || !self.is_coordinator() || p >= self.peer_count() || p == self.local() {
             return;
         }
-        if self.lives[p].is_present() || self.remotes[p].adding {
+        if (self.lives[p].is_present() && !self.lives[p].is_removed()) || self.remotes[p].adding {
             return;
         }
+        if let Some(last) = self.last_incarnation(p) {
+            if incarnation <= last {
+                return;
+            }
+        }
         self.remotes[p].adding = true;
-        self.queued.push(Queued::Add(from));
+        self.queued.push(Queued::Add(from, incarnation));
     }
 
     fn receive_welcome(&mut self, welcome : &Welcome) {
         let peer_count = self.peer_count();
         let local = self.local();
-        if self.joined || welcome.to != self.config.local_peer || welcome.inputs.len() != peer_count {
+        if self.joined || welcome.to != self.config.local_peer || welcome.from != COORDINATOR || welcome.to_incarnation != self.config.local_incarnation || welcome.inputs.len() != peer_count {
             return;
         }
         let state = match decode_state(&welcome.state) {
             Some(state) => state,
             None => return,
         };
-        let my_from = welcome.lives[local].from;
+        let mut current = [PeerLife::ABSENT; MAX_PEERS];
+        let mut past : [Vec<PeerLife>; MAX_PEERS] = Default::default();
+        for p in 0..peer_count {
+            let all = &welcome.lives[p];
+            if let Some(last) = all.last() {
+                current[p] = *last;
+                for life in all[..all.len() - 1].iter() {
+                    past[p].push(*life);
+                }
+            }
+        }
+        let my_life = current[local];
+        let coordinator_life = current[welcome.from.0 as usize];
         // A welcome that doesn't make sense (not from a coordinator of this version's protocol) is dropped.
-        if my_from == NEVER || my_from == 0 {
+        if my_life.incarnation != self.config.local_incarnation || my_life.from == NEVER || my_life.from == 0 {
+            return;
+        }
+        if coordinator_life.incarnation != welcome.from_incarnation || !coordinator_life.is_present() || coordinator_life.is_removed() {
             return;
         }
         for p in 0..peer_count {
@@ -454,8 +535,10 @@ impl Session {
         }
 
         let start = state.frame_id;
+        let my_from = my_life.from;
         self.timeline = Timeline::new(state, Map::exact_seed(self.seed), self.config.history);
-        self.lives = welcome.lives;
+        self.lives = current;
+        self.past_lives = past;
         for p in 0..peer_count {
             let mut remote = RemotePeer::new(start);
             remote.acked = Some(my_from - 1);
@@ -482,11 +565,15 @@ impl Session {
         self.confirmed = start;
         self.stable = start;
         self.joined = true;
+        self.welcome_frame = welcome.frame;
     }
 
     fn receive_inputs(&mut self, message : &Inputs) {
         let p = message.from.0 as usize;
         if !self.joined || p >= self.peer_count() || !self.is_connected(p) {
+            return;
+        }
+        if message.incarnation != self.lives[p].incarnation {
             return;
         }
 
@@ -607,20 +694,31 @@ impl Session {
     fn apply_event(&mut self, event : RosterEvent) {
         let peer_count = self.peer_count();
         match event {
-            RosterEvent::AddPeer { peer, from_frame } => {
+            RosterEvent::AddPeer { peer, incarnation, from_frame } => {
                 let p = peer.0 as usize;
-                if p >= peer_count || self.lives[p].is_present() || from_frame == 0 {
+                if p >= peer_count || from_frame == 0 {
                     return;
+                }
+                if self.lives[p].is_present() && !self.lives[p].is_removed() {
+                    return;
+                }
+                if let Some(last) = self.last_incarnation(p) {
+                    if incarnation <= last {
+                        return;
+                    }
                 }
                 debug_assert!(from_frame > self.frame(), "AddPeer for frame {} at frame {}", from_frame, self.frame());
 
-                self.lives[p] = PeerLife { from : from_frame, until : NEVER, leave_frame : NEVER };
+                if self.lives[p].is_present() {
+                    let old = self.lives[p];
+                    self.past_lives[p].push(old);
+                }
+                self.lives[p] = PeerLife { incarnation, from : from_frame, until : NEVER, leave_frame : NEVER };
                 if p != self.local() {
                     let mut remote = RemotePeer::new(from_frame - 1);
                     remote.last_heard = self.now;
                     // Ours, they'll ask for.
                     remote.acked = None;
-                    remote.adding = true;
                     self.remotes[p] = remote;
                 }
                 // Everyone has their inputs before they join.
@@ -630,9 +728,9 @@ impl Session {
                     }
                 }
             }
-            RosterEvent::RemovePeer { peer, last_frame, leave_frame } => {
+            RosterEvent::RemovePeer { peer, incarnation, last_frame, leave_frame } => {
                 let p = peer.0 as usize;
-                if p >= peer_count || !self.lives[p].is_present() || self.lives[p].is_removed() {
+                if p >= peer_count || !self.lives[p].is_present() || self.lives[p].is_removed() || self.lives[p].incarnation != incarnation {
                     return;
                 }
                 debug_assert!(last_frame >= self.confirmed, "RemovePeer back to frame {}, confirmed {}", last_frame, self.confirmed);
@@ -661,7 +759,7 @@ impl Session {
 
         if !self.joined {
             if (self.now - 1) % RESEND_INTERVAL == 0 {
-                self.outgoing.push((COORDINATOR, Message::Hello { from : self.config.local_peer }));
+                self.outgoing.push((COORDINATOR, Message::Hello { from : self.config.local_peer, incarnation : self.config.local_incarnation }));
             }
             return UpdateResult::default();
         }
@@ -762,7 +860,7 @@ impl Session {
             if !self.is_connected(p) {
                 continue;
             }
-            if self.lives[p].active_at(next) && next > self.remotes[p].last_received {
+            if self.life_at(p, next).is_some() && next > self.remotes[p].last_received {
                 return false;
             }
             // Only while every peer we've heard from is ahead of us.
@@ -831,7 +929,7 @@ impl Session {
     fn make_event(&self, queued : Queued, frame : u32) -> RosterEvent {
         let effect_frame = frame + self.config.max_prediction + ROSTER_LEAD_FRAMES;
         match queued {
-            Queued::Add(peer) => RosterEvent::AddPeer { peer, from_frame : effect_frame },
+            Queued::Add(peer, incarnation) => RosterEvent::AddPeer { peer, incarnation, from_frame : effect_frame },
             Queued::Remove(peer) => {
                 // Up to the last frame every other peer has (so none need inputs from another), which is never before
                 // a frame any peer could have confirmed (the stable frame is the least of these over every peer).
@@ -845,7 +943,7 @@ impl Session {
                 }
                 debug_assert!(last_frame >= self.stable);
                 last_frame = last_frame.max(self.stable).min(self.lives[p].until);
-                RosterEvent::RemovePeer { peer, last_frame, leave_frame : effect_frame }
+                RosterEvent::RemovePeer { peer, incarnation : self.lives[p].incarnation, last_frame, leave_frame : effect_frame }
             }
         }
     }
@@ -874,11 +972,21 @@ impl Session {
             }
         }
 
+        let mut all_lives : [Vec<PeerLife>; MAX_PEERS] = Default::default();
+        for q in 0..peer_count {
+            let mut lives = self.past_lives[q].clone();
+            if self.lives[q].is_present() {
+                lives.push(self.lives[q]);
+            }
+            all_lives[q] = lives;
+        }
         self.remotes[p].welcome = Some(Welcome {
             from : self.config.local_peer,
+            from_incarnation : self.lives[self.local()].incarnation,
             to : PeerId(p as u8),
+            to_incarnation : self.lives[p].incarnation,
             frame : self.frame(),
-            lives : self.lives,
+            lives : all_lives,
             state,
             inputs,
         });
@@ -892,8 +1000,7 @@ impl Session {
                 continue;
             }
             if self.now - self.remotes[p].last_heard > self.config.disconnect_timeout {
-                self.remotes[p].removing = true;
-                self.queued.push(Queued::Remove(PeerId(p as u8)));
+                let _ = self.request_remove(PeerId(p as u8));
             }
         }
     }
@@ -904,11 +1011,11 @@ impl Session {
         let peer_count = self.peer_count();
         let mut peer_inputs = [PeerInput::default(); MAX_PEERS];
         for p in 0..peer_count {
-            if self.lives[p].active_at(f) && f <= self.known_up_to(p) {
+            if self.life_at(p, f).is_some() && f <= self.known_up_to(p) {
                 peer_inputs[p] = self.inputs[f as usize % INPUT_RING][p];
             }
         }
-        frame_player_inputs(peer_count, &self.lives[..peer_count], f, &peer_inputs[..peer_count])
+        frame_player_inputs(peer_count, &self.lives[..peer_count], &self.past_lives[..peer_count], f, &peer_inputs[..peer_count])
     }
 
     // Moves the committed and confirmed frames on, checksumming (and recording) the newly confirmed frames and
@@ -975,6 +1082,25 @@ impl Session {
         }
 
         self.confirmed = confirmed;
+        self.prune_past_lives();
+    }
+
+    // Past lives are only needed while frames they could affect are still in the timeline history.
+    fn prune_past_lives(&mut self) {
+        let oldest = self.timeline.oldest_frame();
+        for p in 0..self.peer_count() {
+            let lives = &mut self.past_lives[p];
+            let mut i = 0;
+            while i < lives.len() {
+                let life = lives[i];
+                if life.until != NEVER && life.until < oldest && life.leave_frame != NEVER && life.leave_frame < oldest {
+                    lives.remove(i);
+                }
+                else {
+                    i += 1;
+                }
+            }
+        }
     }
 
     // The coordinator's stable frame: the last frame every peer in the session has every input for (as far as
@@ -1060,6 +1186,7 @@ impl Session {
             let echo_age = if remote.their_clock > 0 { self.now - remote.their_clock_received_at } else { 0 };
             let message = Inputs {
                 from : self.config.local_peer,
+                incarnation : self.config.local_incarnation,
                 sent_at : self.now,
                 echo : remote.their_clock,
                 echo_age,

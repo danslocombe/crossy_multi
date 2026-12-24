@@ -17,25 +17,18 @@ use crate::rope::RopeWorld;
 
 #[derive(Debug, Default, FieldsInspect)]
 pub struct AntennaConfig {
-    // The stalk: segments of segment_len pixels. The first leans `lean` degrees back from straight up (away from the
-    // way the bot faces), and each further one `bend` degrees more.
     pub segments: i32,
     pub segment_len: f32,
     pub lean: f32,
     pub bend: f32,
-    // Pushing it back into shape each tick (as GrassStalk::stand: the push on the first segment, and the fraction of
-    // it on each further one), and the velocity each node keeps a tick on top of RopeConfig's friction.
     pub stand: f32,
     pub stand_falloff: f32,
     pub damp: f32,
-    // Root to tip, and the light on the end: while the bot hops, and while it stands still. The light glows (bloom.rs,
-    // BloomConfig::antenna_glow_opacity) in a disc glow_radius pixels across.
     pub glow_radius: f32,
     pub stalk_color: ConfigColor,
     pub tip_color: ConfigColor,
     pub light_moving_color: ConfigColor,
     pub light_still_color: ConfigColor,
-    // Per skin, the sprite pixel (from its top left, whichever way it faces) the antenna grows from.
     pub frog: V2,
     pub bird: V2,
     pub snake: V2,
