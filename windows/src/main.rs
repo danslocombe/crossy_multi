@@ -91,7 +91,6 @@ use std::mem::MaybeUninit;
 
 
 use client::Client;
-use pause::Pause;
 use crossy_multi_core::math::V2;
 
 static mut c_string_temp_allocator: MaybeUninit<CStringAllocator> = MaybeUninit::uninit();
@@ -331,7 +330,7 @@ fn main() {
         }
 
         if let Some(net_args) = net_args.as_ref() {
-            if client.session.game.net.is_none() && test_script.is_none() {
+            if !client.session.game.is_online() && test_script.is_none() {
                 client.start_net(net_args);
             }
             let title = if net_args.loopback {
@@ -394,16 +393,24 @@ fn main() {
             // Whether the count moved on this frame (captures are of game ticks).
             let mut ticked = false;
             for _ in 0..ticks_per_frame {
-                // The count is the game's ticks: while it's paused (the pause menu's open) the client ticks the menu
+                // The count is the game's ticks: while it's paused (the menu's open in a local game) the client ticks the menu
                 // but the count stands still, so scripted presses and recordings line up with the game, not the
                 // clock. (A recording saved a pause as idle ticks, and played back the game ran on through them; a
                 // scene played in the game lost the presses due while paused.)
-                let paused = client.pause.is_some();
+                let paused = client.is_paused();
                 if !paused {
                     tick += 1;
                     ticked = true;
                 }
                 scripted_input::set_tick(tick);
+                if !paused {
+                    if let Some(script) = test_script.as_ref() {
+                        scene::run_timed_commands(&script.timed_commands, tick, &mut client);
+                    }
+                    if scene::playing() {
+                        scene::before_tick(tick, &mut client);
+                    }
+                }
                 client.tick();
                 if paused {
                     continue;
@@ -460,7 +467,7 @@ fn main() {
                         }
                         else {
                             audio::play("menu_click");
-                            client.pause = Some(Pause::new(client.session.game.net.is_some()));
+                            client.open_menu();
                         }
                     }
                 }
@@ -502,14 +509,6 @@ fn main() {
                     //raylib_sys::DrawFPS(raylib_sys::GetScreenWidth() - 100, 20);
                 //}
 
-                /*
-                if let Some(editor) = client.session.game.editor.as_mut() {
-                    gui_editor::draw_gui(&mut client.session.game.local_simulation.simulation, editor);
-
-                    raylib_sys::DrawFPS(raylib_sys::GetScreenWidth() - 100, 20);
-                }
-                */
-
                 if let Some(pause) = client.pause.as_ref() {
                     pause.draw_gui();
                 }
@@ -518,12 +517,12 @@ fn main() {
                     show_net_status = !show_net_status;
                 }
                 if !launch_args::PUBLISH && key_pressed(raylib_sys::KeyboardKey::KEY_F3) {
-                    if let Some(net) = client.session.game.net.as_mut() {
+                    if let Some(net) = client.session.game.net_mut() {
                         net.next_lag_preset();
                     }
                 }
                 // In captures (unlike the console's lines): a networked game's screenshots show how it was going.
-                if let Some(net) = client.session.game.net.as_ref() {
+                if let Some(net) = client.session.game.net() {
                     if show_net_status {
                         let line = net.overlay_line();
                         let width = raylib_sys::MeasureText(c_str_temp(&line), 20);

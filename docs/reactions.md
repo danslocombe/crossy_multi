@@ -42,8 +42,8 @@ Every tick the client reads the game as:
 - **events** (`Client::events_at`, `Session::events_at`): each frame's events, as above.
 
 In a local game they're all the present. Code that reads the game for drawing or effects goes through these (and
-`Client::map`), never `client.timeline`, which is the local game (in a networked game a mirror of the predicted
-present, for input and bots).
+`Client::map`), which read whichever `Game` is live (`windows/src/game.rs`: a local timeline or a networked session).
+Input and bots read `Game::predicted`.
 
 Client code is one of:
 
@@ -52,8 +52,8 @@ Client code is one of:
    alive, the countdown and barrier, round and winner screens, crowns, the lobby (raft, ready zone), and the
    screen's scroll (`screen_y`, which the camera follows). A player is placed with the view's position and
    committed's rules (`to_public`). Whether a player is drawn is committed's `PlayerState::play`
-   (`PlayerLocal::is_drawn`: only `Playing`), never a flag a reaction set: a window that joins from a snapshot,
-   or comes back from its menu after the history it could react to, draws what's there.
+   (`PlayerLocal::is_drawn`: only `Playing`), never a flag a reaction set: a window that joins from a snapshot
+   draws what's there.
 2. **Reactions**: things that happen because something happened in the game: one per event, given the event and
    its frame (the states before and after it). They read positions and randomness from those (not from entity
    counters), so every peer reacts the same way.
@@ -80,8 +80,8 @@ Two passes:
   there). Keys are forgotten once the committed pass has seen their frame. A speculative reaction that turns out
   wrong is left to finish (only short sounds and dust are speculative so far).
 
-A window whose menu is open (networked games go on meanwhile) doesn't react: `reactions::skip` moves the cursor to
-committed each tick, so it doesn't play a burst of old sounds when it's back. What lasts is drawn from the state.
+A window whose menu is open reacts as ever: a networked game goes on behind it, seen through the menu's background and
+heard through a low pass (`audio.rs`). Only its players' input is taken away.
 
 `crossy_rollback::reactions` has the bookkeeping (`ReactionCursor`, `FiredKeys`), no raylib, unit tested. The
 harness runs the cursor per peer and checks every peer's committed events are exactly the reference run's, once

@@ -1,8 +1,9 @@
 use std::{io::BufWriter, mem::MaybeUninit};
 
 use crossy_multi_core::{crossy_ruleset::{CrossyRulesetFST, EndWinnerState, WINNER_TICKS}, ring_buffer::RingBuffer, DebugLogger, PlayerId, PlayerInputs};
+use crossy_rollback::Timeline;
 
-use crate::{console_lib::{AutocompleteHandler, Command, CommandSet, Console, LineType}, player_local::Skin, Client};
+use crate::{console_lib::{AutocompleteHandler, Command, CommandSet, Console, LineType}, game::Game, player_local::Skin, Client};
 
 pub struct QuakeConsoleLogger {
 }
@@ -86,6 +87,7 @@ pub fn init_console() {
         Command::new("net_outage", Box::new(do_net_outage)),
         Command::new("net_stop", Box::new(do_net_stop)),
         Command::new("net_bot", Box::new(do_net_bot)),
+        Command::new("menu", Box::new(do_menu)),
     ];
 
     let command_set = CommandSet {
@@ -277,13 +279,49 @@ fn autocomplete_on_off(args: &[&str]) -> Vec<String> {
     complete_from(&["on", "off"], args)
 }
 
+// For commands that change the game in place: a networked game's peers wouldn't know, and would go on without it.
+fn local_timeline<'a>(game: &'a mut Game, command: &str) -> Option<&'a mut Timeline> {
+    let timeline = game.local_mut();
+    if timeline.is_none() {
+        err!("{}: local games only", command);
+    }
+    timeline
+}
+
 fn not_networked() {
     err!("Not a networked game: launch with --net 0 and --net 1 (or the net_local.bat script)");
 }
 
+// menu [on|off]: open or close the menu (Escape's), for scenes: at 300 menu on.
+fn do_menu(args: &[&str], client: &mut Client) {
+    let open = match args.first().copied() {
+        None => client.pause.is_none(),
+        Some("on") => true,
+        Some("off") => false,
+        Some(_) => {
+            err!("Usage: menu [on|off]");
+            return;
+        }
+    };
+    if !open {
+        client.pause = None;
+        return;
+    }
+    if client.title_screen.is_some() {
+        err!("menu: not on the title screen");
+        return;
+    }
+    // The menu stops a local game and its count of ticks, so a test would never get to its end.
+    if crate::functional_test::running() && !client.session.game.is_online() {
+        err!("menu: in a test, networked games only");
+        return;
+    }
+    client.open_menu();
+}
+
 // net: how the networked game's going, and how it's set up.
 fn do_net(_args: &[&str], client: &mut Client) {
-    let Some(net) = client.session.game.net.as_ref() else {
+    let Some(net) = client.session.game.net() else {
         not_networked();
         return;
     };
@@ -296,7 +334,7 @@ fn do_net(_args: &[&str], client: &mut Client) {
 
 // net_lag <ms> [jitter ms] [loss %]: fake one-way delay on this window's link, both ways. net_lag off.
 fn do_net_lag(args: &[&str], client: &mut Client) {
-    let Some(net) = client.session.game.net.as_mut() else {
+    let Some(net) = client.session.game.net_mut() else {
         not_networked();
         return;
     };
@@ -329,7 +367,7 @@ fn do_net_lag(args: &[&str], client: &mut Client) {
 
 // net_outage [seconds]: lose everything both ways for a while (default 2s).
 fn do_net_outage(args: &[&str], client: &mut Client) {
-    let Some(net) = client.session.game.net.as_mut() else {
+    let Some(net) = client.session.game.net_mut() else {
         not_networked();
         return;
     };
@@ -349,7 +387,7 @@ fn do_net_outage(args: &[&str], client: &mut Client) {
 // net_stop <peer> [seconds]: with --net-loopback (and in networked scenes), a bot's peer stops dead after this long
 // (default at once), as if its machine had crashed: the coordinator removes it after the disconnect timeout.
 fn do_net_stop(args: &[&str], client: &mut Client) {
-    let Some(net) = client.session.game.net.as_mut() else {
+    let Some(net) = client.session.game.net_mut() else {
         not_networked();
         return;
     };
@@ -388,7 +426,7 @@ fn do_net_stop(args: &[&str], client: &mut Client) {
 // net_bot on|off: a bot drives this window's first player (its device stays bound: don't press while watching), or
 // stops (no argument: switch). With no player in this window yet, on has a bot join.
 fn do_net_bot(args: &[&str], client: &mut Client) {
-    let Some(net) = client.session.game.net.as_ref() else {
+    let Some(net) = client.session.game.net() else {
         not_networked();
         return;
     };
@@ -511,11 +549,10 @@ fn do_set_skin(args: &[&str], client: &mut Client) {
     }
 
     // Skins are game state: changed in place in a local game (a dev tool: it can't be replayed), not online.
-    if client.session.game.net.is_some() {
-        err!("skin only works in a local game");
+    let Some(timeline) = local_timeline(&mut client.session.game, "skin") else {
         return;
-    }
-    if let Some(player) = client.session.game.local.top_state_mut_unsafe().player_states.get_mut(player_id) {
+    };
+    if let Some(player) = timeline.top_state_mut_unsafe().player_states.get_mut(player_id) {
         player.skin = skin.player_skin;
     }
     else {
@@ -528,11 +565,10 @@ fn do_set_skin(args: &[&str], client: &mut Client) {
 // bots (core's bot/flies.rs): flies 1 3 is you on the arrows against three bots. Local games only (it
 // sets the state: nothing else would know).
 fn do_flies(args: &[&str], client: &mut Client) {
-    if client.session.game.net.is_some() {
-        err!("flies: local games only");
+    let Some(timeline) = local_timeline(&mut client.session.game, "flies") else {
         return;
-    }
-    if !matches!(client.session.game.local.top_state().rules_state.fst, CrossyRulesetFST::Lobby { .. }) {
+    };
+    if !matches!(timeline.top_state().rules_state.fst, CrossyRulesetFST::Lobby { .. }) {
         err!("flies: only from the lobby");
         return;
     }
@@ -564,32 +600,32 @@ fn do_flies(args: &[&str], client: &mut Client) {
     // Players to join first: bound to devices in join order, then the bots, joined by a tick.
     if player_count > 0 || bot_count > 0 {
         for device in crate::input::JOIN_ORDER {
-            if client.session.game.local.top_state().player_states.count_populated() + client.session.player_input_controller.pending_join_count() >= player_count {
+            if timeline.top_state().player_states.count_populated() + client.session.player_input_controller.pending_join_count() >= player_count {
                 break;
             }
-            client.session.player_input_controller.join(device, client.session.game.local.top_state());
+            client.session.player_input_controller.join(device, timeline.top_state());
         }
         for _ in 0..bot_count {
-            if client.session.player_input_controller.add_bot(client.session.game.predicted()).is_none() {
+            if client.session.player_input_controller.add_bot(timeline.top_state()).is_none() {
                 err!("flies: the game's full");
                 break;
             }
         }
         let mut inputs = PlayerInputs::default();
         client.session.player_input_controller.take_pending_joins(&mut inputs);
-        client.session.game.local.tick(inputs);
+        timeline.tick(inputs);
     }
-    if client.session.game.local.top_state().player_states.count_populated() == 0 {
+    if timeline.top_state().player_states.count_populated() == 0 {
         err!("flies: nobody's joined");
         return;
     }
 
     client.title_screen = None;
     client.pause = None;
-    let mut state = client.session.game.local.top_state().clone();
-    state.rules_state.fst = crossy_multi_core::flies::start(&mut state.player_states, client.session.game.local.map());
+    let mut state = timeline.top_state().clone();
+    state.rules_state.fst = crossy_multi_core::flies::start(&mut state.player_states, timeline.map());
     // Shown as the top state, which generates the arena's rows before anything reads them.
-    client.session.game.local.show_state(&state);
+    timeline.show_state(&state);
     info!("flies");
 }
 
@@ -597,11 +633,10 @@ fn do_flies(args: &[&str], client: &mut Client) {
 // starting // left out; the path from where the game runs, e.g. core/tests/arenas/test.txt, the tests' arena), or with
 // none, the game's own (ARENA_LAYOUT). Local games only.
 fn do_arena(args: &[&str], client: &mut Client) {
-    if client.session.game.net.is_some() {
-        err!("arena: local games only");
+    let Some(timeline) = local_timeline(&mut client.session.game, "arena") else {
         return;
-    }
-    if !matches!(client.session.game.local.top_state().rules_state.fst, CrossyRulesetFST::Lobby { .. }) {
+    };
+    if !matches!(timeline.top_state().rules_state.fst, CrossyRulesetFST::Lobby { .. }) {
         err!("arena: only from the lobby");
         return;
     }
@@ -628,7 +663,7 @@ fn do_arena(args: &[&str], client: &mut Client) {
             }
         }
     };
-    client.session.game.local.map_mut_unsafe().set_arena_layout(layout);
+    timeline.map_mut_unsafe().set_arena_layout(layout);
     match args.first() {
         Some(path) => {
             info!("arena: {}", path);
@@ -662,7 +697,10 @@ fn do_win(args: &[&str], client: &mut Client) {
         remaining_ticks: WINNER_TICKS,
     });
 
-    let top = client.session.game.local.top_state_mut_unsafe();
+    let Some(timeline) = local_timeline(&mut client.session.game, "win") else {
+        return;
+    };
+    let top = timeline.top_state_mut_unsafe();
     top.rules_state.fst = state;
     crossy_multi_core::crossy_ruleset::set_winner_screen_play(&mut top.player_states, player_id);
 }
@@ -674,8 +712,11 @@ fn do_set_min_players(args: &[&str], client: &mut Client) {
     }
 
     if let Ok(min_count) = args[0].parse() {
+        let Some(timeline) = local_timeline(&mut client.session.game, "min_players") else {
+            return;
+        };
         info!("Setting min_count to {}", min_count);
-        client.session.game.local.top_state_mut_unsafe().rules_state.config.minimum_players = min_count;
+        timeline.top_state_mut_unsafe().rules_state.config.minimum_players = min_count;
     }
     else {
         err!("Could not parse {} as a number", args[0]);
@@ -695,7 +736,10 @@ fn do_invincible(args: &[&str], client: &mut Client) {
             return;
         }
     };
-    client.session.game.local.top_state_mut_unsafe().rules_state.config.invincible = on;
+    let Some(timeline) = local_timeline(&mut client.session.game, "invincible") else {
+        return;
+    };
+    timeline.top_state_mut_unsafe().rules_state.config.invincible = on;
     info!("Invincible {}", if on { "on" } else { "off" });
 }
 
@@ -879,25 +923,28 @@ fn do_start_round(args: &[&str], client: &mut Client) {
 }
 
 fn start_round(client: &mut Client, player_count: usize) {
+    let Some(timeline) = local_timeline(&mut client.session.game, "start_round") else {
+        return;
+    };
     client.title_screen = None;
     client.pause = None;
 
-    if !matches!(client.session.game.local.top_state().rules_state.fst, CrossyRulesetFST::Lobby { .. }) {
+    if !matches!(timeline.top_state().rules_state.fst, CrossyRulesetFST::Lobby { .. }) {
         err!("start_round only works from the lobby, use 'lobby' first");
         return;
     }
 
     // Players already in, and joins asked for (add_bot) that the first tick below makes.
     for device in crate::input::JOIN_ORDER {
-        if client.session.game.local.top_state().player_states.count_populated() + client.session.player_input_controller.pending_join_count() >= player_count {
+        if timeline.top_state().player_states.count_populated() + client.session.player_input_controller.pending_join_count() >= player_count {
             break;
         }
 
-        client.session.player_input_controller.join(device, client.session.game.local.top_state());
+        client.session.player_input_controller.join(device, timeline.top_state());
     }
 
-    let joined = client.session.game.local.top_state().player_states.count_populated() + client.session.player_input_controller.pending_join_count();
-    let config = &mut client.session.game.local.top_state_mut_unsafe().rules_state.config;
+    let joined = timeline.top_state().player_states.count_populated() + client.session.player_input_controller.pending_join_count();
+    let config = &mut timeline.top_state_mut_unsafe().rules_state.config;
     let prev_bypass_lobby = config.bypass_lobby;
     config.bypass_lobby = true;
     if (config.minimum_players as usize > joined) {
@@ -907,7 +954,7 @@ fn start_round(client: &mut Client, player_count: usize) {
 
     // Raft departure plus the intro countdown is ~600 ticks.
     let mut ticks = 0;
-    while !matches!(client.session.game.local.top_state().rules_state.fst, CrossyRulesetFST::Round(_)) {
+    while !matches!(timeline.top_state().rules_state.fst, CrossyRulesetFST::Round(_)) {
         if ticks > 5000 {
             err!("start_round: round did not start after {} ticks", ticks);
             break;
@@ -915,11 +962,11 @@ fn start_round(client: &mut Client, player_count: usize) {
 
         let mut inputs = PlayerInputs::default();
         client.session.player_input_controller.take_pending_joins(&mut inputs);
-        client.session.game.local.tick(inputs);
+        timeline.tick(inputs);
         ticks += 1;
     }
 
-    client.session.game.local.top_state_mut_unsafe().rules_state.config.bypass_lobby = prev_bypass_lobby;
+    timeline.top_state_mut_unsafe().rules_state.config.bypass_lobby = prev_bypass_lobby;
     info!("start_round: {} players, round started after {} ticks", joined, ticks);
 }
 
@@ -1149,8 +1196,8 @@ fn do_game_config(args: &[&str], client: &mut Client) {
         return;
     }
 
-    println!("{:#?}", client.session.game.local.top_state().rules_state.config);
-    info!("{:?}", client.session.game.local.top_state().rules_state.config);
+    println!("{:#?}", client.committed().rules_state.config);
+    info!("{:?}", client.committed().rules_state.config);
 }
 
 fn do_seed(args: &[&str], client: &mut Client) {

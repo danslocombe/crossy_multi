@@ -108,8 +108,8 @@ mix of machines, with nothing a client can mispredict on screen.
    - "Go" leaves play alone: a countdown joiner waits for the next lineup (core test
      `joining_during_the_countdown_waits_for_the_next_lineup`, scene `countdown_join` and its functional test).
    - The client draws a player from committed `play` (`PlayerLocal::is_drawn`; `created_corpse` and `visible`
-     are gone; the water's drowning splash watches `play` turning `Out`); a paused window skips reactions
-     (`reactions::skip`). A player gone from the game is just removed (after the reactions); the death reaction
+     are gone; the water's drowning splash watches `play` turning `Out`); a paused window skipped reactions
+     (no longer: a networked game goes on behind the menu). A player gone from the game is just removed (after the reactions); the death reaction
      picks bubbles or a corpse by the event's cause, a lobby drowning from the frame before. The test JSON's
      players have `drawn`. Tests: `test_round` (a run-over toad isn't drawn, is again in round 2),
      `test_net` (a stopped machine's player leaves no corpse: it used to).

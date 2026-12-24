@@ -21,11 +21,14 @@ of using one game interface.
 
 Everything client-side belongs to one of three lifetimes:
 
-1. **App** â€” GPU resources (shaders, render targets, textures, sprite/font handles), settings, audio/music, title
-   screen, pause, console, recording/capture buffers, frame ring buffer, global animation clock.
+1. **App** â€” GPU resources (shaders, render targets, textures, sprite/font handles; but for road air's field
+   textures, see below), settings, audio/music, title screen, pause, console, recording/capture buffers, frame ring
+   buffer, global animation clock, `VisualEffects` (a flash or shake runs on over whatever's replaced under it).
 2. **Session/game** â€” one installed game: the `Game` source, input bindings/bots, reaction cursor/fired keys,
-   `BigTextController`, `VisualEffects`, camera and transition state (`prev_rules`). Survives rounds; replaced only
-   when a new game is installed (`goto`, `new`, returning to a local lobby after losing a net session).
+   camera and transition state (`prev_rules`). Survives rounds; replaced only when a new game is installed (`goto`,
+   `new`, going online, returning to a local lobby after losing a net session), always by `Client::install_session`.
+   `BigTextController` (in `UiState`) and the title's actors (`actor_controller`) aren't in `SessionState`, but
+   `install_session` makes them afresh too.
 3. **Scene/round** â€” one `SceneKey`: props/crowd/foliage entities, cars and logs entities, bubbles/corpses/dust/
    snowflakes/outfit switchers, player visual entities, water/river-life/grass/wear/snow/road-air per-scene state,
    any other world-only decoration. Replaced whenever `SceneKey` changes.
@@ -37,7 +40,7 @@ the recreated containers.
 ```rust
 struct Client {
     gfx: GfxResources,
-    ui: UiState,             // big text, visual effects, pause, title, net messages, ...
+    ui: UiState,             // big text, visual effects
     session: SessionState,   // Game, input controller, reactions, camera, prev_rules
     scene: SceneState,       // key + SceneWorld
     ...
@@ -57,8 +60,10 @@ struct SceneState {
 - reactions must keep their cursor/fired keys across transitions and process the transition frame's events once;
 - input device/bot bindings survive rounds and lobby/scene changes.
 
-`SceneWorld` gets GPU-backed state from long-lived renderer resources (`WaterRenderer`, `SnowRenderer`, etc.), so
-recreating a `SceneWorld` doesn't recreate shaders/textures/render targets.
+`SceneWorld` is drawn through long-lived renderer resources (`GfxResources`: `Water`, `Snow`, `RoadAir`...), so
+recreating a `SceneWorld` doesn't recreate shaders or render targets. The exception is road air: each road's `AirBlock`
+owns its two field textures, as they're sized by the road. They're made when the road comes on screen and unloaded
+when the block's dropped, with its road or with the scene.
 
 ## SceneKey
 
@@ -94,15 +99,16 @@ scene. Persistent UI effects (announcements, whiteout, sounds) live outside `Sce
 
 ## Game: local and networked behind one interface
 
-No `enum Local/Net` in drawing code and no mirrored timeline. One `Game` owns the local timeline and an optional
-networked session:
+`Game` is an enum, `Local(Timeline)` or `Online(NetGame)`: never both, so there's no mirrored timeline, and no unused
+local game behind a session for anything to read or change by mistake. Drawing, input and reactions don't match on it;
+they go through its methods:
 
-- `view()`, `committed()`, `map()`, `events_at(frame)`: read from the session when connected, otherwise from the
-  local timeline (passthrough mode).
-- `predicted_for_input()` (state and map): what input/bots/joins read; from the session when connected, otherwise
-  the local timeline.
-- `is_online()` / `net()`: only UI, console networking commands and session-lost handling ask.
-- Remove `NetGame::mirror`; input/bots no longer need a mirror `Timeline`.
+- `view()`, `committed()`, `map()`, `state_at(frame)`, `events_at(frame)`, `frame()`, `committed_frame()`: from the
+  session when online, otherwise the local timeline (whose present is all of them).
+- `predicted()`: the state input, bots and joins read (with `map()`).
+- `is_online()` / `net()` / `net_mut()`: only UI, console networking commands and session-lost handling ask.
+- `local_mut()`: for console commands that change the game in place. `None` online, where they're refused.
+- `NetGame::mirror` is gone; input/bots no longer need a mirror `Timeline`.
 - `PlayerInputController::tick` takes the state/map it reads instead of `&mut Timeline`.
 
 `rollback`/`Session` keeps owning network history and transport. `core` stays deterministic and independent of
@@ -120,21 +126,20 @@ Because the PC client can couple rendering to core structs directly:
 
 ## Work plan
 
-1. **Game facade** (done) — `Game` (local timeline + optional `NetGame`), no mirror timeline, input/reactions/
+1. **Game facade** (done) â€” `Game` (a local timeline or a `NetGame`), no mirror timeline, input/reactions/
    console/functional-test reads updated, `SceneKey` in core.
-2. **Scene container** (done) — `GfxResources` (long-lived shaders/targets/textures) in `gfx.rs`; `SceneWorld`
+2. **Scene container** (done) â€” `GfxResources` (long-lived shaders/targets/textures) in `gfx.rs`; `SceneWorld`
    (`entities`, props, water/river-life/grass/wear/snow/road-air state) and `SceneState` in `world.rs`;
    `UiState` and `SessionState` in `client.rs`; `Client::tick` replaces `SceneState` when `SceneKey` changes.
-3. **DTO removal** (done) — removed `PlayerStatePublic`/`to_public`; players are drawn from core `PlayerState`
+3. **DTO removal** (done) â€” removed `PlayerStatePublic`/`to_public`; players are drawn from core `PlayerState`
    and realised-position helpers; `ObstaclePublic` became `ObstaclePlacement` with named fields; web-only serde
    derives removed from map/view types.
-4. **Follow-ups** (done) — removed the redundant per-system `round_id` reset checks inside `WaterState`,
+4. **Follow-ups** (done) â€” removed the redundant per-system `round_id` reset checks inside `WaterState`,
    `GrassField`, `Wear`, `SnowState`, `RoadAirState`, `RiverLife`, and simplified `PropController` to a one-scene
    lifetime.
-5. **Verification** (done) — core (79), rollback (23), rollback harness (39) and windows (86) tests; full functional
-   suite (28, 2 real-UDP skipped). The live `goto` check and pixel capture comparison were not run separately:
-   `goto`/restart now install a new session/scene container and the functional suite covers round/game/lobby
-   transitions.
+5. **Verification** (done) â€” core (79), rollback (23), rollback harness (39) and windows (86) tests; full functional
+   suite (28, 2 real-UDP skipped). Since then, `windows/tests/functional/test_lifecycle.py` checks scenes and sessions
+   starting, ending and replacing each other, and 26 captures over 7 scenes are identical to `main`'s.
 
 ## State after this branch
 

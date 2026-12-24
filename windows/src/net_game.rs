@@ -4,10 +4,9 @@
 //
 // What a machine of the game does with the session (its players' joins and presses, who's gone, which state to
 // read for what) is crossy_rollback's NetPeer, which the rollback harness soaks. This adds the socket (or the
-// loopback), fake network conditions, the presentation choice of showing outcomes as predicted, and the status
-// lines. Each tick, Client::tick gives it this window's players' inputs (the usual devices and buffering, or a
-// bot). Everything else reads the game through Game/Client::view and Client::committed. A rollback just changes
-// what's shown next.
+// loopback), fake network conditions, and the status lines. Each tick, Client::tick gives it this window's players'
+// inputs (the usual devices and buffering, or a bot). Everything else reads the game through Game/Client::view and
+// Client::committed. A rollback just changes what's shown next.
 //
 // With --net-loopback (and in functional tests) the other peers aren't windows: they're NetPeers in this process
 // with bots playing, linked by queues instead of the socket (net_loopback.rs). Only receive and send_now know.

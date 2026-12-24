@@ -1,0 +1,14 @@
+# New games asked for from the console, one after another. In round 1 p1 is run over, then in its cooldown (its corpse
+# on the road) lobby starts a new game on another seed: an empty lobby, where both players join with their next
+# presses. Then restart: a lobby from a lobby, empty again. They join again and start_round plays its first round.
+seed rt15
+ticks 480
+controllers 2
+start round
+at 150 lobby lobby1
+at 260 restart
+at 340 start_round 2
+mark lobby on state 3
+mark round on state 4
+p1 9w8w8w8w8w8w8w8w8w8w8w8w8w80a20d20a60a20d60w8w
+p2 200d20d20a60d20a

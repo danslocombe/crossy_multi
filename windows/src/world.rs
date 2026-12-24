@@ -1,7 +1,7 @@
 // Scene-lifetime client state: everything belonging to one SceneKey (one round, lobby or flies scene). A new
 // SceneState is made when SceneKey changes, so nothing inside needs remembering to clear. Persistent UI/session
-// state (reactions, camera, input, big text, visual effects) and GPU renderer resources live outside it. See
-// docs/client-lifetimes.md.
+// state (reactions, camera, input, big text, visual effects) and GPU resources (gfx.rs) live outside it, but for the
+// textures each road's air owns (road_air::AirBlock), which are unloaded with it. See docs/client-lifetimes.md.
 
 use crossy_multi_core::crossy_ruleset::SceneKey;
 

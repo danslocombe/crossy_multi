@@ -22,7 +22,7 @@ pub struct PlayerLocal {
     pub skin: Skin,
     pub controller_id: Option<i32>,
     pub steam_controller_id: Option<u64>,
-    // The committed state's PlayState (Client::tick).
+    // The committed state's PlayState: as the entity's made (set_from), then each Client::tick.
     pub play: PlayState,
     // Pixels lower than the grid while on the water (logs, the raft), which sits below the far bank's face. Set by
     // Client::tick from the water.
@@ -536,8 +536,11 @@ impl PlayerLocal {
         self.constant_hop.reset();
     }
 
+    // A new entity, as the state has its player (Client::create_player_entities).
     pub fn set_from(&mut self, state: &PlayerState, map: &Map, frame_id: u32, fst: &CrossyRulesetFST) {
         self.player_id = state.id;
+        self.play = state.play;
+        self.skin = Skin::from_enum(state.skin);
         let pos = state.realised_pos(frame_id, map, fst);
         self.pos = V2::new(pos.x as f32, pos.y as f32);
     }

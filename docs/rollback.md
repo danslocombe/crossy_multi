@@ -201,7 +201,7 @@ so one asked again while the session's stalled isn't taken as done: found by the
 committed, predicted and view states. `NetGame` adds the socket or loopback, the fake lag and the status lines; nothing about drawing is in
 `NetPeer`. Players are drawn from the committed state (they appear once
 their join is committed); "one of mine" is `peer_of(id)` (hop drawing, speculative reactions). While a window's
-pause menu is open its session keeps going (its players standing still), so it doesn't stall the others.
+menu is open its game goes on behind it (its players standing still), so it doesn't stall the others.
 
 ```
 scripts\net_bot.bat                    # one window: you on the arrows, against a bot in this process (loopback)

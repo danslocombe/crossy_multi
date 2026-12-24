@@ -1,0 +1,14 @@
+# The menu open in a networked game while the round changes behind it. The first round climbs further than the map's
+# generated above a new round's start, so a camera or scene left behind would read rows that aren't there (it did, and
+# panicked). Two bots climb (one this window's, so it stops with the menu open); p1 presses up in round 2, once with the
+# menu still open, which does nothing, and twice after.
+seed a
+ticks 3600
+controllers 1
+start net
+command net_bot on
+at 2300 menu on
+at 3150 menu off
+mark menu 2360
+mark next_round on state 5
+p1 20w2878w299w10w10

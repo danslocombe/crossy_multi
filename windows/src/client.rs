@@ -1,14 +1,14 @@
-use crossy_multi_core::{crossy_ruleset::{CrossyRulesetFST, GameConfig, RulesState}, map::RowType, math::V2, ring_buffer::RingBuffer, PlayerInputs, Pos, TICKS_PER_SECOND};
-use crossy_multi_core::GameState;
+use crossy_multi_core::{crossy_ruleset::{CrossyRulesetFST, GameConfig, RulesState, SceneKey}, map::RowType, math::V2, ring_buffer::RingBuffer, PlayerInputs, Pos, TICKS_PER_SECOND};
+use crossy_multi_core::{GameState, PlayerId};
 use crossy_multi_core::player::PlayState;
 use crossy_multi_core::map::Map;
 use crossy_multi_core::events::Event;
-use crossy_rollback::PeerId;
 use crate::{audio::{self, g_music_volume}, dan_lerp, entities::{self, create_dust, Entity, EntityContainer, IsEntity, OutfitSwitcher}, lerp_color_rgba, pause::{Pause, PauseResult}, player_local::{PlayerInputController, PlayerLocal, Skin}, sprites, title_screen::{ActorController, TitleScreen}, to_vector2, BLACK, ORANGE, PINK, RED, WHITE, YELLOW};
 use froggy_rand::FroggyRand;
 use fields_iter::FieldsInspect;
 use std::mem::MaybeUninit;
 use crate::config_types::ConfigColor;
+use crate::game::Game;
 use crate::gfx::GfxResources;
 use crate::world::SceneState;
 use crate::reflection::ReflectionScene;
@@ -63,13 +63,31 @@ pub struct UiState {
     pub big_text_controller: crate::bigtext::BigTextController,
 }
 
-// One game/session: persists across rounds/scenes, replaced when a new game is installed (goto/new/lost session).
+// One game/session: persists across rounds/scenes, replaced whole when a new game is installed
+// (Client::install_session: a new lobby, going online, a lost session).
 pub struct SessionState {
-    pub game: crate::game::Game,
+    pub game: Game,
     pub camera: Camera,
     pub player_input_controller: PlayerInputController,
     pub reactions: crate::reactions::Reactions,
     pub prev_rules: Option<CrossyRulesetFST>,
+}
+
+impl SessionState {
+    pub fn new(game: Game) -> Self {
+        // This window's players are its peer's slots (peer 0's in a local game).
+        let mut player_input_controller = PlayerInputController::default();
+        if let Some(peer) = game.local_peer() {
+            player_input_controller.peer = peer;
+        }
+        Self {
+            game,
+            camera: Camera::new(),
+            player_input_controller,
+            reactions: crate::reactions::Reactions::new(),
+            prev_rules: None,
+        }
+    }
 }
 
 // The background checkerboard: two alternating colours per row type.
@@ -216,6 +234,10 @@ pub struct MusicConfig {
     // dan_lerp k towards the cutoff (higher is slower), normally and when leaving the title screen.
     pub lowpass_k: f32,
     pub title_fade_out_lowpass_k: f32,
+    // While the menu's open, on all the game's sound and music but not the menu's (audio.rs): the cutoff, and the
+    // dan_lerp k towards it and back.
+    pub menu_lowpass_hz: f32,
+    pub menu_lowpass_k: f32,
     // Crowd volume is 1 / (1 + falloff * pixels the camera is below the start).
     pub crowd_volume_falloff: f32,
 }
@@ -256,8 +278,8 @@ impl Client {
         let game_config = GameConfig::default();
         //game_config.bypass_lobby = true;
         //game_config.minimum_players = 1;
-        let game = crate::game::Game::new_local(game_config, seed);
-        let scene_key = game.committed().rules_state.scene_key();
+        let session = SessionState::new(Game::new_local(game_config, seed));
+        let scene_key = session.game.committed().rules_state.scene_key();
 
         let mut actor_controller = ActorController::default();
         actor_controller.spawn_positions_grid.push((V2::new(0.0, 3.0), true));
@@ -276,13 +298,7 @@ impl Client {
                 visual_effects: VisualEffects::default(),
                 big_text_controller: Default::default(),
             },
-            session: SessionState {
-                game,
-                camera: Camera::new(),
-                player_input_controller: PlayerInputController::default(),
-                reactions: crate::reactions::Reactions::new(),
-                prev_rules: None,
-            },
+            session,
             scene: SceneState::new(scene_key),
             actor_controller,
             bg_music: TitleBGMusic::new(),
@@ -290,6 +306,17 @@ impl Client {
             recording_gif: false,
             recording_gif_name: String::default(),
         }
+    }
+
+    // Every new game comes in here: the session is replaced whole, with the scene for where it starts and the UI's state
+    // about the game (announcements, the title's actors) made afresh. Nothing of the last game is left but the seed,
+    // and what's the window's own (the title screen, music, transitions).
+    fn install_session(&mut self, game: Game) {
+        self.session = SessionState::new(game);
+        self.scene = SceneState::new(self.session.game.committed().rules_state.scene_key());
+        self.ui.big_text_controller = Default::default();
+        self.actor_controller.reset();
+        self.pause = None;
     }
 
     // Starts a networked game (--net): every peer's player in the round from the start, this window's driven by
@@ -308,14 +335,11 @@ impl Client {
         };
         let conditions = net.conditions_text();
 
+        self.install_session(Game::Online(net));
         self.title_screen = None;
-        self.pause = None;
 
-        // This window's players are its peer's slots; they join by pressing (or a bot joins now).
-        self.session.player_input_controller = PlayerInputController::default();
-        self.session.player_input_controller.peer = PeerId(args.local_peer as u8);
+        // Players join by pressing (or a bot joins now).
         self.session.player_input_controller.only_device = args.device;
-        self.session.game.net = Some(net);
         if args.bot {
             self.session.player_input_controller.add_bot(self.session.game.predicted());
         }
@@ -342,11 +366,23 @@ impl Client {
         }
     }
 
-    // Every player in the committed state gets an entity (local, another window's, or a bot's): its skin from the
-    // state, the pad driving it (for rumble), an antenna if a bot drives it. net: in a networked game, this window's
-    // peer and how hops are drawn (hop_drawing.rs). Entities go when their player's gone from the committed state
-    // (Client::tick).
-    fn create_player_entities(&mut self) {
+    // A new round, lobby or arena: a fresh SceneWorld, with its players' entities from the committed state. Of the old
+    // entities only which way they faced comes along. A press buffered on one goes with it on purpose: it was for the
+    // round that's over (often from a player who'd died in it), and would hop them as soon as the next one let them.
+    fn enter_scene(&mut self, key: SceneKey) {
+        let mut facings = Vec::new();
+        for player in self.scene.world.entities.players.inner.iter() {
+            facings.push((player.player_id, player.x_flip));
+        }
+        self.scene = SceneState::new(key);
+        self.create_player_entities(&facings);
+    }
+
+    // Every player in the committed state without an entity gets one (local, another window's, or a bot's), as it should
+    // be drawn from this tick on: they may not tick until the next. facings: which way players faced in the scene before
+    // (their x_flip), for those whose last hop was up or down. Entities go when their player's gone from the committed
+    // state (Client::tick).
+    fn create_player_entities(&mut self, facings: &[(PlayerId, bool)]) {
         let online = self.session.game.is_online();
         let committed = self.session.game.committed();
         let map = self.session.game.map();
@@ -364,12 +400,23 @@ impl Client {
             let (controller_id, steam_controller_id) = self.session.player_input_controller.controller_ids(id);
             let player = self.scene.world.entities.players.create(Pos::Absolute(V2::default()));
             player.set_from(state, map, committed.frame_id, &committed.rules_state.fst);
-            player.skin = Skin::from_enum(state.skin);
+            for (facing_id, x_flip) in facings.iter() {
+                if *facing_id == id {
+                    player.x_flip = *x_flip;
+                }
+            }
+            match state.facing {
+                crossy_multi_core::Input::Left => player.x_flip = true,
+                crossy_multi_core::Input::Right => player.x_flip = false,
+                _ => {}
+            }
+            // The pad driving it, for rumble.
             player.controller_id = controller_id;
             player.steam_controller_id = steam_controller_id;
             if online {
                 player.constant_hops = true;
             }
+            // After its skin and facing, which it's placed by.
             if state.bot {
                 player.antenna = Some(crate::antenna::Antenna::new(player.antenna_root(), player.x_flip));
             }
@@ -380,7 +427,7 @@ impl Client {
     // the coordinator removed this window) falls back to a new local game in the lobby, where its players join again
     // by pressing. True if it did.
     fn leave_lost_session(&mut self) -> bool {
-        let Some(net) = self.session.game.net.as_ref() else {
+        let Some(net) = self.session.game.net() else {
             return false;
         };
         if !net.peer.session.is_removed() {
@@ -388,41 +435,31 @@ impl Client {
         }
 
         crate::console::info("net: the session's over: back to a local lobby");
-        self.session.game.net = None;
-        self.goto_loby_seed(&crate::shitty_rand_seed(), Some(false));
+        self.new_local_game(&crate::shitty_rand_seed(), Some(false));
         true
     }
 
-    // A new local game in the lobby. Not in a networked game: its session would carry on over the new local game (a
-    // different map from the simulation's, the controls lost), and leaving a session isn't built yet.
+    // A new local game in the lobby. Not in a networked game: the other windows would wait for this one until it timed
+    // out (telling them it's leaving isn't built yet).
     pub fn goto_loby_seed(&mut self, seed: &str, bypass_lobby: Option<bool>) {
         if self.session.game.is_online() {
             crate::console::err("Can't go to a new lobby in a networked game (leaving a session isn't built yet)");
             return;
         }
+        self.new_local_game(seed, bypass_lobby);
+    }
 
-        let mut config = self.session.game.local.top_state().rules_state.config.clone();
-        if let Some(bl) =  bypass_lobby {
+    // With the config of the game before (min_players, invincible), but for bypass_lobby if given.
+    fn new_local_game(&mut self, seed: &str, bypass_lobby: Option<bool>) {
+        let mut config = self.session.game.committed().rules_state.config;
+        if let Some(bl) = bypass_lobby {
             config.bypass_lobby = bl;
         }
-
-        if (!seed.is_empty()) {
+        if !seed.is_empty() {
             self.seed = seed.to_owned();
         }
 
-        self.session.game.replace_local(config, &self.seed);
-
-        // A new session: the per-game session/UI state and the whole scene container are made afresh.
-        self.session.player_input_controller = PlayerInputController::default();
-        self.session.reactions = crate::reactions::Reactions::new();
-        self.session.camera = Camera::new();
-        self.session.prev_rules = None;
-        self.ui.big_text_controller = Default::default();
-        self.actor_controller.reset();
-        let scene_key = self.session.game.committed().rules_state.scene_key();
-        self.scene = SceneState::new(scene_key);
-
-        self.pause = None;
+        self.install_session(Game::new_local(config, &self.seed));
 
         self.ui.visual_effects.noise();
         self.ui.visual_effects.whiteout();
@@ -430,8 +467,22 @@ impl Client {
         audio::play("car");
     }
 
+    pub fn open_menu(&mut self) {
+        self.pause = Some(Pause::new(self.session.game.is_online()));
+    }
+
+    // Stopped by the menu. Only a local game is: a networked one goes on behind it.
+    pub fn is_paused(&self) -> bool {
+        self.pause.is_some() && !self.session.game.is_online()
+    }
+
     pub fn tick(&mut self) {
+        // As the tick starts: the press that closes the menu isn't the game's.
+        let menu_open = self.pause.is_some();
+        let paused = self.is_paused();
+
         self.bg_music.tick();
+        audio::tick(menu_open);
         self.ui.visual_effects.tick();
 
         if let Some(pause) = self.pause.as_mut() {
@@ -451,17 +502,8 @@ impl Client {
                     self.pause = None;
                 },
             }
-
-            // A networked game goes on without this window's players (standing still) while its menu's open:
-            // pausing it would stall every other window.
-            if let Some(net) = self.session.game.net.as_mut() {
-                for gone in net.tick(&PlayerInputs::default()) {
-                    self.session.player_input_controller.remove(*gone);
-                }
-            }
-            self.leave_lost_session();
-            crate::reactions::skip(self);
-
+        }
+        if paused {
             return;
         }
 
@@ -500,24 +542,34 @@ impl Client {
             }
         }
 
-        let inputs = self.session.player_input_controller.tick(self.session.game.predicted(), self.session.game.map(), &mut self.scene.world.entities.players);
-        if let Some(net) = self.session.game.net.as_mut() {
-            let _b = crate::timed_block!("NetTick");
-            // This window's players whose join was turned away, or who are gone: whatever drove them is free.
-            for gone in net.tick(&inputs) {
-                self.session.player_input_controller.remove(*gone);
+        // Behind the menu a networked game goes on, seen and heard as ever, with this window's players standing still:
+        // pausing it would stall every other window.
+        let inputs = if menu_open {
+            PlayerInputs::default()
+        }
+        else {
+            self.session.player_input_controller.tick(self.session.game.predicted(), self.session.game.map(), &mut self.scene.world.entities.players)
+        };
+        match &mut self.session.game {
+            Game::Online(net) => {
+                let _b = crate::timed_block!("NetTick");
+                // This window's players whose join was turned away, or who are gone: whatever drove them is free.
+                for gone in net.tick(&inputs) {
+                    self.session.player_input_controller.remove(*gone);
+                }
+            }
+            Game::Local(timeline) => {
+                let _b = crate::timed_block!("LocalTick");
+                timeline.tick(inputs);
+                // Whatever drove a player that's gone (left, drowned in the lobby, or turned away when full) is free.
+                self.session.player_input_controller.unbind_missing(timeline.top_state());
             }
         }
         if self.leave_lost_session() {
             return;
         }
-        if !self.session.game.is_online() {
-            let _b = crate::timed_block!("LocalTick");
-            self.session.game.local.tick(inputs);
-            // Whatever drove a player that's gone (left, drowned in the lobby, or turned away when full) is free.
-            self.session.player_input_controller.unbind_missing(self.session.game.local.top_state());
-        }
-        self.create_player_entities();
+        // Players who joined.
+        self.create_player_entities(&[]);
 
         let transitions = {
             StateTransition::new(&self.committed().rules_state.fst, &self.session.prev_rules)
@@ -562,12 +614,10 @@ impl Client {
             self.scene.world.entities.players.delete_entity_id(remove_entity_id);
         }
 
-        // A new scene (round/lobby/arena) gets a fresh SceneWorld. Persistent UI/session state was already reacted to
-        // above; the new scene's player entities are made from the committed state and tick from the next frame.
+        // After the reactions, which are to the scene that's ending. The new scene's entities tick from the next frame.
         let scene_key = self.session.game.committed().rules_state.scene_key();
         if self.scene.key != scene_key {
-            self.scene = SceneState::new(scene_key);
-            self.create_player_entities();
+            self.enter_scene(scene_key);
         }
 
         let view = self.session.game.view();
@@ -1097,7 +1147,7 @@ impl Client {
     // In a networked game: that it's waiting for a peer, or that one's gone (NetGame::screen_message), in small
     // wobbling letters above the middle of the screen (clear of the countdown's numbers, which are in the middle).
     fn draw_net_message(&self) {
-        let Some(net) = self.session.game.net.as_ref() else {
+        let Some(net) = self.session.game.net() else {
             return;
         };
         let Some(message) = net.screen_message() else {
@@ -1914,7 +1964,7 @@ fn get_vibration_speed(x: f32) -> u16 {
     (clamped * u16::MAX as f32).floor() as u16
 }
 
-// Client::view and Client::committed from the fields, for code that holds other fields mutably at the same time.
+// What changed in the committed rules state since last tick, for the camera.
 #[derive(Default)]
 pub struct StateTransition {
     // The committed rules state went into a round this tick (the camera snaps to its start).
@@ -2211,24 +2261,9 @@ impl TitleBGMusic {
 static mut LP_DATA: [f32;2] = [0.0, 0.0];
 static mut LP_FREQ: f32 = 100.0;
 
-unsafe extern "C" fn rl_low_pass(buffer_void: *mut ::std::os::raw::c_void, frames: ::std::os::raw::c_uint) { unsafe {
-    let cutoff = LP_FREQ / 44100.0; // 70 Hz lowpass filter
-    let k = cutoff / (cutoff + 0.1591549431); // RC filter formula
-
-    // Converts the buffer data before using it
-    let buffer_raw : *mut f32 = buffer_void.cast();
-    let buffer = std::slice::from_raw_parts_mut(buffer_raw, frames as usize * 2);
-    for i in 0..(frames as usize) {
-        let index = i * 2;
-
-        let l = buffer[index];
-        let r = buffer[index+1];
-
-        LP_DATA[0] += k * (l - LP_DATA[0]);
-        LP_DATA[1] += k * (r - LP_DATA[1]);
-        buffer[index] = LP_DATA[0];
-        buffer[index + 1] = LP_DATA[1];
-    }
+unsafe extern "C" fn rl_low_pass(buffer: *mut ::std::os::raw::c_void, frames: ::std::os::raw::c_uint) { unsafe {
+    let samples = std::slice::from_raw_parts_mut(buffer.cast::<f32>(), frames as usize * 2);
+    audio::low_pass(samples, LP_FREQ, &mut *std::ptr::addr_of_mut!(LP_DATA));
 }}
 
 // A road row's direction (its inverted), None if row y isn't road. Never asks the map below the bottom of the

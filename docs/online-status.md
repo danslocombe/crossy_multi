@@ -66,8 +66,8 @@ Concerns from the review, in the order I'd tackle them:
 2. ~~The drawn state is a composite~~ (done): `NetGame::show` wrote predicted positions with committed's rules
    state into the client's timeline, read through `timeline.top_state()` everywhere. Now every read for drawing
    and effects says which it wants: `client.view()` (positions, hops, cars and logs, rows) or
-   `client.committed()` (the rules state), and `client.map()`; the client's timeline only mirrors the predicted
-   present for input and bots (which now think on it, not the composite). The same mix as before, made explicit,
+   `client.committed()` (the rules state), and `client.map()`; input and bots think on the
+   predicted present (`Game::predicted`), not the composite. The same mix as before, made explicit,
    so it shows what to question next: the camera follows committed's `screen_y` while players are drawn
    predicted (so near the bottom edge a predicted player can be below a screen that hasn't scrolled yet); the
    lobby raft is placed from committed (the lobby isn't online yet); `to_public` places a player with the view's

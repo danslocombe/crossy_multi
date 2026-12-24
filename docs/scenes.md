@@ -28,7 +28,7 @@ what the players press (one track per controller), and names the moments worth l
 tests, the places `goto` takes you, visual checks and recordings are all scenes, in one folder
 (`windows/tests/scenes/`), with one set of names.
 
-**Marks are the only addition to the format.** A mark is a named moment:
+**Marks are what scenes add to the test input format.** A mark is a named moment:
 
 ```
 mark go 1                       # a tick
