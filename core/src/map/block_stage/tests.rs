@@ -139,6 +139,14 @@ fn generated_stages_verify_over_many_seeds() {
                     grid.blocks.push(CoordPos::new(p.x, bottom_y - p.y));
                 }
             }
+            for row in rows.iter() {
+                if let RowType::BlockStage(descr) = &row.row_type {
+                    for x in 0..3 {
+                        assert_eq!(descr.cells.cell(x), BlockStageCell::Wall, "stage side wall gap");
+                        assert_eq!(descr.cells.cell(19 - x), BlockStageCell::Wall, "stage side wall gap");
+                    }
+                }
+            }
             let result = verify_stage_graph(&grid, &ALL_ENTRY);
             if result == StageVerifyResult::Success {
                 successes += 1;
@@ -507,3 +515,5 @@ fn generating_stages_in_steps_gives_the_same_map() {
     }
     assert_eq!(at_once.block_regions(1).len(), in_steps.block_regions(1).len());
 }
+
+

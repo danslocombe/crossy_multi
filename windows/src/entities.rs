@@ -363,6 +363,28 @@ impl PropController {
                         }
                     }
                 },
+                // Block/lava stages: foliage details on the NoBlock floor, like the flowers/plants on path rows.
+                RowType::BlockStage(descr) => {
+                    use crossy_multi_core::map::block_stage::BlockStageCell;
+                    for x in 0..20 {
+                        if descr.cells.cell(x) != BlockStageCell::NoBlock {
+                            continue;
+                        }
+                        if rand.gen_unit((x, self.gen_to, "prop")) < props_config().foliage_chance {
+                            let pos = Pos::new_coord(x, self.gen_to);
+                            let prop_id = entities.create_entity(Entity {
+                                id: 0,
+                                entity_type: EntityType::Prop,
+                                pos,
+                            });
+                            let foliage = entities.props.get_mut(prop_id).unwrap();
+                            foliage.sprite = "foliage";
+                            let image_count = sprites::get_sprite("foliage").len();
+                            foliage.image_index = (rand.gen_unit((x, self.gen_to, "ii")) * image_count as f32).floor() as i32;
+                            foliage.dynamic_depth = Some(-100.0);
+                        }
+                    }
+                },
                 //RowType::LobbyMain | RowType::Lobby => {
                 RowType::LobbyMain => {
                     if row.row_id.to_y() > 0 {

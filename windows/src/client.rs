@@ -117,7 +117,6 @@ pub static mut g_row_colors_config: MaybeUninit<RowColorsConfig> = MaybeUninit::
 pub struct BlockStageColorsConfig {
     pub no_block_0: ConfigColor,
     pub no_block_1: ConfigColor,
-    pub no_block_speck: ConfigColor,
     pub wall_base: ConfigColor,
     pub wall_light: ConfigColor,
     pub wall_dark: ConfigColor,
@@ -1317,14 +1316,6 @@ DISCONNECTED",
                             BlockStageCell::NoBlock => {
                                 let base = if (x + y) % 2 == 0 { *stage_colors.no_block_0 } else { *stage_colors.no_block_1 };
                                 raylib_sys::DrawRectangle(px, px_y, 8, 8, base);
-                                raylib_sys::DrawRectangle(px + 1, px_y + 1, 2, 2, *stage_colors.no_block_speck);
-                                raylib_sys::DrawRectangle(px + 5, px_y + 4, 2, 2, *stage_colors.no_block_speck);
-                                if (x + y) % 2 == 0 {
-                                    raylib_sys::DrawRectangle(px + 4, px_y + 1, 1, 1, *stage_colors.no_block_speck);
-                                }
-                                else {
-                                    raylib_sys::DrawRectangle(px + 1, px_y + 5, 1, 1, *stage_colors.no_block_speck);
-                                }
                             }
                             BlockStageCell::Lava => {
                                 raylib_sys::DrawRectangle(px, px_y, 8, 8, *stage_colors.lava_0);

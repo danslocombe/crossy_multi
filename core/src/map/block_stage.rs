@@ -147,16 +147,11 @@ fn generate_candidate(rand : FroggyRand, height : i32, entry_open : &[bool]) -> 
         barrier_lava[9] = true;
     }
 
-    for x in 0..STAGE_WIDTH {
-        grid.set(x, top_y, BlockStageCell::Floor);
-        grid.set(x, 0, BlockStageCell::Floor);
-        if x >= 3 && x <= 16 {
-            grid.set(x, barrier_y, if barrier_lava[x as usize] { BlockStageCell::Lava } else { BlockStageCell::Wall });
-        }
-        if x == 3 || x == 16 {
-            grid.set(x, 0, BlockStageCell::NoBlock);
-            grid.set(x, top_y, BlockStageCell::NoBlock);
-        }
+    // Top and bottom rows are NoBlock walkable ground inside the side walls (keep the outer side walls intact).
+    for x in 3..=16 {
+        grid.set(x, top_y, BlockStageCell::NoBlock);
+        grid.set(x, 0, BlockStageCell::NoBlock);
+        grid.set(x, barrier_y, if barrier_lava[x as usize] { BlockStageCell::Lava } else { BlockStageCell::Wall });
     }
 
     // The row under the barrier: Floor under lava columns (to push a block up into the lava), NoBlock under walls
