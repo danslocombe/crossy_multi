@@ -1,93 +1,27 @@
-# Online lobby: progress and gaps
+# Online lobby: how it works and what's left
 
-Status: hosting, joining and leaving work over UDP from the console; merged with `client-lifetimes` (`Client::install_session`
-installs and replaces every game, telling a networked one's other machines). This follows on from the design in
-`docs/online-lobby.md` (plan, reviewed independently before implementation started).
+A running game can host, join and leave a networked one, over UDP, from the console (`net_host [port]`,
+`net_join <addr:port>`, `net_leave`). `docs/online-lobby.md` is the plan it was built from; where they differ, this is
+right.
 
-## Commits on this branch
+## How it works
 
-- `84ee1bd` — design plan (`docs/online-lobby.md`)
-- `9269b30` — rollback prerequisites: peer incarnations/slot reuse, prompt coordinator removal,
-  nonzero-start late-join tests
-- `00864ee` — runtime network sessions: UDP control handshake, dynamic peer roster, host
-  promotion/join/leave lifecycle, console commands
-
-## Implemented so far
-
-### Rollback
-
-- **Peer incarnations and slot reuse:** `PeerLife` carries an incarnation; `PeerLife` history is kept
-  per slot (`lives` current plus `past_lives`) with frame-aware `life_at` lookup. `frame_player_inputs`
-  uses the active incarnation and emits players leaving from old incarnations.
-- **Wire format:** rollback `Message::VERSION` is now 4; `Hello`, `Inputs`, `Welcome`, `AddPeer` and
-  `RemovePeer` carry incarnation data. `Welcome` carries per-slot life history and from/to
-  incarnations.
-- **Old-generation rejection:** `Inputs` from a previous incarnation are dropped; `receive_hello` and
-  `AddPeer` accept a new incarnation only after the slot is removed and only with a higher
-  incarnation.
-- **Prompt removal API:** `Session::request_remove` / `NetPeer::request_remove` queues a removal
-  without waiting for the disconnect timeout (still subject to the normal roster lead frames).
-- **Pruning:** past lives are pruned once they leave the timeline history.
-- **Session metadata helpers:** `Session::next_incarnation`, `Session::welcome_frame`.
-- Tests added: nonzero-start late joiner agreement, removed peer rejoining the same slot with a new
-  incarnation, prompt coordinator removal; all existing rollback message tests updated.
-- **Not done yet:** the rollback harness scenario model still assumes one join/leave per peer and
-  starts scenarios at frame 0; reuse/nonzero-start are tested directly in `Session` tests rather than
-  through the harness.
-
-### Control protocol and runtime transport
-
-- New `windows/src/net_control.rs`:
-  - Tagged control framing separate from rollback `Message` (cannot collide; currently tag `0xe0`,
-    control version 1).
-  - `JoinRequest` / `JoinAccept` / `JoinReject`, `PeerTable`, `Leave`, `SessionClosed`, `Ack`.
-  - Sequence/ack/resend state (`ControlState`); pending messages resent and dropped after a timeout.
-  - `SessionProfile` carrying peer count, prediction/input-delay/checksum/history/time-sync/timeout
-    fields; `record_for_tests` is not sent.
-- `NetGame` runtime support:
-  - Dynamic `peer_count` and endpoint table separate from static `NetArgs.peers`.
-  - Host assignment is idempotent per endpoint+nonce, with reservation expiry, free-slot search
-    (only slots whose current incarnation is removed are reusable), incarnation assignment and
-    `JoinReject` when full.
-  - `JoinAccept` includes assigned peer ID/incarnation, seed, profile and current peer endpoint list.
-  - `PeerTable` updates on additions/removals; peers route rollback packets by endpoint table.
-  - `Leave` triggers `Session::request_remove` and endpoint removal; `SessionClosed` marks the guest
-    closed; `PendingClose` keeps the socket/control channel around briefly to resend leave/disband
-    notices until acked/timeout.
-  - `PendingJoin`: async JoinRequest retry -> JoinAccept -> `NetPeer::join` -> wait for Welcome/catch-up
-    setup, returning a `NetGame` when joined.
-- Static `--net` / `--net-peers` / `--net-loopback` paths still compile and pass their existing tests;
-  `functional_test::net_summary` now uses `NetGame::peer_count()`.
-
-### Client lifecycle and commands
-
-- `Client::promote_to_net_host`: promotes the current local `GameState` and `Map::get_seed()` to a
-  runtime host in place. Keeps existing scene/UI/controller/reactions; clears title/pause;
-  sets existing `PlayerLocal` entities to `constant_hops = true` and resets `ConstantHop`; asserts
-  peer 0 ownership only indirectly (local players are peer 0 slots).
-- `Client::begin_join_net` + `PendingJoin` ticked first in `Client::tick`, before the pause and title-screen early
-  returns. Once welcomed, `install_joined_net` installs it like any new game (`install_session`): this peer's
-  controller, reactions from the committed frame on (nothing from before it joined), a fresh scene.
-- Leaving (`Client::leave_net_session`, or anything else that starts a local game) sends Leave (guest) or SessionClosed
-  (host) unless the host already closed it, from `install_session`; `PendingClose` resends it until it's answered.
-  The local lobby has the default config and a random seed.
-- Console commands: `net_host [port] [advertise_addr]`, `net_join <addr:port>`, `net_leave`.
-  `net_join` is async; `-c "net_join ..."` starts it before the first tick.
-- Existing `--net` startup still uses the old `Client::start_net` path (not rebuilt on the new
-  runtime primitives yet).
-
-### Verification
-
-- `cargo test --manifest-path rollback/Cargo.toml`: 26 passed.
-- `cargo test --manifest-path rollback_harness/Cargo.toml`: 39 passed.
-- `cargo test --manifest-path windows/Cargo.toml --no-default-features`: 90 passed (includes new
-  `net_control` encoding/ack tests and a runtime host/join/player-join/leave UDP test).
-- Full functional suite: 28 passed, 2 skipped (real UDP tests).
-- Manual two-process localhost UDP check (`--screenshot ... -c "net_host 7101"` and
-  `-c "net_join 127.0.0.1:7101"`): guest joined with the host's seed, both reached confirmed frames
-  with no stalls.
-- Existing `test_net.py` updated for `-c lobby` now leaving the session; `test_net` loopback suite
-  passes (10 tests, 2 real-UDP skipped).
+- **Hosting** (`Client::promote_to_net_host`): the local game becomes the session's start state, where it is, with this
+  window as peer 0. The scene, players and controls stay.
+- **Joining** (`Client::begin_join_net`, `net_game::PendingJoin`): the window asks the host (`JoinRequest`), which gives it
+  a slot and tells it the map seed, the session's settings and where the other guests are (`JoinAccept`), or turns it away
+  (`JoinReject`: full, or another version). It then says hello to the session as `--net` windows do, and once welcomed
+  the game's installed like any other (`Client::install_session`), reacting from there on. Until then the window's own
+  game goes on.
+- **Slots** (`NetGame::joins`): peers 1 to 3. A slot's free once its machine's out of the session; whoever has it next is
+  its next incarnation, which the session's messages carry (`PeerLife`), so the last one's are never taken for its.
+- **Who's where**: the host sends the guests' addresses to every guest whenever they change (`PeerTable`). Guests use the
+  address they joined the host at.
+- **Leaving** (`Client::leave_net_session`, any other new local game, or closing the window): a guest tells the host
+  (`Leave`), which has the session remove it at once; the host tells everyone (`SessionClosed`), and they go back to a
+  local lobby. `PendingClose` says it again until it's answered.
+- **On the wire**: control messages (`net_control.rs`) are tagged apart from the session's own, acknowledged, and sent
+  again until they are. Everything goes over one `Wire` (`net_wire.rs`), so through the fake lag.
 
 ## The lifecycle, and what tests it
 

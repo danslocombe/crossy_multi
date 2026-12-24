@@ -1,6 +1,6 @@
 # Online lobby: promote to host and join live sessions
 
-Status: built over UDP (`docs/online-lobby-progress.md`: how, and what's left); Steam isn't. Reviewed independently twice;
+Status: the plan, since built over UDP. `docs/online-lobby-progress.md` says how it works now and what's left. Reviewed independently twice;
 the blockers found (peer-ID reuse/incarnation, leave/disband reliability, unrealiable handshake/
 endpoint exchange, join-after-Welcome install and reaction catch-up, host promotion drawing state,
 capacity/checksum differences, async join tick placement, static `--net` compatibility) are

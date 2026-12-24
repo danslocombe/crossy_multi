@@ -213,8 +213,6 @@ pub struct Session {
     // False until a joining session gets its welcome. True once this peer's been removed: it does nothing more.
     joined : bool,
     removed : bool,
-    // The coordinator's frame when the last welcome this session received was sent.
-    welcome_frame : u32,
 
     checksums : Vec<(u32, u64)>,
     latest_checksum : (u32, u64),
@@ -289,7 +287,6 @@ impl Session {
             queued : Vec::new(),
             joined : false,
             removed : false,
-            welcome_frame : 0,
             checksums : vec![(0, 0); CHECKSUM_RING],
             latest_checksum : (0, 0),
             newly_confirmed : Vec::new(),
@@ -397,11 +394,6 @@ impl Session {
     // A joining session is in once it's been welcomed.
     pub fn is_joined(&self) -> bool {
         self.joined
-    }
-
-    // The coordinator's frame when this joining session's welcome was sent.
-    pub fn welcome_frame(&self) -> u32 {
-        self.welcome_frame
     }
 
     // Out of the session: the coordinator removed it, or it stopped hearing from the coordinator. It does nothing more.
@@ -570,7 +562,6 @@ impl Session {
         self.confirmed = start;
         self.stable = start;
         self.joined = true;
-        self.welcome_frame = welcome.frame;
     }
 
     fn receive_inputs(&mut self, message : &Inputs) {
