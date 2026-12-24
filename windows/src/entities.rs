@@ -58,6 +58,8 @@ pub fn particles_config() -> &'static ParticlesConfig {
 pub struct PropsConfig {
     // Chance per tile of a foliage prop on path and lobby rows.
     pub foliage_chance: f32,
+    // Chance per tile of a small rock prop on a block stage's NoBlock floor.
+    pub stage_rock_chance: f32,
     // The flies arena: chance per tile of a foliage prop in its room, and on the grass round its walls.
     pub arena_foliage_chance: f32,
     pub arena_border_foliage_chance: f32,
@@ -363,25 +365,25 @@ impl PropController {
                         }
                     }
                 },
-                // Block/lava stages: foliage details on the NoBlock floor, like the flowers/plants on path rows.
+                // Block/lava stages: small rocks on the NoBlock floor (their own biome props, not the path's flowers).
                 RowType::BlockStage(descr) => {
                     use crossy_multi_core::map::block_stage::BlockStageCell;
                     for x in 0..20 {
                         if descr.cells.cell(x) != BlockStageCell::NoBlock {
                             continue;
                         }
-                        if rand.gen_unit((x, self.gen_to, "prop")) < props_config().foliage_chance {
+                        if rand.gen_unit((x, self.gen_to, "prop")) < props_config().stage_rock_chance {
                             let pos = Pos::new_coord(x, self.gen_to);
                             let prop_id = entities.create_entity(Entity {
                                 id: 0,
                                 entity_type: EntityType::Prop,
                                 pos,
                             });
-                            let foliage = entities.props.get_mut(prop_id).unwrap();
-                            foliage.sprite = "foliage";
-                            let image_count = sprites::get_sprite("foliage").len();
-                            foliage.image_index = (rand.gen_unit((x, self.gen_to, "ii")) * image_count as f32).floor() as i32;
-                            foliage.dynamic_depth = Some(-100.0);
+                            let rock = entities.props.get_mut(prop_id).unwrap();
+                            rock.sprite = "rocks";
+                            rock.image_index = rand.gen_usize_range((x, self.gen_to, "ii"), 0, STAGE_ROCK_FRAMES - 1) as i32;
+                            rock.flipped = rand.gen_unit((x, self.gen_to, "flip")) < 0.5;
+                            rock.dynamic_depth = Some(-100.0);
                         }
                     }
                 },
@@ -692,6 +694,9 @@ impl EntityManager {
     }
 }
 
+// Small rock variants drawn in code (client::draw_stage_rock), used by block/lava stage props.
+pub const STAGE_ROCK_FRAMES : usize = 6;
+
 pub struct Prop {
     id : i32,
     sprite: &'static str,
@@ -992,7 +997,12 @@ impl IsEntity for Prop {
 
     fn alive(&self, camera_y_max: f32) -> bool {
         // @Perf
-        let h = crate::sprites::get_sprite(self.sprite)[0].height;
+        let h = if self.sprite == "rocks" {
+            8
+        }
+        else {
+            crate::sprites::get_sprite(self.sprite)[0].height as i32
+        };
         self.pos.y as f32 * 8.0 < h as f32 + camera_y_max
     }
 
@@ -1009,6 +1019,16 @@ impl IsEntity for Prop {
     }
 
     fn draw(&self) {
+        if self.sprite == "rocks" {
+            unsafe {
+                crate::client::draw_stage_rock(
+                    (self.pos.x as f32 * 8.0 + self.draw_offset.x) as i32,
+                    (self.pos.y as f32 * 8.0 + self.draw_offset.y) as i32,
+                    self.image_index,
+                    self.flipped);
+            }
+            return;
+        }
         crate::sprites::draw_with_flip(
             &self.sprite,
             self.image_index as usize,

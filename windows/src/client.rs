@@ -2148,6 +2148,67 @@ unsafe fn draw_stage_block(px : i32, py : i32, cfg : &BlockStageColorsConfig) {
     }
 }
 
+// Small rocks used as the block/lava stage's NoBlock floor props (STAGE_ROCK_FRAMES variants). Drawn from the stage
+// palette so they sit with the biome's other tiles; flip mirrors them horizontally.
+unsafe fn stage_rock_rect(px : i32, py : i32, flipped : bool, x : i32, y : i32, w : i32, h : i32, col : raylib_sys::Color) {
+    unsafe {
+        let rx = if flipped { 8 - x - w } else { x };
+        raylib_sys::DrawRectangle(px + rx, py + y, w, h, col);
+    }
+}
+
+pub unsafe fn draw_stage_rock(px : i32, py : i32, variant : i32, flipped : bool) { unsafe {
+    let cfg = block_stage_colors_config();
+    let base = *cfg.wall_base;
+    let light = *cfg.wall_light;
+    let dark = *cfg.wall_dark;
+    let ember = *cfg.bridge_ember;
+    let v = variant.rem_euclid(crate::entities::STAGE_ROCK_FRAMES as i32);
+    match v {
+        0 => {
+            stage_rock_rect(px, py, flipped, 2, 4, 4, 3, dark);
+            stage_rock_rect(px, py, flipped, 2, 4, 3, 2, base);
+            stage_rock_rect(px, py, flipped, 3, 4, 2, 1, light);
+        }
+        1 => {
+            stage_rock_rect(px, py, flipped, 1, 5, 3, 2, dark);
+            stage_rock_rect(px, py, flipped, 1, 5, 2, 1, base);
+            stage_rock_rect(px, py, flipped, 2, 4, 1, 1, light);
+            stage_rock_rect(px, py, flipped, 5, 4, 2, 3, dark);
+            stage_rock_rect(px, py, flipped, 5, 4, 2, 2, base);
+            stage_rock_rect(px, py, flipped, 5, 4, 1, 1, light);
+        }
+        2 => {
+            stage_rock_rect(px, py, flipped, 1, 4, 5, 3, dark);
+            stage_rock_rect(px, py, flipped, 2, 3, 3, 1, base);
+            stage_rock_rect(px, py, flipped, 1, 4, 4, 2, base);
+            stage_rock_rect(px, py, flipped, 2, 4, 2, 1, light);
+            stage_rock_rect(px, py, flipped, 4, 5, 1, 1, dark);
+        }
+        3 => {
+            stage_rock_rect(px, py, flipped, 0, 6, 2, 1, dark);
+            stage_rock_rect(px, py, flipped, 2, 5, 2, 2, dark);
+            stage_rock_rect(px, py, flipped, 2, 5, 2, 1, base);
+            stage_rock_rect(px, py, flipped, 5, 6, 2, 1, dark);
+            stage_rock_rect(px, py, flipped, 3, 6, 1, 1, light);
+        }
+        4 => {
+            stage_rock_rect(px, py, flipped, 2, 5, 4, 2, dark);
+            stage_rock_rect(px, py, flipped, 3, 3, 2, 2, dark);
+            stage_rock_rect(px, py, flipped, 3, 4, 2, 2, base);
+            stage_rock_rect(px, py, flipped, 2, 5, 2, 1, base);
+            stage_rock_rect(px, py, flipped, 3, 4, 1, 1, light);
+        }
+        _ => {
+            stage_rock_rect(px, py, flipped, 1, 4, 4, 3, dark);
+            stage_rock_rect(px, py, flipped, 2, 3, 2, 1, base);
+            stage_rock_rect(px, py, flipped, 1, 4, 3, 2, base);
+            stage_rock_rect(px, py, flipped, 2, 4, 1, 1, light);
+            stage_rock_rect(px, py, flipped, 4, 5, 1, 1, ember);
+        }
+    }
+}}
+
 unsafe fn draw_stage_bridge(px : i32, py : i32, cfg : &BlockStageColorsConfig) {
     unsafe {
         raylib_sys::DrawRectangle(px, py, 8, 8, *cfg.bridge_base);
