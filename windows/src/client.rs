@@ -1,15 +1,16 @@
-use crossy_multi_core::{crossy_ruleset::{CrossyRulesetFST, GameConfig, RulesState}, map::RowType, math::V2, ring_buffer::RingBuffer, PlayerInputs, Pos, TICKS_PER_SECOND};
-use crossy_multi_core::GameState;
+use crossy_multi_core::{crossy_ruleset::{CrossyRulesetFST, GameConfig, RulesState, SceneKey}, map::RowType, math::V2, ring_buffer::RingBuffer, PlayerInputs, Pos, TICKS_PER_SECOND};
+use crossy_multi_core::{GameState, PlayerId};
 use crossy_multi_core::player::PlayState;
 use crossy_multi_core::map::Map;
 use crossy_multi_core::events::Event;
-use crossy_rollback::{PeerId, Timeline};
-use crate::net_game::NetGame;
-use crate::{audio::{self, g_music_volume}, dan_lerp, entities::{self, create_dust, Entity, EntityContainer, EntityManager, IsEntity, OutfitSwitcher, PropController}, lerp_color_rgba, pause::{Pause, PauseResult}, player_local::{PlayerInputController, PlayerLocal, Skin}, sprites, title_screen::{ActorController, TitleScreen}, to_vector2, BLACK, ORANGE, PINK, RED, WHITE, YELLOW};
+use crate::{audio::{self, g_music_volume}, dan_lerp, entities::{self, create_dust, Entity, EntityContainer, IsEntity, OutfitSwitcher}, lerp_color_rgba, pause::{Pause, PauseResult}, player_local::{PlayerInputController, PlayerLocal, Skin}, sprites, title_screen::{ActorController, TitleScreen}, to_vector2, BLACK, ORANGE, PINK, RED, WHITE, YELLOW};
 use froggy_rand::FroggyRand;
 use fields_iter::FieldsInspect;
 use std::mem::MaybeUninit;
 use crate::config_types::ConfigColor;
+use crate::game::Game;
+use crate::gfx::GfxResources;
+use crate::world::SceneState;
 use crate::reflection::ReflectionScene;
 
 // Rows beyond the screen that cars and logs are kept for: above, enough for the whole of a road partly on screen
@@ -38,30 +39,14 @@ pub struct Client {
 
     pub title_screen: Option<TitleScreen>,
 
-    // The local game. In a networked game the session owns the game and this mirrors its predicted present (for
-    // input and bots, and the map). Read the game through view() and committed().
-    pub timeline: Timeline,
-    pub camera: Camera,
-
-    pub prop_controller: PropController,
-    pub entities: EntityManager,
-    pub visual_effects: VisualEffects,
-
-    pub screen_shader: crate::screen_shader::ScreenShader,
-    pub glitch: crate::screen_shader::GlitchShader,
-    pub reflection: crate::reflection::Reflection,
-    pub bloom: crate::bloom::Bloom,
-    pub water: crate::water::Water,
-    pub river_life: crate::river_life::RiverLife,
-    pub grass: crate::grass::GrassField,
-    pub wear: crate::wear::Wear,
-    pub snow: crate::snow::Snow,
-    pub road_air: crate::road_air::RoadAir,
-
-    pub big_text_controller: crate::bigtext::BigTextController,
-    pub player_input_controller: PlayerInputController,
-
-    prev_rules: Option<CrossyRulesetFST>,
+    // Long-lived GPU resources (shaders, render targets, textures): survive scene and game changes.
+    pub gfx: GfxResources,
+    // Persistent UI presentation: transitions, big text, announcements.
+    pub ui: UiState,
+    // The current game/session: live game source, input bindings, reactions, camera and transition state.
+    pub session: SessionState,
+    // Scene-lifetime state for the current SceneKey; replaced whole when the key changes.
+    pub scene: SceneState,
 
     actor_controller: ActorController,
 
@@ -70,11 +55,39 @@ pub struct Client {
     pub frame_ring_buffer: RingBuffer<Option<Vec<u8>>>,
     pub recording_gif: bool,
     pub recording_gif_name: String,
+}
 
-    // A networked game (net_game.rs, --net): the session owns the game.
-    pub net: Option<NetGame>,
-    // What reacts to the game changing (reactions.rs).
+// Persistent presentation state that spans scenes and rounds.
+pub struct UiState {
+    pub visual_effects: VisualEffects,
+    pub big_text_controller: crate::bigtext::BigTextController,
+}
+
+// One game/session: persists across rounds/scenes, replaced whole when a new game is installed
+// (Client::install_session: a new lobby, going online, a lost session).
+pub struct SessionState {
+    pub game: Game,
+    pub camera: Camera,
+    pub player_input_controller: PlayerInputController,
     pub reactions: crate::reactions::Reactions,
+    pub prev_rules: Option<CrossyRulesetFST>,
+}
+
+impl SessionState {
+    pub fn new(game: Game) -> Self {
+        // This window's players are its peer's slots (peer 0's in a local game).
+        let mut player_input_controller = PlayerInputController::default();
+        if let Some(peer) = game.local_peer() {
+            player_input_controller.peer = peer;
+        }
+        Self {
+            game,
+            camera: Camera::new(),
+            player_input_controller,
+            reactions: crate::reactions::Reactions::new(),
+            prev_rules: None,
+        }
+    }
 }
 
 // The background checkerboard: two alternating colours per row type.
@@ -221,6 +234,10 @@ pub struct MusicConfig {
     // dan_lerp k towards the cutoff (higher is slower), normally and when leaving the title screen.
     pub lowpass_k: f32,
     pub title_fade_out_lowpass_k: f32,
+    // While the menu's open, on all the game's sound and music but not the menu's (audio.rs): the cutoff, and the
+    // dan_lerp k towards it and back.
+    pub menu_lowpass_hz: f32,
+    pub menu_lowpass_k: f32,
     // Crowd volume is 1 / (1 + falloff * pixels the camera is below the start).
     pub crowd_volume_falloff: f32,
 }
@@ -236,27 +253,24 @@ impl Client {
     // view: where things are and how they move (players, hops, the frame's cars and logs). In a networked game the
     // predicted present, with this window's input at once, held at the committed frame across a round changeover.
     pub fn view(&self) -> &GameState {
-        view_state(&self.timeline, &self.net)
+        self.session.game.view()
     }
 
     // committed: outcomes, from the rules state (who's alive, the countdown, the round ending, winners, the screen's
     // scroll). In a networked game the last frame with every input, which won't change.
     pub fn committed(&self) -> &GameState {
-        committed_state(&self.timeline, &self.net)
+        self.session.game.committed()
     }
 
     // Generated ahead of the present (the predicted present in a networked game), so it has every row either reads.
     pub fn map(&self) -> &Map {
-        self.timeline.map()
+        self.session.game.map()
     }
 
     // What happened in a frame (core's events.rs), while it's kept: in a local game the present, in a networked one
     // the frames from about the confirmed frame on (a frame's events can change until it's committed).
     pub fn events_at(&self, frame: u32) -> Option<&[Event]> {
-        match &self.net {
-            Some(net) => net.peer.session.events_at(frame),
-            None => self.timeline.events_at(frame),
-        }
+        self.session.game.events_at(frame)
     }
 
     pub fn new(debug: bool, seed: &str) -> Self {
@@ -264,11 +278,10 @@ impl Client {
         let game_config = GameConfig::default();
         //game_config.bypass_lobby = true;
         //game_config.minimum_players = 1;
-        let timeline = Timeline::from_seed(game_config, seed);
-        let entities = EntityManager::new();
+        let session = SessionState::new(Game::new_local(game_config, seed));
+        let scene_key = session.game.committed().rules_state.scene_key();
 
         let mut actor_controller = ActorController::default();
-        //actor_controller.spawn_positions_grid.push((V2::new(20.0, 17.0), false));
         actor_controller.spawn_positions_grid.push((V2::new(0.0, 3.0), true));
 
         Self {
@@ -278,40 +291,38 @@ impl Client {
             trailer_mode: false,
             seed: seed.to_owned(),
             exit: false,
-            timeline,
-            camera: Camera::new(),
-            entities,
-            prop_controller: PropController::new(),
-            visual_effects: VisualEffects::default(),
-            screen_shader: crate::screen_shader::ScreenShader::load(),
-            glitch: crate::screen_shader::GlitchShader::load(),
-            reflection: crate::reflection::Reflection::load(),
-            bloom: crate::bloom::Bloom::load(),
-            water: crate::water::Water::load(),
-            river_life: crate::river_life::RiverLife::new(),
-            grass: crate::grass::GrassField::new(),
-            wear: crate::wear::Wear::new(),
-            snow: crate::snow::Snow::new(),
-            road_air: crate::road_air::RoadAir::load(),
-            big_text_controller: Default::default(),
-            player_input_controller: PlayerInputController::default(),
-            prev_rules: Default::default(),
             pause: None,
             title_screen: Some(TitleScreen::default()),
+            gfx: GfxResources::load(),
+            ui: UiState {
+                visual_effects: VisualEffects::default(),
+                big_text_controller: Default::default(),
+            },
+            session,
+            scene: SceneState::new(scene_key),
             actor_controller,
             bg_music: TitleBGMusic::new(),
             frame_ring_buffer: RingBuffer::new_with_value(60 * 60, None),
             recording_gif: false,
             recording_gif_name: String::default(),
-            net: None,
-            reactions: crate::reactions::Reactions::new(),
         }
+    }
+
+    // Every new game comes in here: the session is replaced whole, with the scene for where it starts and the UI's state
+    // about the game (announcements, the title's actors) made afresh. Nothing of the last game is left but the seed,
+    // and what's the window's own (the title screen, music, transitions).
+    fn install_session(&mut self, game: Game) {
+        self.session = SessionState::new(game);
+        self.scene = SceneState::new(self.session.game.committed().rules_state.scene_key());
+        self.ui.big_text_controller = Default::default();
+        self.actor_controller.reset();
+        self.pause = None;
     }
 
     // Starts a networked game (--net): every peer's player in the round from the start, this window's driven by
     // its device (or a bot), the others' by their windows.
     pub fn start_net(&mut self, args: &crate::net_game::NetArgs) {
-        let map_seed = self.timeline.map().get_seed();
+        let map_seed = self.session.game.map().get_seed();
         let net = match crate::net_game::NetGame::start(args, map_seed) {
             Ok(net) => net,
             Err(e) => {
@@ -322,17 +333,15 @@ impl Client {
                 return;
             }
         };
+        let conditions = net.conditions_text();
 
+        self.install_session(Game::Online(net));
         self.title_screen = None;
-        self.pause = None;
-        net.mirror(&mut self.timeline);
 
-        // This window's players are its peer's slots; they join by pressing (or a bot joins now).
-        self.player_input_controller = PlayerInputController::default();
-        self.player_input_controller.peer = PeerId(args.local_peer as u8);
-        self.player_input_controller.only_device = args.device;
+        // Players join by pressing (or a bot joins now).
+        self.session.player_input_controller.only_device = args.device;
         if args.bot {
-            self.player_input_controller.add_bot(self.timeline.top_state());
+            self.session.player_input_controller.add_bot(self.session.game.predicted());
         }
 
         let link = if args.loopback {
@@ -346,8 +355,8 @@ impl Client {
                 args.local_peer, args.peers.len(), link, map_seed,
                 if args.round { "straight into a round once enough have joined" } else { "in the lobby" },
                 match args.device { Some(device) => format!(" ({:?} only)", device), None => String::new() }),
-            format!("net: {}. Console: net, net_lag, net_outage, net_bot, net_outcomes, net_hops. F2 status line, F3 lag presets.",
-                net.conditions_text()),
+            format!("net: {}. Console: net, net_lag, net_outage, net_bot. F2 status line, F3 lag presets.",
+                conditions),
         ];
         for line in lines.iter() {
             if crate::console::initialized() {
@@ -355,18 +364,31 @@ impl Client {
             }
             crate::console::info(line);
         }
-        self.net = Some(net);
     }
 
-    // Every player in the committed state gets an entity (local, another window's, or a bot's): its skin from the
-    // state, the pad driving it (for rumble), an antenna if a bot drives it. net: in a networked game, this window's
-    // peer and how hops are drawn (hop_drawing.rs). Entities go when their player's gone from the committed state
-    // (Client::tick).
-    fn create_player_entities(&mut self, net: Option<(PeerId, crate::hop_drawing::HopDrawing)>) {
-        let committed = committed_state(&self.timeline, &self.net);
+    // A new round, lobby or arena: a fresh SceneWorld, with its players' entities from the committed state. Of the old
+    // entities only which way they faced comes along. A press buffered on one goes with it on purpose: it was for the
+    // round that's over (often from a player who'd died in it), and would hop them as soon as the next one let them.
+    fn enter_scene(&mut self, key: SceneKey) {
+        let mut facings = Vec::new();
+        for player in self.scene.world.entities.players.inner.iter() {
+            facings.push((player.player_id, player.x_flip));
+        }
+        self.scene = SceneState::new(key);
+        self.create_player_entities(&facings);
+    }
+
+    // Every player in the committed state without an entity gets one (local, another window's, or a bot's), as it should
+    // be drawn from this tick on: they may not tick until the next. facings: which way players faced in the scene before
+    // (their x_flip), for those whose last hop was up or down. Entities go when their player's gone from the committed
+    // state (Client::tick).
+    fn create_player_entities(&mut self, facings: &[(PlayerId, bool)]) {
+        let online = self.session.game.is_online();
+        let committed = self.session.game.committed();
+        let map = self.session.game.map();
         for (id, state) in committed.player_states.iter() {
             let mut has_entity = false;
-            for player in self.entities.players.inner.iter() {
+            for player in self.scene.world.entities.players.inner.iter() {
                 if player.player_id == id {
                     has_entity = true;
                 }
@@ -375,16 +397,26 @@ impl Client {
                 continue;
             }
 
-            let public = state.to_public(committed.get_round_id(), committed.frame_id, self.timeline.map(), &committed.rules_state.fst);
-            let (controller_id, steam_controller_id) = self.player_input_controller.controller_ids(id);
-            let player = self.entities.players.create(Pos::Absolute(V2::default()));
-            player.set_from(&public);
-            player.skin = Skin::from_enum(state.skin);
+            let (controller_id, steam_controller_id) = self.session.player_input_controller.controller_ids(id);
+            let player = self.scene.world.entities.players.create(Pos::Absolute(V2::default()));
+            player.set_from(state, map, committed.frame_id, &committed.rules_state.fst);
+            for (facing_id, x_flip) in facings.iter() {
+                if *facing_id == id {
+                    player.x_flip = *x_flip;
+                }
+            }
+            match state.facing {
+                crossy_multi_core::Input::Left => player.x_flip = true,
+                crossy_multi_core::Input::Right => player.x_flip = false,
+                _ => {}
+            }
+            // The pad driving it, for rumble.
             player.controller_id = controller_id;
             player.steam_controller_id = steam_controller_id;
-            if let Some((local_peer, hops)) = net {
-                player.hop_drawing = hops.for_player(crossy_rollback::peer_of(id) == local_peer);
+            if online {
+                player.constant_hops = true;
             }
+            // After its skin and facing, which it's placed by.
             if state.bot {
                 player.antenna = Some(crate::antenna::Antenna::new(player.antenna_root(), player.x_flip));
             }
@@ -395,7 +427,7 @@ impl Client {
     // the coordinator removed this window) falls back to a new local game in the lobby, where its players join again
     // by pressing. True if it did.
     fn leave_lost_session(&mut self) -> bool {
-        let Some(net) = self.net.as_ref() else {
+        let Some(net) = self.session.game.net() else {
             return false;
         };
         if !net.peer.session.is_removed() {
@@ -403,61 +435,58 @@ impl Client {
         }
 
         crate::console::info("net: the session's over: back to a local lobby");
-        self.net = None;
-        self.goto_loby_seed(&crate::shitty_rand_seed(), Some(false));
+        self.new_local_game(&crate::shitty_rand_seed(), Some(false));
         true
     }
 
-    // A new local game in the lobby. Not in a networked game: its session would carry on over the new local game (a
-    // different map from the simulation's, the controls lost), and leaving a session isn't built yet.
+    // A new local game in the lobby. Not in a networked game: the other windows would wait for this one until it timed
+    // out (telling them it's leaving isn't built yet).
     pub fn goto_loby_seed(&mut self, seed: &str, bypass_lobby: Option<bool>) {
-        if self.net.is_some() {
+        if self.session.game.is_online() {
             crate::console::err("Can't go to a new lobby in a networked game (leaving a session isn't built yet)");
             return;
         }
+        self.new_local_game(seed, bypass_lobby);
+    }
 
-        let mut config = self.timeline.top_state().rules_state.config.clone();
-        if let Some(bl) =  bypass_lobby {
+    // With the config of the game before (min_players, invincible), but for bypass_lobby if given.
+    fn new_local_game(&mut self, seed: &str, bypass_lobby: Option<bool>) {
+        let mut config = self.session.game.committed().rules_state.config;
+        if let Some(bl) = bypass_lobby {
             config.bypass_lobby = bl;
         }
-
-        if (!seed.is_empty()) {
+        if !seed.is_empty() {
             self.seed = seed.to_owned();
         }
 
-        self.timeline = Timeline::from_seed(config, &self.seed);
+        self.install_session(Game::new_local(config, &self.seed));
 
-        // Everything the last game's state was cached in goes too (goto replaces the whole timeline, and the next
-        // game can have the same seed, game id or round id: nothing can tell it apart by those).
-        self.player_input_controller = PlayerInputController::default();
-        self.entities.clear_all_entities();
-        self.prop_controller.reset();
-        self.water.reset();
-        self.river_life.reset();
-        self.grass.reset();
-        self.wear.reset();
-        self.snow.reset();
-        self.road_air.reset();
-        self.big_text_controller = Default::default();
-        self.reactions = crate::reactions::Reactions::new();
-        self.camera = Camera::new();
-        self.actor_controller.reset();
-        self.prev_rules = None;
-
-        self.pause = None;
-
-        self.visual_effects.noise();
-        self.visual_effects.whiteout();
-        self.visual_effects.screenshake();
+        self.ui.visual_effects.noise();
+        self.ui.visual_effects.whiteout();
+        self.ui.visual_effects.screenshake();
         audio::play("car");
     }
 
+    pub fn open_menu(&mut self) {
+        self.pause = Some(Pause::new(self.session.game.is_online()));
+    }
+
+    // Stopped by the menu. Only a local game is: a networked one goes on behind it.
+    pub fn is_paused(&self) -> bool {
+        self.pause.is_some() && !self.session.game.is_online()
+    }
+
     pub fn tick(&mut self) {
+        // As the tick starts: the press that closes the menu isn't the game's.
+        let menu_open = self.pause.is_some();
+        let paused = self.is_paused();
+
         self.bg_music.tick();
-        self.visual_effects.tick();
+        audio::tick(menu_open);
+        self.ui.visual_effects.tick();
 
         if let Some(pause) = self.pause.as_mut() {
-            match pause.tick(&mut self.visual_effects) {
+            match pause.tick(&mut self.ui.visual_effects) {
                 PauseResult::Nothing => {},
                 PauseResult::Unpause => {
                     self.pause = None;
@@ -473,18 +502,8 @@ impl Client {
                     self.pause = None;
                 },
             }
-
-            // A networked game goes on without this window's players (standing still) while its menu's open:
-            // pausing it would stall every other window.
-            if let Some(net) = self.net.as_mut() {
-                for gone in net.tick(&PlayerInputs::default()) {
-                    self.player_input_controller.remove(*gone);
-                }
-                net.mirror(&mut self.timeline);
-            }
-            self.leave_lost_session();
-            crate::reactions::skip(self);
-
+        }
+        if paused {
             return;
         }
 
@@ -498,7 +517,7 @@ impl Client {
                 self.bg_music.mode = BGMusicMode::Lowpassed;
             }
 
-            if !title.tick(&mut self.visual_effects, self.bg_music.current_time_in_secs()) {
+            if !title.tick(&mut self.ui.visual_effects, self.bg_music.current_time_in_secs()) {
                 self.title_screen = None;
                 self.t_leave_title_screen = Some(self.t);
             }
@@ -506,11 +525,11 @@ impl Client {
                 // @Hacky
                 let camera_cfg = camera_config();
                 let title_y = camera_cfg.title_y.max(-(CAMERA_MAX_ROWS_ABOVE_SCREEN * 8) as f32);
-                self.camera.k = camera_cfg.title_k;
-                self.camera.y = title_y;
-                self.camera.y_mod = title_y;
-                self.camera.target_y = title_y;
-                self.entities.tick_visuals();
+                self.session.camera.k = camera_cfg.title_k;
+                self.session.camera.y = title_y;
+                self.session.camera.y_mod = title_y;
+                self.session.camera.target_y = title_y;
+                self.scene.world.entities.tick_visuals();
                 return;
             }
         }
@@ -523,49 +542,46 @@ impl Client {
             }
         }
 
-        let inputs = self.player_input_controller.tick(&mut self.timeline, &mut self.entities.players);
-        let mut net_players = None;
-        if let Some(net) = self.net.as_mut() {
-            let _b = crate::timed_block!("NetTick");
-            // This window's players whose join was turned away, or who are gone: whatever drove them is free.
-            for gone in net.tick(&inputs) {
-                self.player_input_controller.remove(*gone);
+        // Behind the menu a networked game goes on, seen and heard as ever, with this window's players standing still:
+        // pausing it would stall every other window.
+        let inputs = if menu_open {
+            PlayerInputs::default()
+        }
+        else {
+            self.session.player_input_controller.tick(self.session.game.predicted(), self.session.game.map(), &mut self.scene.world.entities.players)
+        };
+        match &mut self.session.game {
+            Game::Online(net) => {
+                let _b = crate::timed_block!("NetTick");
+                // This window's players whose join was turned away, or who are gone: whatever drove them is free.
+                for gone in net.tick(&inputs) {
+                    self.session.player_input_controller.remove(*gone);
+                }
             }
-            net.mirror(&mut self.timeline);
-            net_players = Some((PeerId(net.local_peer as u8), net.args.hops));
+            Game::Local(timeline) => {
+                let _b = crate::timed_block!("LocalTick");
+                timeline.tick(inputs);
+                // Whatever drove a player that's gone (left, drowned in the lobby, or turned away when full) is free.
+                self.session.player_input_controller.unbind_missing(timeline.top_state());
+            }
         }
         if self.leave_lost_session() {
             return;
         }
-        if self.net.is_none() {
-            let _b = crate::timed_block!("TimelineTick");
-            self.timeline.tick(inputs);
-            // Whatever drove a player that's gone (left, drowned in the lobby, or turned away when full) is free.
-            self.player_input_controller.unbind_missing(self.timeline.top_state());
-        }
-        self.create_player_entities(net_players);
+        // Players who joined.
+        self.create_player_entities(&[]);
 
         let transitions = {
-            StateTransition::new(&self.committed().rules_state.fst, &self.prev_rules)
+            StateTransition::new(&self.committed().rules_state.fst, &self.session.prev_rules)
         };
 
-        // A round shown ending and then going on: a rollback undid it, and its winner announcement flashed up.
-        if self.net.is_some() {
-            if let (Some(CrossyRulesetFST::RoundCooldown(was)), CrossyRulesetFST::Round(now)) = (&self.prev_rules, &self.committed().rules_state.fst) {
-                if was.round_state.round_id == now.round_id {
-                    crate::console::info(&format!("net: a rollback undid the end of round {}", now.round_id));
-                }
-            }
-        }
-
-        let view = view_state(&self.timeline, &self.net);
-        let committed = committed_state(&self.timeline, &self.net);
-        self.camera.tick(Some(&committed.rules_state), &self.visual_effects, &transitions);
+        let view = self.session.game.view();
+        let committed = self.session.game.committed();
+        self.session.camera.tick(Some(&committed.rules_state), &self.ui.visual_effects, &transitions);
 
         let mut to_remove = Vec::new();
-        for local_player in self.entities.players.inner.iter_mut() {
+        for local_player in self.scene.world.entities.players.inner.iter_mut() {
             if let Some(state) = view.player_states.get(local_player.player_id) {
-                let player_state = state.to_public(view.get_round_id(), view.frame_id, self.timeline.map(), &committed.rules_state.fst);
                 // In the round and the skin: the committed state's (an outfit switcher changes the skin: a reaction
                 // shows it).
                 let mut play = PlayState::Waiting;
@@ -576,11 +592,13 @@ impl Client {
                     }
                 }
                 local_player.tick(
-                    &player_state,
+                    state,
                     play,
                     view,
                     committed,
-                    &mut self.entities.crowns);
+                    self.session.game.map(),
+                    &committed.rules_state.fst,
+                    &mut self.scene.world.entities.crowns);
             }
             else if !committed.player_states.contains(local_player.player_id) {
                 // Gone from the game (left, or drowned in the lobby: that's a Death, whose reaction shows it).
@@ -592,29 +610,36 @@ impl Client {
         crate::reactions::react(self);
 
         for (remove_player_id, remove_entity_id) in to_remove {
-            self.player_input_controller.remove(remove_player_id);
-            self.entities.players.delete_entity_id(remove_entity_id);
+            self.session.player_input_controller.remove(remove_player_id);
+            self.scene.world.entities.players.delete_entity_id(remove_entity_id);
         }
 
-        let view = view_state(&self.timeline, &self.net);
-        let committed = committed_state(&self.timeline, &self.net);
+        // After the reactions, which are to the scene that's ending. The new scene's entities tick from the next frame.
+        let scene_key = self.session.game.committed().rules_state.scene_key();
+        if self.scene.key != scene_key {
+            self.enter_scene(scene_key);
+        }
+
+        let view = self.session.game.view();
+        let committed = self.session.game.committed();
+        let map = self.session.game.map();
         let props_block = crate::timed_block!("Props");
-        self.prop_controller.tick(
+        self.scene.world.prop_controller.tick(
             &committed.rules_state,
-            self.timeline.map(),
-            &mut self.entities,
-            self.camera.y as i32 / 8);
+            map,
+            &mut self.scene.world.entities,
+            self.session.camera.y as i32 / 8);
 
-        sync_outfit_switchers(&committed.rules_state.fst, &mut self.entities.outfit_switchers);
+        sync_outfit_switchers(&committed.rules_state.fst, &mut self.scene.world.entities.outfit_switchers);
         if let CrossyRulesetFST::Lobby { .. } = &committed.rules_state.fst {
-            let rand = FroggyRand::from_hash((self.timeline.map().get_seed(), committed.rules_state.fst.get_round_id(), committed.rules_state.game_id, self.prop_controller.t));
+            let rand = FroggyRand::from_hash((self.session.game.map().get_seed(), committed.rules_state.fst.get_round_id(), committed.rules_state.game_id, self.scene.world.prop_controller.t));
 
-            for switcher in self.entities.outfit_switchers.inner.iter() {
+            for switcher in self.scene.world.entities.outfit_switchers.inner.iter() {
                 let rand = rand.subrand(switcher.pos);
                 let particles = crate::entities::particles_config();
                 if (rand.gen_unit(1) < particles.outfit_switcher_dust_chance) {
                     let color = (Skin::from_enum(switcher.skin).color);
-                    let dust = create_dust(rand, &mut self.entities.dust, particles.outfit_switcher_dust_offset, V2::new(switcher.pos.x as f32 * 8.0 + 4.0, switcher.pos.y as f32 * 8.0 + 4.0), color);
+                    let dust = create_dust(rand, &mut self.scene.world.entities.dust, particles.outfit_switcher_dust_offset, V2::new(switcher.pos.x as f32 * 8.0 + 4.0, switcher.pos.y as f32 * 8.0 + 4.0), color);
                     _ = dust;
                     //dust.tint = color;
                 }
@@ -625,7 +650,7 @@ impl Client {
         match &committed.rules_state.fst {
             CrossyRulesetFST::RoundWarmup(_) | CrossyRulesetFST::Round(_) | CrossyRulesetFST::RoundCooldown(_)
             => {
-                let screen_offset = (self.camera.y.min(0.0)).abs();
+                let screen_offset = (self.session.camera.y.min(0.0)).abs();
                 audio::ensure_playing_with_volume("win", 1.0 / (1.0 + music_config().crowd_volume_falloff * screen_offset));
             },
             _ => {
@@ -638,98 +663,98 @@ impl Client {
 
         let obstacles_block = crate::timed_block!("CarsAndLogs");
         // Should cars be ephemeral actors?
-        self.entities.cars.inner.clear();
-        self.entities.lillipads.inner.clear();
+        self.scene.world.entities.cars.inner.clear();
+        self.scene.world.entities.lillipads.inner.clear();
 
-        //let rows = self.timeline.map().get_row_view(top.get_round_id(), top.rules_state.fst.get_screen_y());
+        //let rows = self.session.game.map().get_row_view(top.get_round_id(), top.rules_state.fst.get_screen_y());
         // Only the roads and rivers on and near the screen: every one generated so far this round would grow without
         // limit as the round goes on (and so would everything that loops over cars and logs).
-        let near_rows_min = self.camera.y as i32 / 8 - NEAR_ROWS_ABOVE;
-        let near_rows_max = self.camera.y as i32 / 8 + 20 + NEAR_ROWS_BELOW;
-        let pub_cars = self.timeline.map().get_cars_in_rows(view.get_round_id(), view.frame_id, near_rows_min, near_rows_max);
-        for pub_car in pub_cars {
-            let car_id = self.entities.create_entity(Entity {
+        let near_rows_min = self.session.camera.y as i32 / 8 - NEAR_ROWS_ABOVE;
+        let near_rows_max = self.session.camera.y as i32 / 8 + 20 + NEAR_ROWS_BELOW;
+        let cars = self.session.game.map().get_cars_in_rows(view.get_round_id(), view.frame_id, near_rows_min, near_rows_max);
+        for placement in cars {
+            let car_id = self.scene.world.entities.create_entity(Entity {
                 id: 0,
                 entity_type: entities::EntityType::Car,
-                pos: Pos::Absolute(V2::new(pub_car.0 as f32 * 8.0, pub_car.1 as f32 * 8.0)),
+                pos: Pos::Absolute(V2::new(placement.x as f32 * 8.0, placement.y as f32 * 8.0)),
             });
-            let car = self.entities.cars.get_mut(car_id).unwrap();
-            car.flipped = pub_car.2;
+            let car = self.scene.world.entities.cars.get_mut(car_id).unwrap();
+            car.flipped = placement.inverted;
         }
 
-        let pub_lillies = self.timeline.map().get_lillipads_in_rows(view.get_round_id(), view.frame_id, near_rows_min, near_rows_max);
-        for pub_lilly in pub_lillies.iter() {
-            self.entities.create_entity(Entity {
+        let lillies = self.session.game.map().get_lillipads_in_rows(view.get_round_id(), view.frame_id, near_rows_min, near_rows_max);
+        for placement in lillies.iter() {
+            self.scene.world.entities.create_entity(Entity {
                 id: 0,
                 entity_type: entities::EntityType::Lillipad,
-                pos: Pos::Absolute(V2::new(pub_lilly.0 as f32 * 8.0, pub_lilly.1 as f32 * 8.0)),
+                pos: Pos::Absolute(V2::new(placement.x as f32 * 8.0, placement.y as f32 * 8.0)),
             });
         }
 
         if let CrossyRulesetFST::Lobby { raft_pos, .. } = &committed.rules_state.fst {
             // The raft floats at the water's level, below the far bank's face.
-            let pos = V2::new(*raft_pos, 10.0) * 8.0 + V2::new(0.0, self.water.wall_px());
+            let pos = V2::new(*raft_pos, 10.0) * 8.0 + V2::new(0.0, self.scene.world.water.wall_px());
 
-            if self.entities.raft_sails.inner.is_empty() {
-                let raft = self.entities.raft_sails.create(Pos::Absolute(pos));
+            if self.scene.world.entities.raft_sails.inner.is_empty() {
+                let raft = self.scene.world.entities.raft_sails.create(Pos::Absolute(pos));
                 raft.setup();
             }
 
-            let raft = self.entities.raft_sails.inner.first_mut().unwrap();
+            let raft = self.scene.world.entities.raft_sails.inner.first_mut().unwrap();
             raft.tick(pos);
         }
         else {
-            self.entities.raft_sails.inner.clear();
+            self.scene.world.entities.raft_sails.inner.clear();
         }
 
         drop(obstacles_block);
 
         {
             let _b = crate::timed_block!("WaterTick");
-            self.water.tick(self.timeline.map(), view.get_round_id(), &committed.rules_state.fst, self.camera.y as i32 / 8, &self.entities.players.inner, &pub_lillies);
+            self.scene.world.water.tick(self.session.game.map(), view.get_round_id(), &committed.rules_state.fst, self.session.camera.y as i32 / 8, &self.scene.world.entities.players.inner, &lillies);
         }
         {
             let _b = crate::timed_block!("RiverLifeTick");
-            self.river_life.tick(&mut self.water, self.timeline.map());
+            self.scene.world.river_life.tick(&mut self.scene.world.water, self.session.game.map(), view.get_round_id());
         }
         {
             let _b = crate::timed_block!("GrassTick");
-            self.grass.tick(self.timeline.map(), view.get_round_id(), self.camera.y as i32 / 8, &self.entities.players.inner, &self.entities.cars.inner);
+            self.scene.world.grass.tick(self.session.game.map(), view.get_round_id(), self.session.camera.y as i32 / 8, &self.scene.world.entities.players.inner, &self.scene.world.entities.cars.inner);
         }
         {
             let _b = crate::timed_block!("WearTick");
-            self.wear.tick(self.timeline.map(), view, self.camera.y as i32 / 8, &self.entities.players.inner);
+            self.scene.world.wear.tick(self.session.game.map(), view, self.session.camera.y as i32 / 8, &self.scene.world.entities.players.inner);
         }
         {
             let _b = crate::timed_block!("SnowTick");
-            self.snow.tick(self.timeline.map(), view.get_round_id(), self.camera.y as i32 / 8, &self.entities.players.inner);
+            self.scene.world.snow.tick(self.session.game.map(), view.get_round_id(), self.session.camera.y as i32 / 8, &self.scene.world.entities.players.inner);
         }
         {
             let _b = crate::timed_block!("RoadAirTick");
-            self.road_air.tick(self.timeline.map(), view.get_round_id(), self.camera.y as i32 / 8, &self.entities.cars.inner, &self.entities.players.inner);
+            self.scene.world.road_air.tick(self.session.game.map(), view.get_round_id(), self.session.camera.y as i32 / 8, &self.scene.world.entities.cars.inner, &self.scene.world.entities.players.inner);
         }
 
         // Players on the water (logs, the raft) sit at its level: wall_px lower, blended across a hop on or off.
-        let drop = self.water.wall_px();
-        for player in self.entities.players.inner.iter_mut() {
+        let drop = self.scene.world.water.wall_px();
+        for player in self.scene.world.entities.players.inner.iter_mut() {
             let row = player.pos.y.floor();
             let f = player.pos.y - row;
-            let here = if self.water.is_water_row(row as i32) { 1.0 } else { 0.0 };
-            let next = if self.water.is_water_row(row as i32 + 1) { 1.0 } else { 0.0 };
+            let here = if self.scene.world.water.is_water_row(row as i32) { 1.0 } else { 0.0 };
+            let next = if self.scene.world.water.is_water_row(row as i32 + 1) { 1.0 } else { 0.0 };
             player.water_drop = drop * (here * (1.0 - f) + next * f);
         }
 
-        self.big_text_controller.tick(committed, &self.entities.players, self.camera.y);
+        self.ui.big_text_controller.tick(committed, &self.scene.world.entities.players, self.session.camera.y);
 
         // The bottom of the screen in world pixels, plus a margin: what's further down can go. (screen_y is in rows.)
         let camera_y_max = ((committed.rules_state.fst.get_screen_y() + 20 + NEAR_ROWS_BELOW) * 8) as f32;
-        self.entities.bubbles.prune_dead(camera_y_max);
-        self.entities.props.prune_dead(camera_y_max);
-        self.entities.dust.prune_dead(camera_y_max);
-        self.entities.crowns.prune_dead(camera_y_max);
-        self.entities.snowflakes.prune_dead(camera_y_max);
+        self.scene.world.entities.bubbles.prune_dead(camera_y_max);
+        self.scene.world.entities.props.prune_dead(camera_y_max);
+        self.scene.world.entities.dust.prune_dead(camera_y_max);
+        self.scene.world.entities.crowns.prune_dead(camera_y_max);
+        self.scene.world.entities.snowflakes.prune_dead(camera_y_max);
 
-        self.prev_rules = Some(committed.rules_state.fst.clone());
+        self.session.prev_rules = Some(committed.rules_state.fst.clone());
 
         if let CrossyRulesetFST::Lobby { .. } = &committed.rules_state.fst {
             self.actor_controller.tick(self.bg_music.current_time_in_secs());
@@ -740,7 +765,7 @@ impl Client {
 
         // After pruning, so this matches the old order where animation stepped inside draw.
         let _b = crate::timed_block!("TickVisuals");
-        self.entities.tick_visuals();
+        self.scene.world.entities.tick_visuals();
     }
 
     // What's below the river's surface (its checker, the weeds and fish, the underlogs) into the water's underwater
@@ -748,18 +773,18 @@ impl Client {
     // no water on screen.
     pub unsafe fn draw_underwater_prepass(&self) { unsafe {
         let view = self.view();
-        let screen_y = self.camera.y as i32 / 8;
-        if crate::reflection::water_blocks(self.timeline.map(), view.get_round_id(), screen_y).is_empty() {
+        let screen_y = self.session.camera.y as i32 / 8;
+        if crate::reflection::water_blocks(self.session.game.map(), view.get_round_id(), screen_y).is_empty() {
             return;
         }
 
-        raylib_sys::BeginTextureMode(self.water.underwater_target());
+        raylib_sys::BeginTextureMode(self.gfx.water.underwater_target());
         raylib_sys::ClearBackground(crate::config_types::TRANSPARENT);
-        raylib_sys::BeginMode2D(self.camera.to_raylib());
+        raylib_sys::BeginMode2D(self.session.camera.to_raylib());
 
         // The river's checker, as draw_background draws it, water rows only.
         let colors = row_colors_config();
-        let rows = self.timeline.map().get_row_view(view.get_round_id(), screen_y);
+        let rows = self.session.game.map().get_row_view(view.get_round_id(), screen_y);
         for row_with_y in rows {
             if !crate::reflection::is_water(&row_with_y.row.row_type) {
                 continue;
@@ -771,7 +796,7 @@ impl Client {
             }
         }
 
-        self.river_life.draw_under();
+        self.scene.world.river_life.draw_under();
 
         // Under each floating log, the part of it below the surface: the log's shape, darker, a little lower, so it
         // peeks out under the log's front edge through the water.
@@ -794,20 +819,20 @@ impl Client {
         let edge_cols = 0;
         let mirror = false;
         self.draw_background(screen_y, ground, edge_cols, mirror);
-        self.wear.draw();
-        self.grass.draw_back();
+        self.scene.world.wear.draw();
+        self.scene.world.grass.draw_back();
     }}
 
     // The ground into the road air's target, before the main pass, which draws it back bent by the hot air over the
     // roads (RoadAir::draw_haze). Nothing if no road is on screen.
     pub unsafe fn draw_heat_prepass(&self) { unsafe {
-        if !self.road_air.active() {
+        if !self.gfx.road_air.active(&self.scene.world.road_air) {
             return;
         }
-        raylib_sys::BeginTextureMode(self.road_air.ground_target());
+        raylib_sys::BeginTextureMode(self.gfx.road_air.ground_target());
         raylib_sys::ClearBackground(BLACK);
-        raylib_sys::BeginMode2D(self.camera.to_raylib());
-        self.draw_ground(self.camera.y as i32 / 8);
+        raylib_sys::BeginMode2D(self.session.camera.to_raylib());
+        self.draw_ground(self.session.camera.y as i32 / 8);
         raylib_sys::EndMode2D();
         raylib_sys::EndTextureMode();
     }}
@@ -816,30 +841,30 @@ impl Client {
     pub unsafe fn draw_bloom_prepass(&self) { unsafe {
         let cfg = crate::bloom::bloom_config();
 
-        raylib_sys::BeginTextureMode(self.bloom.light_target());
+        raylib_sys::BeginTextureMode(self.gfx.bloom.light_target());
         raylib_sys::ClearBackground(crate::config_types::TRANSPARENT);
         if cfg.enabled {
-            let mut camera = self.camera.to_raylib();
-            camera.zoom = self.bloom.scale() as f32;
+            let mut camera = self.session.camera.to_raylib();
+            camera.zoom = self.gfx.bloom.scale() as f32;
             raylib_sys::BeginMode2D(camera);
             raylib_sys::BeginBlendMode(raylib_sys::BlendMode::BLEND_ADDITIVE as i32);
 
             if cfg.crown_glow_opacity > 0.0 {
-                for crown in self.entities.crowns.inner.iter() {
+                for crown in self.scene.world.entities.crowns.inner.iter() {
                     crown.draw_glow(cfg.crown_glow_opacity);
                 }
             }
 
             if cfg.prize_glow_opacity > 0.0 {
                 let view = self.view();
-                if let Some(pos) = flies_prize_pos(&view.rules_state.fst, view.frame_id, self.timeline.map()) {
+                if let Some(pos) = flies_prize_pos(&view.rules_state.fst, view.frame_id, self.session.game.map()) {
                     let color = sprites::with_opacity(*cfg.prize_glow_color, cfg.prize_glow_opacity);
                     raylib_sys::DrawCircleV(to_vector2(pos * 8.0 + V2::new(4.0, 4.0)), cfg.prize_glow_radius, color);
                 }
             }
 
             if cfg.antenna_glow_opacity > 0.0 {
-                for player in self.entities.players.inner.iter() {
+                for player in self.scene.world.entities.players.inner.iter() {
                     if let Some(antenna) = player.antenna.as_ref() {
                         if player.is_drawn() {
                             antenna.draw_glow(player.moving, cfg.antenna_glow_opacity);
@@ -854,7 +879,7 @@ impl Client {
         raylib_sys::EndTextureMode();
 
         if cfg.enabled {
-            self.bloom.blur();
+            self.gfx.bloom.blur();
         }
     }}
 
@@ -868,13 +893,13 @@ impl Client {
             return None;
         }
 
-        let Some((target, margin)) = self.reflection.target() else {
+        let Some((target, margin)) = self.gfx.reflection.target() else {
             return None;
         };
 
         let view = self.view();
-        let screen_y = self.camera.y as i32 / 8;
-        let water = crate::reflection::water_blocks(self.timeline.map(), view.get_round_id(), screen_y);
+        let screen_y = self.session.camera.y as i32 / 8;
+        let water = crate::reflection::water_blocks(self.session.game.map(), view.get_round_id(), screen_y);
         if water.is_empty() && self.ice_tiles(screen_y).is_empty() {
             return None;
         }
@@ -882,24 +907,24 @@ impl Client {
         raylib_sys::BeginTextureMode(target);
         raylib_sys::ClearBackground(raylib_sys::Color { r: 0, g: 0, b: 0, a: 0 });
 
-        let mut camera = self.camera.to_raylib();
+        let mut camera = self.session.camera.to_raylib();
         camera.offset = raylib_sys::Vector2 { x: margin as f32, y: margin as f32 };
         raylib_sys::BeginMode2D(camera);
         // Upside down, triangles face the other way.
         raylib_sys::rlDisableBackfaceCulling();
-        self.reflection.begin_prepass(camera.target.y);
+        self.gfx.reflection.begin_prepass(camera.target.y);
 
         let extra_rows = (margin + 7) / 8;
         let ground = false;
         let mirror = true;
         self.draw_background(screen_y - extra_rows, ground, extra_rows, mirror);
-        self.grass.draw_reflected();
+        self.scene.world.grass.draw_reflected();
         // The far bank's face hangs from the ground down to the water, so upside down about the ground it's above
         // it; the band's shift puts it just below the waterline, between the water and the bank's reflection.
         let water_cfg = crate::water::water_config();
-        let wall = self.water.wall_px();
+        let wall = self.scene.world.water.wall_px();
         if wall > 0.0 {
-            let blocks = crate::reflection::water_blocks(self.timeline.map(), view.get_round_id(), screen_y - extra_rows);
+            let blocks = crate::reflection::water_blocks(self.session.game.map(), view.get_round_id(), screen_y - extra_rows);
             for block in blocks.iter() {
                 raylib_sys::DrawRectangle(-64, (block.top - wall) as i32, 320, wall as i32, *water_cfg.bank_wall_color);
             }
@@ -907,12 +932,12 @@ impl Client {
         self.actor_controller.draw_reflected();
 
         let mut all_entities = Vec::new();
-        self.entities.extend_all_depth(&mut all_entities);
+        self.scene.world.entities.extend_all_depth(&mut all_entities);
         all_entities.sort_by_key(|(_, depth)| *depth);
         for (e, _) in all_entities {
             if let Some(base) = self.reflection_base(&e) {
                 crate::reflection::begin_mirror(base);
-                self.entities.draw_entity(e);
+                self.scene.world.entities.draw_entity(e);
                 crate::reflection::end_mirror();
             }
         }
@@ -930,7 +955,7 @@ impl Client {
         }
 
         // Culling applies when the batch is drawn, so draw it before turning culling back on.
-        self.reflection.end_prepass();
+        self.gfx.reflection.end_prepass();
         raylib_sys::rlEnableBackfaceCulling();
         raylib_sys::EndMode2D();
         raylib_sys::EndTextureMode();
@@ -946,7 +971,7 @@ impl Client {
         let view = self.view();
         // In the countdown: only the prize, waiting in the middle.
         if let CrossyRulesetFST::FliesWarmup(_) = &view.rules_state.fst {
-            if let Some(pos) = flies_prize_pos(&view.rules_state.fst, view.frame_id, self.timeline.map()) {
+            if let Some(pos) = flies_prize_pos(&view.rules_state.fst, view.frame_id, self.session.game.map()) {
                 draw_fly(pos, self.t, true);
             }
             return;
@@ -954,7 +979,7 @@ impl Client {
         let CrossyRulesetFST::Flies(state) = &view.rules_state.fst else {
             return;
         };
-        let map = self.timeline.map();
+        let map = self.session.game.map();
         for (id, player) in view.player_states.iter() {
             if player.play != PlayState::Playing {
                 continue;
@@ -1003,7 +1028,7 @@ impl Client {
         }
 
         let prize = &state.golden_fly;
-        let Some(pos) = flies_prize_pos(&view.rules_state.fst, view.frame_id, self.timeline.map()) else {
+        let Some(pos) = flies_prize_pos(&view.rules_state.fst, view.frame_id, self.session.game.map()) else {
             return;
         };
         if let Some(holder) = prize.holder {
@@ -1064,7 +1089,7 @@ impl Client {
     // (where everyone's going). Over the entities. From the view.
     fn draw_prize_marker(&self) {
         let view = self.view();
-        let Some(pos) = flies_prize_pos(&view.rules_state.fst, view.frame_id, self.timeline.map()) else {
+        let Some(pos) = flies_prize_pos(&view.rules_state.fst, view.frame_id, self.session.game.map()) else {
             return;
         };
         let cfg = flies_hud_config();
@@ -1086,7 +1111,7 @@ impl Client {
 
     // Where a toad's tongue comes from: the middle of their sprite.
     fn flies_mouth(&self, id: crossy_multi_core::PlayerId) -> Option<V2> {
-        for local in self.entities.players.inner.iter() {
+        for local in self.scene.world.entities.players.inner.iter() {
             if local.player_id == id {
                 return Some(local.pos * 8.0 + V2::new(4.0, 4.0));
             }
@@ -1122,7 +1147,7 @@ impl Client {
     // In a networked game: that it's waiting for a peer, or that one's gone (NetGame::screen_message), in small
     // wobbling letters above the middle of the screen (clear of the countdown's numbers, which are in the middle).
     fn draw_net_message(&self) {
-        let Some(net) = self.net.as_ref() else {
+        let Some(net) = self.session.game.net() else {
             return;
         };
         let Some(message) = net.screen_message() else {
@@ -1146,7 +1171,7 @@ DISCONNECTED",
         match e.entity_type {
             entities::EntityType::Lillipad => None,
             entities::EntityType::Prop => {
-                let prop = self.entities.props.get(e.id)?;
+                let prop = self.scene.world.entities.props.get(e.id)?;
                 if let Some(dynamic_depth) = prop.dynamic_depth {
                     if dynamic_depth < 0.0 {
                         return None;
@@ -1155,7 +1180,7 @@ DISCONNECTED",
                 Some((prop.pos.y * 8 + 8) as f32)
             }
             entities::EntityType::Player => {
-                let player = self.entities.players.get(e.id)?;
+                let player = self.scene.world.entities.players.get(e.id)?;
                 Some(player.pos.y * 8.0 + 6.0)
             }
             // Drawn 2 pixels up from their position, like players.
@@ -1172,7 +1197,7 @@ DISCONNECTED",
 
     // Every ice tile on screen (not the blocks on icy rows), as (x, row).
     fn ice_tiles(&self, screen_y: i32) -> Vec<(i32, i32)> {
-        let rows = self.timeline.map().get_row_view(self.view().get_round_id(), screen_y);
+        let rows = self.session.game.map().get_row_view(self.view().get_round_id(), screen_y);
         let mut tiles = Vec::new();
         for row_with_y in rows {
             if let RowType::IcyRow(state) = &row_with_y.row.row_type {
@@ -1194,7 +1219,7 @@ DISCONNECTED",
     unsafe fn draw_background(&self, screen_y: i32, ground: bool, edge_cols: i32, mirror: bool) { unsafe {
         let round_id = self.view().get_round_id();
         let committed = self.committed();
-        let rows = self.timeline.map().get_row_view(round_id, screen_y);
+        let rows = self.session.game.map().get_row_view(round_id, screen_y);
 
         for row_with_y in rows {
             let row = row_with_y.row;
@@ -1269,7 +1294,7 @@ DISCONNECTED",
             // The flies arena: trees on its walls next to the room, and its pillars.
             if let RowType::Arena { blocks } = &row.row_type {
                 for x in 0..20 {
-                    if blocks & (1 << x) != 0 && entities::arena_next_to_room(self.timeline.map(), x, y) {
+                    if blocks & (1 << x) != 0 && entities::arena_next_to_room(self.session.game.map(), x, y) {
                         sprites::draw("tree_top", 1, x as f32 * 8.0, y as f32 * 8.0);
                     }
                 }
@@ -1352,8 +1377,8 @@ DISCONNECTED",
         if !cfg.enabled {
             return;
         }
-        let above = road_direction(self.timeline.map(), round_id, y - 1);
-        let below = road_direction(self.timeline.map(), round_id, y + 1);
+        let above = road_direction(self.session.game.map(), round_id, y - 1);
+        let below = road_direction(self.session.game.map(), round_id, y + 1);
         let top = y * 8;
         let bottom = top + 8;
 
@@ -1382,12 +1407,12 @@ DISCONNECTED",
     // Drawn Water::wall_px lower.
     fn floating_logs(&self, screen_y: i32) -> Vec<V2> {
         let mut logs = Vec::new();
-        for log in self.entities.lillipads.inner.iter() {
+        for log in self.scene.world.entities.lillipads.inner.iter() {
             logs.push(log.pos);
         }
         let committed = self.committed();
         if let CrossyRulesetFST::Lobby { raft_pos, .. } = &committed.rules_state.fst {
-            let rows = self.timeline.map().get_row_view(self.view().get_round_id(), screen_y);
+            let rows = self.session.game.map().get_row_view(self.view().get_round_id(), screen_y);
             for row_with_y in rows {
                 if let RowType::LobbyRiver = &row_with_y.row.row_type {
                     for i in 0..4 {
@@ -1403,13 +1428,13 @@ DISCONNECTED",
     // the far bank's face), clipped to the water's surface so the near bank hides what's below its edge.
     // The far bank's shadow then falls over them (and the water) under its face. Main pass only.
     unsafe fn draw_floating(&self, screen_y: i32) { unsafe {
-        let blocks = crate::reflection::water_blocks(self.timeline.map(), self.view().get_round_id(), screen_y);
+        let blocks = crate::reflection::water_blocks(self.session.game.map(), self.view().get_round_id(), screen_y);
         if blocks.is_empty() {
             return;
         }
-        let surface = self.water.surface_blocks(&blocks);
-        let drop = self.water.wall_px();
-        let camera_y = self.camera.to_raylib().target.y;
+        let surface = self.scene.world.water.surface_blocks(&blocks);
+        let drop = self.scene.world.water.wall_px();
+        let camera_y = self.session.camera.to_raylib().target.y;
         let logs = self.floating_logs(screen_y);
         let water_cfg = crate::water::water_config();
 
@@ -1441,16 +1466,16 @@ DISCONNECTED",
     unsafe fn draw_entities(&self, occlude: bool) {
         // @Perf keep some list and insertion sort
         let mut all_entities = Vec::new();
-        self.entities.extend_all_depth(&mut all_entities);
+        self.scene.world.entities.extend_all_depth(&mut all_entities);
 
         all_entities.sort_by_key(|(_, depth)| *depth);
 
-        let grass_fronts = self.grass.front_depths();
+        let grass_fronts = self.scene.world.grass.front_depths();
         let mut next_grass = 0;
 
         for (e, depth) in all_entities {
             while next_grass < grass_fronts.len() && grass_fronts[next_grass].0 < depth {
-                self.grass.draw_front(grass_fronts[next_grass].1);
+                self.scene.world.grass.draw_front(grass_fronts[next_grass].1);
                 next_grass += 1;
             }
 
@@ -1461,23 +1486,23 @@ DISCONNECTED",
 
             let mut clip_bottom = None;
             if occlude && e.entity_type == entities::EntityType::Player {
-                if let Some(player) = self.entities.players.get(e.id) {
+                if let Some(player) = self.scene.world.entities.players.get(e.id) {
                     clip_bottom = self.near_bank_clip(player);
                 }
             }
 
             if let Some(bottom) = clip_bottom {
                 unsafe { raylib_sys::BeginScissorMode(0, 0, 4096, bottom); }
-                self.entities.draw_entity(e);
+                self.scene.world.entities.draw_entity(e);
                 unsafe { raylib_sys::EndScissorMode(); }
             }
             else {
-                self.entities.draw_entity(e);
+                self.scene.world.entities.draw_entity(e);
             }
         }
 
         while next_grass < grass_fronts.len() {
-            self.grass.draw_front(grass_fronts[next_grass].1);
+            self.scene.world.grass.draw_front(grass_fronts[next_grass].1);
             next_grass += 1;
         }
     }
@@ -1489,11 +1514,11 @@ DISCONNECTED",
             return None;
         }
         let row = player.pos.y.round() as i32;
-        if !self.water.is_water_row(row) || self.water.is_water_row(row + 1) {
+        if !self.scene.world.water.is_water_row(row) || self.scene.world.water.is_water_row(row + 1) {
             return None;
         }
 
-        let camera = self.camera.to_raylib();
+        let camera = self.session.camera.to_raylib();
         let bank_top = ((row + 1) * 8) as f32;
         Some(((bank_top - camera.target.y).floor() as i32).max(0))
     }
@@ -1506,9 +1531,9 @@ DISCONNECTED",
     unsafe fn draw_bot_plans(&self) { unsafe {
         let view = self.view();
         let committed = self.committed();
-        for bot in self.player_input_controller.bots() {
+        for bot in self.session.player_input_controller.bots() {
             let mut color = WHITE;
-            for player in self.entities.players.inner.iter() {
+            for player in self.scene.world.entities.players.inner.iter() {
                 if player.player_id == bot.player_id {
                     color = player.skin.color;
                 }
@@ -1523,7 +1548,7 @@ DISCONNECTED",
                 let point = match step.expected.pos {
                     Pos::Coord(coord) => raylib_sys::Vector2 { x: coord.x as f32 * 8.0 + 4.0, y: coord.y as f32 * 8.0 + 4.0 },
                     Pos::Lillipad(lillipad) => {
-                        let x = self.timeline.map().get_lillipad_screen_x(frame, &lillipad, &committed.rules_state.fst);
+                        let x = self.session.game.map().get_lillipad_screen_x(frame, &lillipad, &committed.rules_state.fst);
                         raylib_sys::Vector2 { x: x as f32 * 8.0 + 4.0, y: lillipad.y as f32 * 8.0 + 4.0 }
                     }
                     Pos::Absolute(_) => continue,
@@ -1552,14 +1577,14 @@ DISCONNECTED",
             return;
         }
 
-        let Some(sail) = self.entities.raft_sails.inner.first() else {
+        let Some(sail) = self.scene.world.entities.raft_sails.inner.first() else {
             return;
         };
 
         let col = sprites::with_opacity(*cfg.sail_cutout_color, cfg.sail_cutout_opacity);
         let (sail_min, sail_max) = sail.sail_bounds();
         let sail_depth = sail.get_depth();
-        for player in self.entities.players.inner.iter() {
+        for player in self.scene.world.entities.players.inner.iter() {
             if !player.is_drawn() {
                 continue;
             }
@@ -1583,40 +1608,40 @@ DISCONNECTED",
         let view = self.view();
         let committed = self.committed();
 
-        raylib_sys::BeginMode2D(self.camera.to_raylib());
+        raylib_sys::BeginMode2D(self.session.camera.to_raylib());
 
         //const bg_fill_col: raylib_sys::Color = hex_color("3c285d".as_bytes());
         raylib_sys::ClearBackground(BLACK);
 
-        let screen_y = self.camera.y as i32 / 8;
+        let screen_y = self.session.camera.y as i32 / 8;
         let ground_block = crate::timed_block!("DrawGround");
         self.draw_ground(screen_y);
         drop(ground_block);
         // The ground over the roads, bent by the hot air; before the water, which it mustn't draw over.
-        let camera = self.camera.to_raylib();
+        let camera = self.session.camera.to_raylib();
         let camera_target = V2::new(camera.target.x, camera.target.y);
-        self.road_air.draw_haze(camera_target, self.visual_effects.t as f32);
+        self.gfx.road_air.draw_haze(&self.scene.world.road_air, camera_target, self.ui.visual_effects.t as f32);
         if let Some(scene) = reflection {
-            self.reflection.draw_ice(&self.ice_tiles(screen_y), scene, self.visual_effects.t as f32);
+            self.gfx.reflection.draw_ice(&self.ice_tiles(screen_y), scene, self.ui.visual_effects.t as f32);
         }
         // Snow over the ice and its reflections, swept away where players have been.
-        self.snow.draw(camera_target);
+        self.gfx.snow.draw(&self.scene.world.snow, camera_target);
 
-        let blocks = crate::reflection::water_blocks(self.timeline.map(), view.get_round_id(), screen_y);
+        let blocks = crate::reflection::water_blocks(self.session.game.map(), view.get_round_id(), screen_y);
         if !blocks.is_empty() {
-            self.water.upload();
+            self.gfx.water.upload(&self.scene.world.water);
         }
         // The far bank's face and what's under the water over the whole river; the reflection band and the surface
         // from the waterline, below the face.
-        self.water.draw_underwater(&blocks, self.visual_effects.t as f32);
-        let surface_blocks = self.water.surface_blocks(&blocks);
+        self.gfx.water.draw_underwater(&self.scene.world.water, &blocks, self.ui.visual_effects.t as f32);
+        let surface_blocks = self.scene.world.water.surface_blocks(&blocks);
         if let Some(scene) = reflection {
-            let camera = self.camera.to_raylib();
-            let ripples = self.water.ripples(V2::new(camera.target.x, camera.target.y));
-            self.reflection.draw_water(&surface_blocks, self.water.wall_px(), scene, ripples, self.visual_effects.t as f32);
+            let camera = self.session.camera.to_raylib();
+            let ripples = self.gfx.water.ripples(&self.scene.world.water, V2::new(camera.target.x, camera.target.y));
+            self.gfx.reflection.draw_water(&surface_blocks, self.scene.world.water.wall_px(), scene, ripples, self.ui.visual_effects.t as f32);
         }
-        self.water.draw_surface(&surface_blocks, self.visual_effects.t as f32);
-        self.river_life.draw_on_surface();
+        self.gfx.water.draw_surface(&self.scene.world.water, &surface_blocks, self.ui.visual_effects.t as f32);
+        self.scene.world.river_life.draw_on_surface();
         self.draw_floating(screen_y);
 
         if let CrossyRulesetFST::Lobby { raft_pos, .. } = &committed.rules_state.fst {
@@ -1642,11 +1667,11 @@ DISCONNECTED",
             }
         }
 
-        self.big_text_controller.draw_lower();
+        self.ui.big_text_controller.draw_lower();
         self.actor_controller.draw();
 
         // The fumes under the cars and players, so they stay crisp on top.
-        self.road_air.draw_fumes(camera_target);
+        self.gfx.road_air.draw_fumes(&self.scene.world.road_air, camera_target);
         self.draw_arena_bunting();
         self.draw_flies_world();
         let entities_block = crate::timed_block!("DrawEntities");
@@ -1662,11 +1687,11 @@ DISCONNECTED",
         raylib_sys::EndMode2D();
 
         // Players off the screen but still alive, in bubbles at its edge.
-        let camera = self.camera.to_raylib();
-        crate::offscreen::draw(&self.entities.players, V2::new(camera.target.x, camera.target.y));
+        let camera = self.session.camera.to_raylib();
+        crate::offscreen::draw(&self.scene.world.entities.players, V2::new(camera.target.x, camera.target.y));
         self.draw_flies_hud();
 
-        if let Some(t_leave_title_screen) = self.t_leave_title_screen && self.t > (t_leave_title_screen + 45) && self.entities.players.inner.len() == 0
+        if let Some(t_leave_title_screen) = self.t_leave_title_screen && self.t > (t_leave_title_screen + 45) && self.scene.world.entities.players.inner.len() == 0
         {
             let bpos = V2::new(60.0, 60.0);
             let pos = bpos - V2::new(20.0, 0.0) + V2::norm_from_angle(self.t as f32 * 0.1);
@@ -1681,12 +1706,12 @@ DISCONNECTED",
             title.draw();
         }
 
-        self.big_text_controller.draw();
+        self.ui.big_text_controller.draw();
         self.draw_net_message();
 
         {
             let settings = crate::settings::get();
-            if (settings.flashing && self.visual_effects.whiteout > 0 && !visual_effects_config().whiteout_palette_swap) {
+            if (settings.flashing && self.ui.visual_effects.whiteout > 0 && !visual_effects_config().whiteout_palette_swap) {
                 raylib_sys::DrawRectangle(0, 0, 160, 160, WHITE);
             }
         }
@@ -1939,21 +1964,7 @@ fn get_vibration_speed(x: f32) -> u16 {
     (clamped * u16::MAX as f32).floor() as u16
 }
 
-// Client::view and Client::committed from the fields, for code that holds other fields mutably at the same time.
-pub fn view_state<'a>(timeline: &'a Timeline, net: &'a Option<NetGame>) -> &'a GameState {
-    match net {
-        Some(net) => net.view(),
-        None => timeline.top_state(),
-    }
-}
-
-pub fn committed_state<'a>(timeline: &'a Timeline, net: &'a Option<NetGame>) -> &'a GameState {
-    match net {
-        Some(net) => net.committed(),
-        None => timeline.top_state(),
-    }
-}
-
+// What changed in the committed rules state since last tick, for the camera.
 #[derive(Default)]
 pub struct StateTransition {
     // The committed rules state went into a round this tick (the camera snaps to its start).
@@ -2250,24 +2261,9 @@ impl TitleBGMusic {
 static mut LP_DATA: [f32;2] = [0.0, 0.0];
 static mut LP_FREQ: f32 = 100.0;
 
-unsafe extern "C" fn rl_low_pass(buffer_void: *mut ::std::os::raw::c_void, frames: ::std::os::raw::c_uint) { unsafe {
-    let cutoff = LP_FREQ / 44100.0; // 70 Hz lowpass filter
-    let k = cutoff / (cutoff + 0.1591549431); // RC filter formula
-
-    // Converts the buffer data before using it
-    let buffer_raw : *mut f32 = buffer_void.cast();
-    let buffer = std::slice::from_raw_parts_mut(buffer_raw, frames as usize * 2);
-    for i in 0..(frames as usize) {
-        let index = i * 2;
-
-        let l = buffer[index];
-        let r = buffer[index+1];
-
-        LP_DATA[0] += k * (l - LP_DATA[0]);
-        LP_DATA[1] += k * (r - LP_DATA[1]);
-        buffer[index] = LP_DATA[0];
-        buffer[index + 1] = LP_DATA[1];
-    }
+unsafe extern "C" fn rl_low_pass(buffer: *mut ::std::os::raw::c_void, frames: ::std::os::raw::c_uint) { unsafe {
+    let samples = std::slice::from_raw_parts_mut(buffer.cast::<f32>(), frames as usize * 2);
+    audio::low_pass(samples, LP_FREQ, &mut *std::ptr::addr_of_mut!(LP_DATA));
 }}
 
 // A road row's direction (its inverted), None if row y isn't road. Never asks the map below the bottom of the

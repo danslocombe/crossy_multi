@@ -10,7 +10,7 @@
 
 use std::mem::MaybeUninit;
 
-use crossy_multi_core::{crossy_ruleset::CrossyRulesetFST, map::{obstacle_row::ObstaclePublic, Map}, math::V2, player::PlayState};
+use crossy_multi_core::{crossy_ruleset::CrossyRulesetFST, map::{obstacle_row::ObstaclePlacement, Map}, math::V2, player::PlayState};
 use fields_iter::FieldsInspect;
 use froggy_rand::FroggyRand;
 
@@ -137,8 +137,10 @@ pub struct Water {
     texture: raylib_sys::Texture2D,
     // What's below the surface, drawn by Client::draw_underwater_prepass. Framebuffer sized.
     underwater: raylib_sys::RenderTexture2D,
+}
 
-    round_id: u8,
+// Per-scene water state (owned by the client's scene world; dropped and made afresh for a new scene).
+pub struct WaterState {
     // World row of grid row 0.
     top_row: i32,
     // Per grid row of 8 pixels: is it water.
@@ -179,7 +181,13 @@ impl Water {
             shader: WaterShader::load(),
             texture,
             underwater: unsafe { raylib_sys::LoadRenderTexture(160, 160) },
-            round_id: u8::MAX,
+        }
+    }
+}
+
+impl WaterState {
+    pub fn new() -> Self {
+        Self {
             top_row: 0,
             water_rows: [false; GRID_ROWS as usize],
             height: vec![0.0; GRID_W * GRID_H],
@@ -195,32 +203,13 @@ impl Water {
         }
     }
 
-    // For a new game (goto, restart): forget the old map's water and its state.
-    pub fn reset(&mut self) {
-        self.round_id = u8::MAX;
-        self.top_row = 0;
-        self.water_rows = [false; GRID_ROWS as usize];
-        self.water_rows_valid = false;
-        self.clear();
-        self.seen_players.clear();
-        self.splashes.clear();
-        self.row_flows.clear();
-        self.t = 0;
-    }
-
     // Once per tick after the players, logs and camera: follow the camera, push the water, step it. logs is
     // this tick's map.get_lillipads.
-    pub fn tick(&mut self, map: &Map, round_id: u8, fst: &CrossyRulesetFST, screen_y: i32, players: &[PlayerLocal], logs: &[ObstaclePublic]) {
+    pub fn tick(&mut self, map: &Map, round_id: u8, fst: &CrossyRulesetFST, screen_y: i32, players: &[PlayerLocal], logs: &[ObstaclePlacement]) {
         let cfg = water_config();
         self.t += 1;
         self.splashes.clear();
         self.row_flows.clear();
-
-        if round_id != self.round_id {
-            self.round_id = round_id;
-            self.clear();
-            self.water_rows_valid = false;
-        }
 
         if self.scroll_to(screen_y - 1) {
             self.water_rows_valid = false;
@@ -285,14 +274,6 @@ impl Water {
         }
     }
 
-    fn clear(&mut self) {
-        self.height.fill(0.0);
-        self.velocity.fill(0.0);
-        self.row_drift = [None; GRID_ROWS as usize];
-        self.prev_raft_pos = None;
-        self.prev_logs.clear();
-    }
-
     // Moves the grid so row 0 is world row top_row, keeping what's still on it; new rows start flat. Whether
     // it moved.
     fn scroll_to(&mut self, top_row: i32) -> bool {
@@ -349,10 +330,6 @@ impl Water {
             return None;
         }
         Some(gy as usize * GRID_W + gx as usize)
-    }
-
-    pub fn round_id(&self) -> u8 {
-        self.round_id
     }
 
     // World row of the grid's first row; the grid covers GRID_ROWS rows from it.
@@ -545,7 +522,7 @@ impl Water {
     }
 
     // Wakes: water piles up ahead of each log group and drops away behind it, in proportion to how far it moved.
-    fn push_logs(&mut self, fst: &CrossyRulesetFST, logs_now: &[ObstaclePublic]) {
+    fn push_logs(&mut self, fst: &CrossyRulesetFST, logs_now: &[ObstaclePlacement]) {
 
         // Each log is a tile at (x, row) in tiles; where it was last tick gives its movement. The map keeps logs
         // in the same order, but rivers can be added as rows generate, so only trust a match in the same row
@@ -554,15 +531,15 @@ impl Water {
         for (i, log) in logs_now.iter().enumerate() {
             let mut dx = 0.0;
             if let Some(prev) = self.prev_logs.get(i) {
-                if prev.1 == log.1 && (log.0 - prev.0).abs() < 1.0 {
-                    dx = (log.0 - prev.0) as f32;
+                if prev.1 == log.y && (log.x - prev.0).abs() < 1.0 {
+                    dx = (log.x - prev.0) as f32;
                 }
             }
-            logs.push((log.0 as f32, log.1, dx));
+            logs.push((log.x as f32, log.y, dx));
         }
         self.prev_logs.clear();
         for log in logs_now.iter() {
-            self.prev_logs.push((log.0, log.1));
+            self.prev_logs.push((log.x, log.y));
         }
 
         // Each row's current: how far its logs moved.
@@ -707,10 +684,13 @@ impl Water {
         }
     }
 
+}
+
+impl Water {
     // Copies the heights to the texture the passes read. Once per drawn frame, before draw_underwater.
-    pub fn upload(&self) {
+    pub fn upload(&self, state: &WaterState) {
         unsafe {
-            raylib_sys::UpdateTexture(self.texture, self.height.as_ptr().cast());
+            raylib_sys::UpdateTexture(self.texture, state.height.as_ptr().cast());
         }
     }
 
@@ -721,43 +701,43 @@ impl Water {
 
     // The underwater layer seen through the surface, over the ground and before the reflection band. Inside the
     // main pass's BeginMode2D. time is the reflection band's (VisualEffects::t).
-    pub fn draw_underwater(&self, blocks: &[WaterBlock], time: f32) {
-        self.draw_pass(blocks, WaterPass::Underwater, time);
+    pub fn draw_underwater(&self, state: &WaterState, blocks: &[WaterBlock], time: f32) {
+        self.draw_pass(state, blocks, WaterPass::Underwater, time);
     }
 
     // Patches, crests, troughs and foam, after the reflection band and before the logs and players. Inside
     // BeginMode2D.
-    pub fn draw_surface(&self, blocks: &[WaterBlock], time: f32) {
-        self.draw_pass(blocks, WaterPass::Surface, time);
+    pub fn draw_surface(&self, state: &WaterState, blocks: &[WaterBlock], time: f32) {
+        self.draw_pass(state, blocks, WaterPass::Surface, time);
     }
 
-    fn draw_pass(&self, blocks: &[WaterBlock], pass: WaterPass, time: f32) {
+    fn draw_pass(&self, state: &WaterState, blocks: &[WaterBlock], pass: WaterPass, time: f32) {
         let cfg = water_config();
         if !cfg.enabled || blocks.is_empty() {
             return;
         }
 
-        let grid_top_px = (self.top_row * 8) as f32;
+        let grid_top_px = (state.top_row * 8) as f32;
         for block in blocks {
             let src_y = (block.top - grid_top_px).max(0.0);
             let src_h = block.height.min(GRID_H as f32 - src_y);
             if src_h <= 0.0 {
                 continue;
             }
-            self.shader.draw_block(self, src_y, src_h, *block, grid_top_px, pass, time);
+            self.shader.draw_block(self, state, src_y, src_h, *block, grid_top_px, pass, time);
         }
     }
 
     // What the reflection band needs to bend with the ripples. camera_target is the main pass camera's target
     // (screen pixel (0, 0) in the world).
-    pub fn ripples(&self, camera_target: V2) -> Option<WaterRipples> {
+    pub fn ripples(&self, state: &WaterState, camera_target: V2) -> Option<WaterRipples> {
         let cfg = water_config();
         if !cfg.enabled {
             return None;
         }
         Some(WaterRipples {
             texture: self.texture,
-            origin: V2::new(0.0, (self.top_row * 8) as f32) - camera_target,
+            origin: V2::new(0.0, (state.top_row * 8) as f32) - camera_target,
             size: V2::new(GRID_W as f32, GRID_H as f32),
             refraction: cfg.reflection_refraction,
         })
@@ -863,10 +843,10 @@ impl WaterShader {
 
     // Draws grid rows src_y .. src_y + src_h (pixels) of the water's height texture over the block, full width.
     // grid_top_y is the world y of the grid's first row.
-    fn draw_block(&self, water: &Water, src_y: f32, src_h: f32, block: WaterBlock, grid_top_y: f32, pass: WaterPass, time: f32) {
+    fn draw_block(&self, gfx: &Water, state: &WaterState, src_y: f32, src_h: f32, block: WaterBlock, grid_top_y: f32, pass: WaterPass, time: f32) {
         let cfg = water_config();
         let reflection = crate::reflection::reflection_config();
-        let texture = water.texture;
+        let texture = gfx.texture;
         let tex_h = texture.height as f32;
         // Neighbour samples clamp to the block, so its edges (banks) have no slope.
         let uv_min_y = (src_y + 0.5) / tex_h;
@@ -875,7 +855,7 @@ impl WaterShader {
         unsafe {
             raylib_sys::BeginShaderMode(self.shader);
             // After BeginShaderMode: raylib forgets bound samplers whenever it flushes a batch.
-            raylib_sys::SetShaderValueTexture(self.shader, self.loc_underwater, water.underwater.texture);
+            raylib_sys::SetShaderValueTexture(self.shader, self.loc_underwater, gfx.underwater.texture);
         }
 
         set_int(self.shader, self.loc_mode, if pass == WaterPass::Underwater { 0 } else { 1 });
@@ -885,7 +865,7 @@ impl WaterShader {
         set_float(self.shader, self.loc_grid_top_y, grid_top_y);
         set_int(self.shader, self.loc_debug_view, if cfg.debug_view { 1 } else { 0 });
 
-        set_vec2(self.shader, self.loc_framebuffer_size, water.underwater.texture.width as f32, water.underwater.texture.height as f32);
+        set_vec2(self.shader, self.loc_framebuffer_size, gfx.underwater.texture.width as f32, gfx.underwater.texture.height as f32);
         set_float(self.shader, self.loc_block_top_y, block.top);
         set_float(self.shader, self.loc_block_height, block.height);
         set_float(self.shader, self.loc_ripple_amp, reflection.mirror_ripple_px);
@@ -897,7 +877,7 @@ impl WaterShader {
         set_float(self.shader, self.loc_depth_fade, cfg.depth_fade.clamp(0.0, 1.0));
         set_float(self.shader, self.loc_depth_px, cfg.depth_px.max(1.0));
         set_int(self.shader, self.loc_depth_steps, cfg.depth_steps.max(0));
-        set_float(self.shader, self.loc_wall_px, water.wall_px());
+        set_float(self.shader, self.loc_wall_px, state.wall_px());
         set_color(self.shader, self.loc_wall_color, *cfg.bank_wall_color);
         set_color(self.shader, self.loc_shallow_color, crate::sprites::with_opacity(*cfg.shallow_color, cfg.shallow_opacity));
         set_float(self.shader, self.loc_shallow_px, cfg.shallow_px.max(0.0));
@@ -910,7 +890,7 @@ impl WaterShader {
         set_color(self.shader, self.loc_foam_color, crate::sprites::with_opacity(*cfg.foam_color, cfg.foam_opacity));
         unsafe {
             let mut row_drift = [0.0f32; GRID_ROWS as usize];
-            for (i, drift) in water.row_drift.iter().enumerate() {
+            for (i, drift) in state.row_drift.iter().enumerate() {
                 row_drift[i] = drift.unwrap_or(0.0);
             }
             raylib_sys::SetShaderValueV(self.shader, self.loc_row_drift, row_drift.as_ptr().cast(), raylib_sys::ShaderUniformDataType::SHADER_UNIFORM_FLOAT as i32, GRID_ROWS);

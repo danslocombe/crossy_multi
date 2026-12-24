@@ -180,8 +180,8 @@ impl Timeline {
         top - restore
     }
 
-    // Shows another state as the top (a networked client mirrors its session's present, which owns the real
-    // timeline). Nothing before it is kept: no earlier states, inputs or events, and nothing can be corrected.
+    // Puts another state on top (a dev command setting the game up). Nothing before it is kept: no earlier states,
+    // inputs or events, and nothing can be corrected.
     pub fn show_state(&mut self, state : &GameState) {
         self.sim.set_state(state);
         self.start = state.frame_id;

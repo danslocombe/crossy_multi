@@ -13,7 +13,7 @@ use crossy_multi_core::{map::{Map, RowType}, math::V2};
 use fields_iter::FieldsInspect;
 use froggy_rand::{FroggyGenArgs, FroggyRand};
 
-use crate::{config_types::ConfigColor, grass::GrassStalk, rope::RopeWorld, water::{Water, GRID_ROWS}};
+use crate::{config_types::ConfigColor, grass::GrassStalk, rope::RopeWorld, water::{WaterState as Water, GRID_ROWS}};
 
 #[derive(Debug, Default, FieldsInspect)]
 pub struct RiverLifeConfig {
@@ -151,28 +151,11 @@ impl RiverLife {
         }
     }
 
-    // For a new game (goto, restart).
-    pub fn reset(&mut self) {
-        self.round_id = u8::MAX;
-        self.populated.clear();
-        self.fish.clear();
-        self.striders.clear();
-        self.weeds.clear();
-        self.t = 0;
-    }
-
     // Once per tick, after the water.
-    pub fn tick(&mut self, water: &mut Water, map: &Map) {
+    pub fn tick(&mut self, water: &mut Water, map: &Map, round_id: u8) {
         let cfg = river_life_config();
         self.t += 1;
-
-        if water.round_id() != self.round_id {
-            self.round_id = water.round_id();
-            self.populated.clear();
-            self.fish.clear();
-            self.striders.clear();
-            self.weeds.clear();
-        }
+        self.round_id = round_id;
 
         if !cfg.enabled || !crate::water::water_config().enabled {
             self.fish.clear();

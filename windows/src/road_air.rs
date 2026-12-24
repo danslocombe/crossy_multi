@@ -437,8 +437,10 @@ pub struct RoadAir {
     haze_shader: HazeShader,
     // The ground the shimmer bends, drawn by Client::draw_heat_prepass. Framebuffer sized.
     ground: raylib_sys::RenderTexture2D,
+}
 
-    round_id: u8,
+// Per-scene road-air state (owned by the client's scene world).
+pub struct RoadAirState {
     cell_px: i32,
     rows_margin: (i32, i32),
     blocks: Vec<AirBlock>,
@@ -453,7 +455,13 @@ impl RoadAir {
             fumes_shader: FumesShader::load(),
             haze_shader: HazeShader::load(),
             ground: unsafe { raylib_sys::LoadRenderTexture(160, 160) },
-            round_id: u8::MAX,
+        }
+    }
+}
+
+impl RoadAirState {
+    pub fn new() -> Self {
+        Self {
             cell_px: 0,
             rows_margin: (0, 0),
             blocks: Vec::new(),
@@ -462,24 +470,13 @@ impl RoadAir {
         }
     }
 
-    // For a new game (goto, restart).
-    pub fn reset(&mut self) {
-        self.round_id = u8::MAX;
-        self.cell_px = 0;
-        self.rows_margin = (0, 0);
-        self.blocks.clear();
-        self.prev_cars.clear();
-        self.seen_players.clear();
-    }
-
     // Once per tick after the players, cars and camera. screen_y is the top row on screen.
     pub fn tick(&mut self, map: &Map, round_id: u8, screen_y: i32, cars: &[Car], players: &[PlayerLocal]) {
         let cfg = road_air_config();
 
-        // A new round, or a change to the grid's shape, starts the air again.
+        // A change to the grid's shape starts the air again.
         let margin = (cfg.rows_above, cfg.rows_below);
-        if round_id != self.round_id || cfg.cell_px != self.cell_px || margin != self.rows_margin || !cfg.enabled {
-            self.round_id = round_id;
+        if cfg.cell_px != self.cell_px || margin != self.rows_margin || !cfg.enabled {
             self.cell_px = cfg.cell_px;
             self.rows_margin = margin;
             self.blocks.clear();
@@ -630,25 +627,28 @@ impl RoadAir {
         self.seen_players = seen;
     }
 
+}
+
+impl RoadAir {
     // Where Client::draw_heat_prepass draws the ground the shimmer bends.
     pub fn ground_target(&self) -> raylib_sys::RenderTexture2D {
         self.ground
     }
 
     // Whether there's a road's air on screen to draw.
-    pub fn active(&self) -> bool {
-        road_air_config().enabled && !self.blocks.is_empty()
+    pub fn active(&self, state: &RoadAirState) -> bool {
+        road_air_config().enabled && !state.blocks.is_empty()
     }
 
     // The ground over each road and its air, bent by the temperature. Inside the main pass's BeginMode2D, straight
     // after the ground (before the water, which it mustn't draw over). camera_target is that camera's target; time
     // is VisualEffects::t.
-    pub fn draw_haze(&self, camera_target: V2, time: f32) {
+    pub fn draw_haze(&self, state: &RoadAirState, camera_target: V2, time: f32) {
         let cfg = road_air_config();
-        if !self.active() {
+        if !self.active(state) {
             return;
         }
-        for block in self.blocks.iter() {
+        for block in state.blocks.iter() {
             block.upload();
             let origin = V2::new(0.0, block.grid_top) - camera_target;
             self.haze_shader.begin(block, self.ground, origin, time, cfg);
@@ -670,12 +670,12 @@ impl RoadAir {
     }
 
     // The fumes over the roads, before the entities (cars and players draw on top). Inside the main pass's BeginMode2D.
-    pub fn draw_fumes(&self, camera_target: V2) {
+    pub fn draw_fumes(&self, state: &RoadAirState, camera_target: V2) {
         let cfg = road_air_config();
-        if !self.active() {
+        if !self.active(state) {
             return;
         }
-        for block in self.blocks.iter() {
+        for block in state.blocks.iter() {
             let origin = V2::new(0.0, block.grid_top) - camera_target;
             self.fumes_shader.begin(block, origin, cfg);
             unsafe {

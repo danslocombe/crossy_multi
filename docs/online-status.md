@@ -27,7 +27,7 @@ Details live in `docs/rollback.md` (how it works), `docs/reactions.md` (effects 
 | Rollback: `Timeline`, `Session`, messages, lifecycle | `rollback/` | Done. Peer 0 coordinates; machines join (hello/welcome, catch-up) and are removed after a timeout; confirmed frames never change. |
 | Harness | `rollback_harness/` | Done. Fake network (delay, jitter, loss, duplication, outages, cut links, drift, freezes, joins, leaves), bots and random players, every confirmed frame checked against a reference run. The lobby too (boarding the raft, drowning and rejoining, more players than fit, the winner screen), joins and leaves timed by the game's phase. 35 scenario tests; soaks of hundreds of runs pass (over a thousand of lobby ones); planted bugs are caught. |
 | Two windows on one PC | `windows/src/net_game.rs`, `scripts\net_local.bat` | Works over localhost UDP. From the lobby, players join by pressing (up to 8 a window, 8 in all), skins game state. |
-| Dev tools | console `net`, `net_lag`, `net_outage`, `net_bot`, `net_outcomes`, `net_hops`; F2 status line, F3 lag presets; `cargo g` | Done. |
+| Dev tools | console `net`, `net_lag`, `net_outage`, `net_bot`; F2 status line, F3 lag presets; `cargo g` | Done. |
 | Presentation | `Client::view`, `Client::committed`, `hop_drawing.rs` | Movement predicted; outcomes (alive, round ends, winners) from the committed frame; late remote hops drawn at constant length. |
 | Events | `core/src/events.rs`, `windows/src/reactions.rs` | Core emits what happened each tick; effects fire from them, each kind committed or speculative. |
 | Measurements | `scripts/rollback_sweep.py`, table in `docs/rollback.md` | What a player would see corrected, by one-way delay. |
@@ -66,15 +66,15 @@ Concerns from the review, in the order I'd tackle them:
 2. ~~The drawn state is a composite~~ (done): `NetGame::show` wrote predicted positions with committed's rules
    state into the client's timeline, read through `timeline.top_state()` everywhere. Now every read for drawing
    and effects says which it wants: `client.view()` (positions, hops, cars and logs, rows) or
-   `client.committed()` (the rules state), and `client.map()`; the client's timeline only mirrors the predicted
-   present for input and bots (which now think on it, not the composite). The same mix as before, made explicit,
+   `client.committed()` (the rules state), and `client.map()`; input and bots think on the
+   predicted present (`Game::predicted`), not the composite. The same mix as before, made explicit,
    so it shows what to question next: the camera follows committed's `screen_y` while players are drawn
    predicted (so near the bottom edge a predicted player can be below a screen that hasn't scrolled yet); the
    lobby raft is placed from committed (the lobby isn't online yet); `to_public` places a player with the view's
    position but committed's rules. Local game captures identical (366 frames over 14 scenes); a two-window game
    at 80ms with jitter and loss through three rounds, a game won and the next game started, no desyncs or panics.
    Terminology: "complete" (the last frame with every input) is now "committed" everywhere, and the reactions'
-   "certain pass" the "committed pass" (`Session::committed_frame`, `net_outcomes committed|predicted`).
+   "certain pass" the "committed pass" (`Session::committed_frame`).
 3. ~~Some effects still diff ticks~~ (done: step 5 of `docs/players-plan.md`): every effect is a reaction to a
    core event now; only props and the camera compare (committed) states, to rebuild the scene.
 4. ~~Where events come from~~ (done): core emits them (`core/src/events.rs`), knowing nothing about networking:
@@ -89,7 +89,7 @@ Concerns from the review, in the order I'd tackle them:
 
 Another window's hop is first seen late, partway through: its input arrives a one-way trip after it happened, and
 the rollback puts the player `t0` of the way through the hop (two thirds at 60ms, all of it at 100ms). The scheme
-(`net_hops constant`, the default; details in `docs/rollback.md`, "Presentation under rollback"):
+(details in `docs/rollback.md`, "Presentation under rollback"):
 
 - A hop has two halves that behave differently. Until halfway the player can still be pushed off it
   (`MovingState::past_halfway`); past halfway they count as on the target (pushes push them from there, a player

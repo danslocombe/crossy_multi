@@ -24,6 +24,7 @@ use froggy_rand::FroggyRand;
 use crate::audio;
 use crate::client::Client;
 use crate::entities::{create_dust, EntityContainer};
+use crate::game::Game;
 use crate::player_local::PlayerLocal;
 use crossy_multi_core::math::V2;
 
@@ -37,42 +38,11 @@ pub struct Reactions {
 }
 
 impl Reactions {
+    // For a new game: each has its own (SessionState::new), so its frames only go forward.
     pub fn new() -> Self {
         Self {
             cursor: ReactionCursor::new(0),
             fired: FiredKeys::new(),
-        }
-    }
-}
-
-// The frames to react to, and what to read them from: the session's history in a networked game, the client's
-// timeline in a local one (which keeps the frame before the present).
-struct Frames<'a> {
-    committed: u32,
-    top: u32,
-    session: Option<&'a crossy_rollback::Session>,
-    timeline: &'a crossy_rollback::Timeline,
-}
-
-impl<'a> Frames<'a> {
-    fn state_at(&self, frame: u32) -> Option<&'a GameState> {
-        match self.session {
-            Some(session) => session.state_at(frame),
-            None => self.timeline.state_at(frame),
-        }
-    }
-
-    fn events_at(&self, frame: u32) -> Option<&'a [Event]> {
-        match self.session {
-            Some(session) => session.events_at(frame),
-            None => self.timeline.events_at(frame),
-        }
-    }
-
-    fn map(&self) -> &'a Map {
-        match self.session {
-            Some(session) => session.map(),
-            None => self.timeline.map(),
         }
     }
 }
@@ -144,64 +114,36 @@ struct Frame<'a> {
     map: &'a Map,
 }
 
-// A window not showing the game (its menu's open) doesn't react to it: when it's back, what happened meanwhile is
-// past (sounds, shakes), and what lasts is drawn from the state (PlayerLocal::is_drawn).
-pub fn skip(client: &mut Client) {
-    let committed = match client.net.as_ref() {
-        Some(net) => net.peer.session.committed_frame(),
-        None => client.timeline.top_frame(),
-    };
-    client.reactions.cursor = ReactionCursor::new(committed);
-    client.reactions.fired.forget_through(committed);
-}
-
 pub fn react(client: &mut Client) {
-    let reactions = &mut client.reactions;
-
-    let (frames, local_peer) = match client.net.as_ref() {
-        Some(net) => (Frames {
-            committed: net.peer.session.committed_frame(),
-            top: net.peer.session.frame(),
-            session: Some(&net.peer.session),
-            timeline: &client.timeline,
-        }, Some(PeerId(net.local_peer as u8))),
-        None => (Frames {
-            committed: client.timeline.top_frame(),
-            top: client.timeline.top_frame(),
-            session: None,
-            timeline: &client.timeline,
-        }, None),
-    };
-
-    // A new game (a new timeline) starts again from frame 0.
-    if frames.committed < reactions.cursor.reacted_to() {
-        reactions.cursor = ReactionCursor::new(frames.committed.saturating_sub(1));
-        reactions.fired = FiredKeys::new();
-    }
+    let reactions = &mut client.session.reactions;
+    let game = &client.session.game;
+    let committed_frame = game.committed_frame();
+    let local_peer = game.local_peer();
 
     let mut effects = Effects {
-        players: &mut client.entities.players,
-        dust: &mut client.entities.dust,
-        bubbles: &mut client.entities.bubbles,
-        corpses: &mut client.entities.corpses,
-        visual_effects: &mut client.visual_effects,
-        big_text: &mut client.big_text_controller,
+        players: &mut client.scene.world.entities.players,
+        dust: &mut client.scene.world.entities.dust,
+        bubbles: &mut client.scene.world.entities.bubbles,
+        corpses: &mut client.scene.world.entities.corpses,
+        visual_effects: &mut client.ui.visual_effects,
+        big_text: &mut client.ui.big_text_controller,
     };
 
-    for f in reactions.cursor.committed_frames(frames.committed) {
+    for f in reactions.cursor.committed_frames(committed_frame) {
         // Frames run without the client ticking (start_round's fast forward) aren't kept: nothing to react to.
-        let Some(frame) = frame_at(&frames, f) else {
+        let Some(frame) = frame_at(game, f) else {
             continue;
         };
         react_to_frame(&frame, Pass::Committed, local_peer, &mut reactions.fired, &mut effects);
     }
 
     // Across a round changeover the view stays at committed (NetGame::view): nothing from the next round yet.
-    if let (Some(_), Some(committed)) = (local_peer, frames.state_at(frames.committed)) {
+    if game.is_online() {
+        let committed = game.committed();
         let committed_round = committed.get_round_id();
         let committed_in_lobby = committed.rules_state.fst.in_lobby();
-        for f in (frames.committed + 1)..=frames.top {
-            let Some(frame) = frame_at(&frames, f) else {
+        for f in (committed_frame + 1)..=game.frame() {
+            let Some(frame) = frame_at(game, f) else {
                 continue;
             };
             if frame.next.get_round_id() != committed_round || frame.next.rules_state.fst.in_lobby() != committed_in_lobby {
@@ -210,14 +152,14 @@ pub fn react(client: &mut Client) {
             react_to_frame(&frame, Pass::Speculative, local_peer, &mut reactions.fired, &mut effects);
         }
     }
-    reactions.fired.forget_through(frames.committed);
+    reactions.fired.forget_through(committed_frame);
 }
 
-fn frame_at<'a>(frames: &Frames<'a>, f: u32) -> Option<Frame<'a>> {
-    let prev = frames.state_at(f - 1)?;
-    let next = frames.state_at(f)?;
-    let events = frames.events_at(f)?;
-    Some(Frame { prev, next, events, map: frames.map() })
+fn frame_at(game: &Game, f: u32) -> Option<Frame<'_>> {
+    let prev = game.state_at(f - 1)?;
+    let next = game.state_at(f)?;
+    let events = game.events_at(f)?;
+    Some(Frame { prev, next, events, map: game.map() })
 }
 
 fn react_to_frame(frame: &Frame, pass: Pass, local_peer: Option<PeerId>, fired: &mut FiredKeys, effects: &mut Effects) {
@@ -360,8 +302,7 @@ fn react_to_death(frame: &Frame, id: PlayerId, cause: DeathCause, effects: &mut 
     let Some(entity) = player_entity(effects.players, id) else {
         return;
     };
-    let public = player.to_public(state.get_round_id(), state.frame_id, frame.map, &state.rules_state.fst);
-    entity.kill_animation(effects.visual_effects, &public, cause, state, frame.map, frame.next.frame_id, effects.corpses, effects.bubbles);
+    entity.kill_animation(effects.visual_effects, player, cause, state, frame.map, frame.next.frame_id, effects.corpses, effects.bubbles);
 }
 
 // A player joins: the join sound, a flash, shake and rumble, and in the lobby their greeting.
@@ -386,7 +327,7 @@ fn react_to_fly_caught(frame: &Frame, id: PlayerId, pos: crossy_multi_core::Coor
     };
     let color = entity.skin.color;
     rumble(effects, id);
-    audio::play("menu_click");
+    audio::play("fly_caught");
     let rand = FroggyRand::from_hash((id.0, frame.next.frame_id, "fly"));
     let particles = crate::entities::particles_config();
     for i in 0..particles.hop_dust_count * 2 {

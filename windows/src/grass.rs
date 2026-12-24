@@ -184,7 +184,6 @@ struct SeenPlayer {
 }
 
 pub struct GrassField {
-    round_id: u8,
     rows: Vec<GrassRow>,
     seen_players: Vec<SeenPlayer>,
     // Last tick's car positions, in the map's order, to tell how far each moved.
@@ -195,7 +194,6 @@ pub struct GrassField {
 impl GrassField {
     pub fn new() -> Self {
         Self {
-            round_id: u8::MAX,
             rows: Vec::new(),
             seen_players: Vec::new(),
             prev_cars: Vec::new(),
@@ -203,26 +201,14 @@ impl GrassField {
         }
     }
 
-    // For a new game (goto, restart).
-    pub fn reset(&mut self) {
-        self.round_id = u8::MAX;
-        self.rows.clear();
-        self.seen_players.clear();
-        self.prev_cars.clear();
-        self.t = 0;
-    }
-
     // Once per tick after the players and cars. screen_y is the top row on screen.
     pub fn tick(&mut self, map: &Map, round_id: u8, screen_y: i32, players: &[PlayerLocal], cars: &[Car]) {
         let cfg = grass_config();
         self.t += 1;
 
-        if round_id != self.round_id || !cfg.enabled {
-            self.round_id = round_id;
+        if !cfg.enabled {
             self.rows.clear();
             self.prev_cars.clear();
-        }
-        if !cfg.enabled {
             return;
         }
 

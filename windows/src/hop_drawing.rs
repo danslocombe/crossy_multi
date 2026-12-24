@@ -1,7 +1,7 @@
 // How players' hops are drawn in a networked game, where another window's hop is first seen partway through (its
 // input arrived late) and a rollback can change or undo a hop already being drawn. See docs/rollback.md.
 //
-// Constant length hops (HopDrawing::Constant), one rule for every player: a hop first seen s of the way through
+// Constant length hops, one rule for every player: a hop first seen s of the way through
 // (0 to 1) is drawn from min(s, 1/2) to its end at a steady speed, on screen for exactly its length from when it's
 // seen. Past halfway a player counts as on the target (pushes push them from there), so drawing the second half
 // late, even after the simulation has landed them, doesn't misdraw anything a push depends on; before halfway the
@@ -13,48 +13,7 @@
 // still being drawn queue behind it (path). Only a move further than a hop (a new round's start line) jumps.
 
 use crossy_multi_core::math::V2;
-use crossy_multi_core::player::{PlayerStatePublic, MOVE_TICKS, PUSHED_MOVE_TICKS};
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum HopDrawing {
-    // As the simulation has them: a hop seen late jumps in partway.
-    Raw,
-    // Other windows' players: a hop seen late is drawn from where the player was over the ticks it has left.
-    Smooth,
-    // Every player: the rule above.
-    Constant,
-}
-
-impl HopDrawing {
-    pub fn parse(s: &str) -> Option<Self> {
-        if s.eq_ignore_ascii_case("raw") {
-            return Some(HopDrawing::Raw);
-        }
-        if s.eq_ignore_ascii_case("smooth") {
-            return Some(HopDrawing::Smooth);
-        }
-        if s.eq_ignore_ascii_case("constant") {
-            return Some(HopDrawing::Constant);
-        }
-        None
-    }
-
-    pub fn name(self) -> &'static str {
-        match self {
-            HopDrawing::Raw => "raw",
-            HopDrawing::Smooth => "smooth",
-            HopDrawing::Constant => "constant",
-        }
-    }
-
-    // What a player draws with in a networked game drawing hops this way: smoothing is only for other windows'.
-    pub fn for_player(self, is_local: bool) -> Self {
-        match self {
-            HopDrawing::Smooth if is_local => HopDrawing::Raw,
-            other => other,
-        }
-    }
-}
+use crossy_multi_core::player::{MoveState, PlayerState, MOVE_TICKS, PUSHED_MOVE_TICKS};
 
 // Further than this (in tiles, either way) is somewhere else: a log moves less than this a tick.
 const SAME_PLACE_TILES: f32 = 0.5;
@@ -64,8 +23,11 @@ fn same_place(a: V2, b: V2) -> bool {
 }
 
 // Whether a player's hop is their own (not a push).
-pub fn own_hop(state: &PlayerStatePublic) -> bool {
-    state.pushed_by < 0
+pub fn own_hop(state: &PlayerState) -> bool {
+    match &state.move_state {
+        MoveState::Moving(ms) => ms.push_info.pushed_by.is_none(),
+        MoveState::Stationary => true,
+    }
 }
 
 // Which way a hop `dx` tiles across turns a player to face (x_flip: true facing left), if it does: hops straight
@@ -82,28 +44,31 @@ pub fn facing(dx: f32) -> Option<bool> {
     }
 }
 
-// A hop's length in ticks: being pushed is quicker.
-pub fn hop_ticks(state: &PlayerStatePublic) -> f32 {
-    if state.pushed_by >= 0 {
-        PUSHED_MOVE_TICKS as f32
+pub fn remaining_move_ticks(state: &PlayerState) -> u32 {
+    match &state.move_state {
+        MoveState::Moving(ms) => ms.remaining_ticks,
+        MoveState::Stationary => 0,
     }
-    else {
-        MOVE_TICKS as f32
+}
+
+// A hop's length in ticks: being pushed is quicker.
+pub fn hop_ticks(state: &PlayerState) -> f32 {
+    match &state.move_state {
+        MoveState::Moving(ms) if ms.push_info.pushed_by.is_some() => PUSHED_MOVE_TICKS as f32,
+        _ => MOVE_TICKS as f32,
     }
 }
 
 // How far through its hop the simulation has a player, 0 to 1.
-pub fn sim_progress(state: &PlayerStatePublic) -> f32 {
-    (1.0 - state.remaining_move_ticks as f32 / hop_ticks(state)).clamp(0.0, 1.0)
+pub fn sim_progress(state: &PlayerState) -> f32 {
+    (1.0 - remaining_move_ticks(state) as f32 / hop_ticks(state)).clamp(0.0, 1.0)
 }
 
-// Where the simulation has a player, partway along a hop.
-pub fn sim_pos(state: &PlayerStatePublic) -> V2 {
-    let from = V2::new(state.x as f32, state.y as f32);
-    if !state.moving {
+// Where the simulation has a player, partway along a hop. from and to are its realised screen positions in tiles.
+pub fn sim_pos(state: &PlayerState, from: V2, to: V2) -> V2 {
+    if !state.is_moving() {
         return from;
     }
-    let to = V2::new(state.t_x as f32, state.t_y as f32);
     from + (to - from) * sim_progress(state)
 }
 
@@ -119,7 +84,7 @@ fn within_a_hop(a: V2, b: V2) -> bool {
 // predicts at most a few frames past what it's heard, so a couple is plenty.
 const MAX_PATH: usize = 3;
 
-// A constant length hop being drawn (HopDrawing::Constant), in tiles, and the path the simulation has taken since.
+// A constant length hop being drawn, in tiles, and the path the simulation has taken since.
 #[derive(Debug, Default, Clone, Copy)]
 pub struct ConstantHop {
     // The simulation frame last seen: drawn hops move on as the simulation does (not while a session stalls).
@@ -150,13 +115,10 @@ impl ConstantHop {
     // A tick: follows the simulation's player (its state at `frame`, the present) and moves the drawn hop on by the
     // frames the simulation has. True while a hop is being drawn (at pos(), progress); otherwise the player is drawn
     // standing.
-    pub fn tick(&mut self, state: &PlayerStatePublic, frame: u32, drawn_pos: V2) -> bool {
+    pub fn tick(&mut self, state: &PlayerState, frame: u32, from: V2, target: V2, drawn_pos: V2) -> bool {
         // Up to a hop's worth (a new game's frames start again).
         let frames = frame.saturating_sub(self.seen_frame).min(MOVE_TICKS) as f32;
         self.seen_frame = frame;
-
-        let from = V2::new(state.x as f32, state.y as f32);
-        let target = V2::new(state.t_x as f32, state.t_y as f32);
 
         // Landed last tick: what's next starts from the landing.
         let mut drawn = drawn_pos;
@@ -191,11 +153,11 @@ impl ConstantHop {
     }
 
     // While a hop's drawn: keeps up with what the simulation does next. True if it started another hop.
-    fn follow(&mut self, state: &PlayerStatePublic, from: V2, target: V2, drawn: V2) -> bool {
+    fn follow(&mut self, state: &PlayerState, from: V2, target: V2, drawn: V2) -> bool {
         let start = self.to + self.from_offset;
 
         // Still on the hop being drawn (its target on a log moves with the log).
-        if self.path_len == 0 && state.moving && same_place(target, self.to) && !same_place(from, self.to) {
+        if self.path_len == 0 && state.is_moving() && same_place(target, self.to) && !same_place(from, self.to) {
             self.to = target;
             return false;
         }
@@ -226,7 +188,7 @@ impl ConstantHop {
         }
 
         if self.path_len == 0 && same_place(from, start) {
-            if state.moving {
+            if state.is_moving() {
                 // Another hop from the same place (a rollback changed it, or a push sent them elsewhere): from where
                 // they're drawn.
                 self.start(drawn, target, sim_progress(state), hop_ticks(state), own_hop(state));
@@ -252,7 +214,7 @@ impl ConstantHop {
     }
 
     // Nothing drawn: starts the next hop, if there is one. True if it did.
-    fn start_next(&mut self, state: &PlayerStatePublic, from: V2, target: V2, drawn: V2) -> bool {
+    fn start_next(&mut self, state: &PlayerState, from: V2, target: V2, drawn: V2) -> bool {
         if self.path_len > 0 {
             // The next move the simulation made unseen: drawn as a hop seen once it was over.
             let next = self.path[0];
@@ -265,7 +227,7 @@ impl ConstantHop {
         }
 
         if same_place(from, drawn) {
-            if state.moving {
+            if state.is_moving() {
                 self.start(drawn, target, sim_progress(state), hop_ticks(state), own_hop(state));
                 return true;
             }

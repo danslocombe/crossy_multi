@@ -208,3 +208,22 @@ fn a_game_goes_on_after_a_leave_while_it_has_enough_players() {
     leave(&mut sim, PlayerId(1));
     assert!(matches!(sim.state.rules_state.fst, EndAllLeft(_)), "{:?}", sim.state.rules_state.fst);
 }
+
+#[test]
+fn scene_key_changes_between_rounds_not_between_warmup_and_round() {
+    let mut rules = RulesState::new(Default::default());
+    assert_eq!(rules.scene_key(), SceneKey { game_id : 0, round_id : 0 });
+    rules.game_id = 1;
+    rules.fst = RoundWarmup(WarmupState { remaining_ticks : 10, full_ticks : 10, round_id : 1 });
+    assert_eq!(rules.scene_key(), SceneKey { game_id : 1, round_id : 1 });
+    rules.fst = Round(RoundState { screen_y : 0, round_id : 1 });
+    assert_eq!(rules.scene_key(), SceneKey { game_id : 1, round_id : 1 });
+    rules.fst = RoundCooldown(CooldownState { remaining_ticks : 10, round_state : RoundState { screen_y : 0, round_id : 1 } });
+    assert_eq!(rules.scene_key(), SceneKey { game_id : 1, round_id : 1 });
+    rules.fst = RoundWarmup(WarmupState { remaining_ticks : 10, full_ticks : 10, round_id : 2 });
+    assert_eq!(rules.scene_key(), SceneKey { game_id : 1, round_id : 2 });
+    rules.fst = RoundCooldown(CooldownState { remaining_ticks : 10, round_state : RoundState { screen_y : 0, round_id : 2 } });
+    assert_eq!(rules.scene_key(), SceneKey { game_id : 1, round_id : 2 });
+    rules.fst = EndWinner(EndWinnerState::new(PlayerId(0)));
+    assert_eq!(rules.scene_key(), SceneKey { game_id : 1, round_id : 0 });
+}

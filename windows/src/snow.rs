@@ -81,7 +81,12 @@ struct SeenPlayer {
 }
 
 pub struct Snow {
-    round_id: u8,
+    texture: raylib_sys::Texture2D,
+    shader: SnowShader,
+}
+
+// Per-scene snow state (owned by the client's scene world).
+pub struct SnowState {
     // World row of grid row 0.
     top_row: i32,
     // Per grid row and column: is that tile ice (snow can lie on it).
@@ -92,47 +97,33 @@ pub struct Snow {
     // Per pixel: SWEPT, SNOW, RIDGE, UNSET or NOT_ICE.
     cover: Vec<u8>,
     seen_players: Vec<SeenPlayer>,
-
-    texture: raylib_sys::Texture2D,
-    shader: SnowShader,
 }
 
 impl Snow {
     pub fn new() -> Self {
         Self {
-            round_id: u8::MAX,
+            texture: load_cover_texture(),
+            shader: SnowShader::load(),
+        }
+    }
+}
+
+impl SnowState {
+    pub fn new() -> Self {
+        Self {
             top_row: 0,
             ice_tiles: vec![false; COLS * GRID_ROWS as usize],
             ice_tiles_margin: vec![false; COLS * (GRID_ROWS + 2 * DRIFT_MARGIN_ROWS) as usize],
             rows_valid: false,
             cover: vec![UNSET; GRID_W * GRID_H],
             seen_players: Vec::new(),
-            texture: load_cover_texture(),
-            shader: SnowShader::load(),
         }
-    }
-
-    // For a new game (goto, restart).
-    pub fn reset(&mut self) {
-        self.round_id = u8::MAX;
-        self.top_row = 0;
-        self.ice_tiles.fill(false);
-        self.ice_tiles_margin.fill(false);
-        self.rows_valid = false;
-        self.cover.fill(UNSET);
-        self.seen_players.clear();
     }
 
     // Once per tick after the players and camera. screen_y is the top row on screen.
     pub fn tick(&mut self, map: &Map, round_id: u8, screen_y: i32, players: &[PlayerLocal]) {
         let cfg = snow_config();
 
-        if round_id != self.round_id {
-            self.round_id = round_id;
-            self.cover.fill(UNSET);
-            self.seen_players.clear();
-            self.rows_valid = false;
-        }
         if self.scroll_to(screen_y - 1) {
             self.rows_valid = false;
         }
@@ -337,15 +328,18 @@ impl Snow {
         }
     }
 
+}
+
+impl Snow {
     // The snow, after the ice and its reflections, before the entities, in one pass. Inside BeginMode2D;
     // camera_target is its camera's target.
-    pub fn draw(&self, camera_target: V2) {
+    pub fn draw(&self, state: &SnowState, camera_target: V2) {
         let cfg = snow_config();
         if !cfg.enabled {
             return;
         }
         let mut any_ice = false;
-        for ice in self.ice_tiles.iter() {
+        for ice in state.ice_tiles.iter() {
             if *ice {
                 any_ice = true;
                 break;
@@ -355,9 +349,9 @@ impl Snow {
             return;
         }
 
-        let top_px = (self.top_row * 8) as f32;
+        let top_px = (state.top_row * 8) as f32;
         unsafe {
-            raylib_sys::UpdateTexture(self.texture, self.cover.as_ptr().cast());
+            raylib_sys::UpdateTexture(self.texture, state.cover.as_ptr().cast());
         }
         self.shader.begin(self.texture, V2::new(0.0, top_px) - camera_target, top_px, cfg);
         unsafe {

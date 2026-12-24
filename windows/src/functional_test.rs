@@ -272,8 +272,9 @@ struct PlayerSnapshot {
     // Points in a minigame (flies caught).
     score: u16,
     skin: String,
-    // Whether the client draws them (PlayerLocal::is_drawn).
+    // Whether the client draws them (PlayerLocal::is_drawn), and facing which way.
     drawn: bool,
+    facing_left: bool,
 }
 
 #[derive(Clone)]
@@ -292,6 +293,8 @@ struct Snapshot {
     net_message: Option<&'static str>,
     // The flies minigame: how many flies are about.
     flies: usize,
+    // The menu's open.
+    menu: bool,
 }
 
 // Which framebuffer a capture saves: the 160x160 game (pixel) or the window's image after the screen shader
@@ -523,7 +526,7 @@ pub fn after_tick(tick: i64, client: &Client) {
     let run = run_mut();
     let (events, snapshot) = run.watcher.step_snapshot(tick, client);
 
-    if let Some(net) = client.net.as_ref() {
+    if let Some(net) = client.session.game.net() {
         run.net = Some(net_summary(net));
     }
 
@@ -573,7 +576,7 @@ fn flies_count(fst: &CrossyRulesetFST) -> usize {
 }
 
 fn net_message_name(client: &Client) -> Option<&'static str> {
-    let net = client.net.as_ref()?;
+    let net = client.session.game.net()?;
     match net.screen_message()? {
         crate::net_game::NetMessage::Waiting => Some("waiting"),
         crate::net_game::NetMessage::Disconnected => Some("disconnected"),
@@ -590,7 +593,7 @@ fn play_name(play: PlayState) -> &'static str {
 
 fn controller_for_player(client: &Client, controllers: usize, id: PlayerId) -> Option<usize> {
     for c in 0..controllers {
-        if client.player_input_controller.player_for_device(JOIN_ORDER[c]) == Some(id) {
+        if client.session.player_input_controller.player_for_device(JOIN_ORDER[c]) == Some(id) {
             return Some(c + 1);
         }
     }
@@ -606,7 +609,7 @@ fn take_snapshot(client: &Client, controllers: usize) -> Snapshot {
     let mut players = Vec::new();
     for c in 0..controllers {
         let mut player = None;
-        if let Some(id) = client.player_input_controller.player_for_device(JOIN_ORDER[c]) {
+        if let Some(id) = client.session.player_input_controller.player_for_device(JOIN_ORDER[c]) {
             if let Some(state) = view.player_states.get(id) {
                 let mut pos = None;
                 let mut on_log = false;
@@ -631,10 +634,12 @@ fn take_snapshot(client: &Client, controllers: usize) -> Snapshot {
 
                 let mut skin = String::new();
                 let mut drawn = false;
-                for local in client.entities.players.inner.iter() {
+                let mut facing_left = false;
+                for local in client.scene.world.entities.players.inner.iter() {
                     if local.player_id == id {
                         skin = format!("{:?}", local.skin.player_skin);
                         drawn = local.is_drawn();
+                        facing_left = local.x_flip;
                     }
                 }
 
@@ -661,6 +666,7 @@ fn take_snapshot(client: &Client, controllers: usize) -> Snapshot {
                     score,
                     skin,
                     drawn,
+                    facing_left,
                 });
             }
         }
@@ -673,11 +679,12 @@ fn take_snapshot(client: &Client, controllers: usize) -> Snapshot {
         screen_y: fst.get_screen_y(),
         title: client.title_screen.is_some(),
         players,
-        corpses: client.entities.corpses.inner.len(),
-        spectators: client.entities.spectators.inner.len(),
-        crowns: client.entities.crowns.inner.len(),
+        corpses: client.scene.world.entities.corpses.inner.len(),
+        spectators: client.scene.world.entities.spectators.inner.len(),
+        crowns: client.scene.world.entities.crowns.inner.len(),
         net_message: net_message_name(client),
         flies: flies_count(fst),
+        menu: client.pause.is_some(),
     }
 }
 
@@ -875,6 +882,7 @@ fn snapshot_json(tick: i64, s: &Snapshot) -> Value {
                 "score": p.score,
                 "skin": p.skin,
                 "drawn": p.drawn,
+                "facing_left": p.facing_left,
             }));
         }
     }
@@ -891,6 +899,7 @@ fn snapshot_json(tick: i64, s: &Snapshot) -> Value {
         "crowns": s.crowns,
         "net_message": s.net_message,
         "flies": s.flies,
+        "menu": s.menu,
     })
 }
 

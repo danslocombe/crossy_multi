@@ -4,11 +4,9 @@
 //
 // What a machine of the game does with the session (its players' joins and presses, who's gone, which state to
 // read for what) is crossy_rollback's NetPeer, which the rollback harness soaks. This adds the socket (or the
-// loopback), fake network conditions, the presentation choice of showing outcomes as predicted, and the status
-// lines. Each tick, Client::tick gives it this window's players' inputs (the usual devices and buffering, or a
-// bot) and mirrors the session's present into the client's own timeline (for input and bots). Everything else
-// reads the game through Client::view and Client::committed (view and committed below). A rollback just changes
-// what's shown next.
+// loopback), fake network conditions, and the status lines. Each tick, Client::tick gives it this window's players'
+// inputs (the usual devices and buffering, or a bot). Everything else reads the game through Game/Client::view and
+// Client::committed. A rollback just changes what's shown next.
 //
 // With --net-loopback (and in functional tests) the other peers aren't windows: they're NetPeers in this process
 // with bots playing, linked by queues instead of the socket (net_loopback.rs). Only receive and send_now know.
@@ -17,7 +15,7 @@ use std::net::{SocketAddr, UdpSocket};
 
 use crossy_multi_core::crossy_ruleset::GameConfig;
 use crossy_multi_core::{GameState, PlayerId, PlayerInputs};
-use crossy_rollback::{NetPeer, PeerId, SessionConfig, Timeline, COORDINATOR, MAX_PEERS};
+use crossy_rollback::{NetPeer, PeerId, SessionConfig, COORDINATOR, MAX_PEERS};
 
 use crate::input::InputDevice;
 use crate::net_loopback::Loopback;
@@ -39,14 +37,6 @@ pub struct NetArgs {
     // Straight into a round once enough players have joined (the lobby bypassed), instead of the lobby. The same in
     // every window: it's in the start state.
     pub round: bool,
-    // Show outcomes (who's alive, round ends, winners) as predicted instead of once they're committed (NetGame::committed).
-    pub predicted_outcomes: bool,
-    // How players' hops are drawn (hop_drawing.rs): other windows' late ones smoothed, as they are, or constant
-    // length hops for everyone.
-    pub hops: crate::hop_drawing::HopDrawing,
-    // This window's presses apply this many frames later (SessionConfig::input_delay): its own hops lag a little,
-    // everyone else's arrive that much less late.
-    pub input_delay: u32,
     // Only this device joins in this window (None: any).
     pub device: Option<InputDevice>,
     // The other peers are bots in this process (net_loopback.rs), not other windows: peers only gives how many.
@@ -159,7 +149,6 @@ impl NetGame {
         let start_state = Self::start_state(args.round);
 
         let mut config = SessionConfig::new(PeerId(args.local_peer as u8), peer_count);
-        config.input_delay = args.input_delay;
         let disconnect_timeout = config.disconnect_timeout;
         let peer = if args.local_peer == COORDINATOR.0 as usize {
             NetPeer::new(config, start_state.clone(), map_seed, &founders)
@@ -476,29 +465,14 @@ impl NetGame {
         }
     }
 
-    // Outcomes (NetPeer::committed): the committed frame, or with predicted_outcomes (net_outcomes predicted) the
-    // predicted present, to compare (bots at 50ms: 2-3 round ends a minute flash up and go, the harness's "round
-    // ends undone").
+    // Outcomes: the committed frame.
     pub fn committed(&self) -> &GameState {
-        if self.args.predicted_outcomes {
-            return self.peer.predicted();
-        }
         self.peer.committed()
     }
 
-    // What's drawn moving (NetPeer::view): the predicted present but across a round changeover. With predicted
-    // outcomes, always the predicted present.
+    // What's drawn moving: the predicted present, held at the committed frame across a round changeover.
     pub fn view(&self) -> &GameState {
-        if self.args.predicted_outcomes {
-            return self.peer.predicted();
-        }
         self.peer.view()
-    }
-
-    // Keeps the client's timeline at the predicted present, for what reads it as it would a local game's (input
-    // and bots, which act on the present, and the map, which it generates ahead).
-    pub fn mirror(&self, timeline: &mut Timeline) {
-        timeline.show_state(self.peer.predicted());
     }
 
     // What to say on screen, if anything: waiting while the game's held up, else that a peer's gone for a while after.

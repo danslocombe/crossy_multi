@@ -1,6 +1,5 @@
-use serde::{Deserialize, Serialize};
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone)]
 pub struct ObstacleRowDescr {
     pub seed : u32,
     pub inverted : bool,
@@ -15,11 +14,13 @@ pub struct Obstacle
     pub x : f64,
 }
 
-#[derive(Debug, Clone, Copy, Serialize, Deserialize)]
-// @TODO move to proper struct from tuple
-//
-//                       Precise x, row y, [direction] inverted
-pub struct ObstaclePublic(pub f64, pub i32, pub bool);
+// A car or log placed on screen this frame: its precise x in tiles, row y, and whether its row runs the other way.
+#[derive(Debug, Clone, Copy)]
+pub struct ObstaclePlacement {
+    pub x : f64,
+    pub y : i32,
+    pub inverted : bool,
+}
 
 /// Used for both cars on roads, and lillipads on rivers
 /// 
@@ -67,15 +68,16 @@ impl ObstacleRow {
         ((x_over * super::SCREEN_SIZE as f64) / (self.r1 - self.r0))
     }
 
-    fn transform_car(&self, car : &Obstacle) -> ObstaclePublic {
-        ObstaclePublic(self.realise_obstacle(car), self.y, self.inverted)
+    fn placement(&self, car : &Obstacle) -> ObstaclePlacement {
+        ObstaclePlacement { x : self.realise_obstacle(car), y : self.y, inverted : self.inverted }
     }
 
-    pub fn get_obstacles_public(&self, frame_id : u32) -> Vec<ObstaclePublic> {
-        self.get_obstacles_onscreen(frame_id)
-            .iter()
-            .map(|x| self.transform_car(x))
-            .collect()
+    pub fn get_placements(&self, frame_id : u32) -> Vec<ObstaclePlacement> {
+        let mut placements = Vec::with_capacity(self.obstacles0.len());
+        for obstacle in self.get_obstacles_onscreen(frame_id).iter() {
+            placements.push(self.placement(obstacle));
+        }
+        placements
     }
 
     pub fn get_obstacles_onscreen(&self, frame_id : u32) -> Vec<Obstacle> {

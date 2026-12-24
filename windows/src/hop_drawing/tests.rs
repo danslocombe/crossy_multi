@@ -1,31 +1,59 @@
 use super::*;
+use crossy_multi_core::game::{Pos};
+use crossy_multi_core::PlayerId;
+use crossy_multi_core::player::{MovingState, PushInfo};
 
-// A player hopping right from (x, 5) with `remaining` ticks left of a hop `ticks` long.
-fn hopping(x: f64, remaining: u32) -> PlayerStatePublic {
-    let mut state = PlayerStatePublic::default();
-    state.x = x;
-    state.y = 5;
-    state.moving = true;
-    state.t_x = x + 1.0;
-    state.t_y = 5;
-    state.remaining_move_ticks = remaining;
-    state.pushing = -1;
-    state.pushed_by = -1;
-    state
+// A test player: its core state and its realised positions, in tiles.
+struct TestPlayer {
+    state: PlayerState,
+    from: V2,
+    to: V2,
 }
 
-fn standing(x: f64) -> PlayerStatePublic {
-    let mut state = PlayerStatePublic::default();
-    state.x = x;
-    state.y = 5;
-    state.pushing = -1;
-    state.pushed_by = -1;
-    state
+impl TestPlayer {
+    fn moving(&self) -> bool {
+        self.state.is_moving()
+    }
+
+    fn set_pushed_by(&mut self, id: PlayerId) {
+        if let MoveState::Moving(ms) = &mut self.state.move_state {
+            ms.push_info.pushed_by = Some(id);
+        }
+    }
+
+    fn set_remaining(&mut self, remaining: u32) {
+        if let MoveState::Moving(ms) = &mut self.state.move_state {
+            ms.remaining_ticks = remaining;
+        }
+    }
+
+    fn state_remaining(&self) -> u32 {
+        remaining_move_ticks(&self.state)
+    }
+}
+
+// A player hopping right from (x, 5) with `remaining` ticks left of a hop.
+fn hopping(x: f64, remaining: u32) -> TestPlayer {
+    let from = V2::new(x as f32, 5.0);
+    let to = V2::new(x as f32 + 1.0, 5.0);
+    let mut state = PlayerState::new(PlayerId(0), Pos::new_coord(x as i32, 5));
+    state.move_state = MoveState::Moving(MovingState {
+        remaining_ticks: remaining,
+        target: Pos::new_coord(x as i32 + 1, 5),
+        push_info: PushInfo::empty_at_frame(0),
+    });
+    TestPlayer { state, from, to }
+}
+
+fn standing(x: f64) -> TestPlayer {
+    let from = V2::new(x as f32, 5.0);
+    let state = PlayerState::new(PlayerId(0), Pos::new_coord(x as i32, 5));
+    TestPlayer { state, from, to: from }
 }
 
 // The simulation's states for a hop from x to x + 1 starting on the first tick, then standing: MOVE_TICKS + 1
 // ticks moving (remaining MOVE_TICKS down to 0), then landed.
-fn hop_states(x: f64, standing_ticks: u32) -> Vec<PlayerStatePublic> {
+fn hop_states(x: f64, standing_ticks: u32) -> Vec<TestPlayer> {
     let mut states = Vec::new();
     let mut remaining = MOVE_TICKS as i32;
     while remaining >= 0 {
@@ -40,15 +68,15 @@ fn hop_states(x: f64, standing_ticks: u32) -> Vec<PlayerStatePublic> {
 
 // Ticks the hop through `states`, starting with the player drawn at `drawn`, and returns where it's drawn each tick
 // (None: standing).
-fn run(hop: &mut ConstantHop, states: &[PlayerStatePublic], mut drawn: V2) -> Vec<Option<f32>> {
+fn run(hop: &mut ConstantHop, states: &[TestPlayer], mut drawn: V2) -> Vec<Option<f32>> {
     let mut xs = Vec::new();
     for (frame, state) in states.iter().enumerate() {
-        if hop.tick(state, frame as u32 + 1, drawn) {
+        if hop.tick(&state.state, frame as u32 + 1, state.from, state.to, drawn) {
             drawn = hop.pos();
             xs.push(Some(drawn.x));
         }
         else {
-            drawn = sim_pos(state);
+            drawn = sim_pos(&state.state, state.from, state.to);
             xs.push(None);
         }
     }
@@ -66,8 +94,8 @@ fn hop_seen_at_start_is_drawn_as_simulated() {
     let mut hop = ConstantHop::default();
     let xs = run(&mut hop, &states, V2::new(3.0, 5.0));
     for (i, state) in states.iter().enumerate() {
-        if state.moving {
-            assert_close(xs[i].unwrap(), sim_pos(state).x);
+        if state.moving() {
+            assert_close(xs[i].unwrap(), sim_pos(&state.state, state.from, state.to).x);
         }
         else {
             assert_eq!(xs[i], None);
@@ -155,13 +183,13 @@ fn undone_hop_goes_back() {
 // A pushed hop is shorter: halfway and the hop's length go by its own length.
 fn pushed_hop_uses_its_own_length() {
     let mut first = hopping(3.0, PUSHED_MOVE_TICKS);
-    first.pushed_by = 1;
+    first.set_pushed_by(PlayerId(1));
     let mut hop = ConstantHop::default();
-    assert!(hop.tick(&first, 1, V2::new(3.0, 5.0)));
+    assert!(hop.tick(&first.state, 1, first.from, first.to, V2::new(3.0, 5.0)));
     assert_close(hop.pos().x, 3.0);
     let mut next = first;
-    next.remaining_move_ticks -= 1;
-    assert!(hop.tick(&next, 2, hop.pos()));
+    next.set_remaining(next.state_remaining().saturating_sub(1));
+    assert!(hop.tick(&next.state, 2, next.from, next.to, hop.pos()));
     assert_close(hop.pos().x, 3.0 + 1.0 / PUSHED_MOVE_TICKS as f32);
 }
 
@@ -169,10 +197,12 @@ fn pushed_hop_uses_its_own_length() {
 // While the simulation stalls (a session waiting for input) the drawn hop waits too.
 fn drawn_hop_waits_while_the_simulation_stalls() {
     let mut hop = ConstantHop::default();
-    assert!(hop.tick(&hopping(3.0, MOVE_TICKS), 1, V2::new(3.0, 5.0)));
-    assert!(hop.tick(&hopping(3.0, MOVE_TICKS - 1), 2, hop.pos()));
+    let first = hopping(3.0, MOVE_TICKS);
+    assert!(hop.tick(&first.state, 1, first.from, first.to, V2::new(3.0, 5.0)));
+    let second = hopping(3.0, MOVE_TICKS - 1);
+    assert!(hop.tick(&second.state, 2, second.from, second.to, hop.pos()));
     let x = hop.pos().x;
-    assert!(hop.tick(&hopping(3.0, MOVE_TICKS - 1), 2, hop.pos()));
+    assert!(hop.tick(&second.state, 2, second.from, second.to, hop.pos()));
     assert_close(hop.pos().x, x);
 }
 
@@ -187,7 +217,7 @@ struct Move {
 }
 
 // Where the simulation has a player starting at x 3.0 at frame f, knowing only the moves that started by `known`.
-fn scenario_state(moves: &[Move], f: u32, known: i64) -> PlayerStatePublic {
+fn scenario_state(moves: &[Move], f: u32, known: i64) -> TestPlayer {
     let mut x = 3.0;
     for m in moves.iter() {
         if (m.start as i64) > known || m.start > f {
@@ -196,7 +226,7 @@ fn scenario_state(moves: &[Move], f: u32, known: i64) -> PlayerStatePublic {
         if f <= m.start + m.ticks {
             let mut state = hopping(x, m.ticks - (f - m.start));
             if m.pushed {
-                state.pushed_by = 1;
+                state.set_pushed_by(PlayerId(1));
             }
             return state;
         }
@@ -226,7 +256,7 @@ fn biggest_drawn_step_jittered(moves: &[Move], delay: u32, jitter: u32, frames: 
         }
         known = known.max(f as i64 - frame_delay.max(0));
         let state = scenario_state(moves, f, known);
-        let next = if hop.tick(&state, f, drawn) { hop.pos() } else { sim_pos(&state) };
+        let next = if hop.tick(&state.state, f, state.from, state.to, drawn) { hop.pos() } else { sim_pos(&state.state, state.from, state.to) };
         let step = (next.x - drawn.x).abs().max((next.y - drawn.y).abs());
         if step > biggest.0 {
             biggest = (step, f);
@@ -302,37 +332,39 @@ fn no_move_is_drawn_without_a_hop_with_jitter() {
 // A player's own sideways hop turns them to face its way; hops up or down, pushes, and going back don't.
 fn own_sideways_hops_turn_the_player() {
     let mut hop = ConstantHop::default();
-    assert!(hop.tick(&hopping(3.0, MOVE_TICKS), 1, V2::new(3.0, 5.0)));
+    let right = hopping(3.0, MOVE_TICKS);
+    assert!(hop.tick(&right.state, 1, right.from, right.to, V2::new(3.0, 5.0)));
     assert_eq!(hop.facing(), Some(false));
 
     let mut left = hopping(3.0, MOVE_TICKS);
-    left.t_x = 2.0;
+    left.to = V2::new(2.0, 5.0);
     let mut hop = ConstantHop::default();
-    assert!(hop.tick(&left, 1, V2::new(3.0, 5.0)));
+    assert!(hop.tick(&left.state, 1, left.from, left.to, V2::new(3.0, 5.0)));
     assert_eq!(hop.facing(), Some(true));
     // Only as it starts: a press the other way mid-hop isn't turned back.
     let mut later = hopping(3.0, MOVE_TICKS - 1);
-    later.t_x = 2.0;
-    assert!(hop.tick(&later, 2, hop.pos()));
+    later.to = V2::new(2.0, 5.0);
+    assert!(hop.tick(&later.state, 2, later.from, later.to, hop.pos()));
     assert_eq!(hop.facing(), None);
 
     let mut up = hopping(3.0, MOVE_TICKS);
-    up.t_x = 3.0;
-    up.t_y = 4;
+    up.to = V2::new(3.0, 4.0);
     let mut hop = ConstantHop::default();
-    assert!(hop.tick(&up, 1, V2::new(3.0, 5.0)));
+    assert!(hop.tick(&up.state, 1, up.from, up.to, V2::new(3.0, 5.0)));
     assert_eq!(hop.facing(), None);
 
     let mut pushed = left;
-    pushed.pushed_by = 1;
+    pushed.set_pushed_by(PlayerId(1));
     let mut hop = ConstantHop::default();
-    assert!(hop.tick(&pushed, 1, V2::new(3.0, 5.0)));
+    assert!(hop.tick(&pushed.state, 1, pushed.from, pushed.to, V2::new(3.0, 5.0)));
     assert_eq!(hop.facing(), None);
 
     // Undone: drawn going back (left) without turning.
     let mut hop = ConstantHop::default();
-    assert!(hop.tick(&hopping(3.0, 3), 1, V2::new(3.0, 5.0)));
-    assert!(hop.tick(&standing(3.0), 2, hop.pos()));
+    let undone = hopping(3.0, 3);
+    assert!(hop.tick(&undone.state, 1, undone.from, undone.to, V2::new(3.0, 5.0)));
+    let stopped = standing(3.0);
+    assert!(hop.tick(&stopped.state, 2, stopped.from, stopped.to, hop.pos()));
     assert_eq!(hop.facing(), None);
 }
 
@@ -340,7 +372,9 @@ fn own_sideways_hops_turn_the_player() {
 // A move that wasn't seen (over before it was) still turns the player: most are their own hops.
 fn a_move_not_seen_turns_the_player() {
     let mut hop = ConstantHop::default();
-    assert!(!hop.tick(&standing(3.0), 1, V2::new(3.0, 5.0)));
-    assert!(hop.tick(&standing(2.0), 2, V2::new(3.0, 5.0)));
+    let start = standing(3.0);
+    assert!(!hop.tick(&start.state, 1, start.from, start.to, V2::new(3.0, 5.0)));
+    let jumped = standing(2.0);
+    assert!(hop.tick(&jumped.state, 2, jumped.from, jumped.to, V2::new(3.0, 5.0)));
     assert_eq!(hop.facing(), Some(true));
 }

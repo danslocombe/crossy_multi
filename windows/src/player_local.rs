@@ -1,8 +1,8 @@
-use crossy_multi_core::{bot::{Bot, BotSearch}, map::RowType, math::V2, player::{PlayState, PlayerStatePublic, MOVE_TICKS}, events::DeathCause, player_id_map::MAX_PLAYERS, skin::{PlayerSkin, ALL_SKINS}, GameState, Input, Join, PlayerId, PlayerInputs, Pos};
-use crossy_rollback::{PeerId, Timeline};
+use crossy_multi_core::{bot::{Bot, BotSearch}, crossy_ruleset::CrossyRulesetFST, map::{Map, RowType}, math::V2, player::{PlayState, PlayerState, MOVE_TICKS}, events::DeathCause, player_id_map::MAX_PLAYERS, skin::{PlayerSkin, ALL_SKINS}, GameState, Input, Join, PlayerId, PlayerInputs, Pos};
+use crossy_rollback::PeerId;
 use froggy_rand::FroggyRand;
 
-use crate::{audio, client::VisualEffects, console, diff, entities::{Bubble, Corpse, Crown, Entity, EntityContainer, EntityType, IsEntity}, hop_drawing::{ConstantHop, HopDrawing}, input::InputDevice, lerp_snap, sprites};
+use crate::{audio, client::VisualEffects, console, diff, entities::{Bubble, Corpse, Crown, Entity, EntityContainer, EntityType, IsEntity}, hop_drawing::ConstantHop, input::InputDevice, lerp_snap, sprites};
 
 #[derive(Debug)]
 pub struct PlayerLocal {
@@ -13,22 +13,16 @@ pub struct PlayerLocal {
     pub x_flip: bool,
     pub image_index: i32,
     pub buffered_input: Input,
-    // Networked games: how hops are drawn (hop_drawing.rs). Smooth: a hop first seen late (its input arrived after
-    // it started) is drawn from where the player was to the target over the ticks it has left, instead of jumping
-    // in partway. The hop being drawn: its start, ticks, and (to tell a new one) the target and ticks left last
-    // seen. Constant: constant_hop.
-    pub hop_drawing: HopDrawing,
-    pub hop_from: V2,
-    pub hop_ticks: f32,
-    pub hop_seen_target: V2,
-    pub hop_seen_remaining: u32,
+    // Networked games draw every hop as a constant-length hop (constant_hop, hop_drawing.rs); local games draw
+    // hops as the simulation has them.
+    pub constant_hops: bool,
     pub constant_hop: ConstantHop,
     pub created_crowns: bool,
     pub t : i32,
     pub skin: Skin,
     pub controller_id: Option<i32>,
     pub steam_controller_id: Option<u64>,
-    // The committed state's PlayState (Client::tick).
+    // The committed state's PlayState: as the entity's made (set_from), then each Client::tick.
     pub play: PlayState,
     // Pixels lower than the grid while on the water (logs, the raft), which sits below the far bank's face. Set by
     // Client::tick from the water.
@@ -300,9 +294,9 @@ impl PlayerInputController {
 
     // A device's press this tick: its player's input, or, with no player, a join (the joining press moves the new
     // player on the same tick).
-    fn press(&mut self, device: InputDevice, input: Input, player_inputs: &mut PlayerInputs, timeline: &Timeline, players_local: &mut EntityContainer<PlayerLocal>) {
+    fn press(&mut self, device: InputDevice, input: Input, player_inputs: &mut PlayerInputs, state: &GameState, players_local: &mut EntityContainer<PlayerLocal>) {
         if let Some(player_id) = self.player_for_device(device) {
-            press_player(player_id, input, player_inputs, timeline, players_local);
+            press_player(player_id, input, player_inputs, state, players_local);
             return;
         }
         if input == Input::None {
@@ -313,7 +307,7 @@ impl PlayerInputController {
                 return;
             }
         }
-        if let Some(player_id) = self.free_player(timeline.top_state()) {
+        if let Some(player_id) = self.free_player(state) {
             self.bind(device, player_id);
             player_inputs.joins.push(Join { player: player_id, bot: false });
             player_inputs.set(player_id, input);
@@ -324,14 +318,15 @@ impl PlayerInputController {
     }
 
     pub fn tick(&mut self,
-            timeline: &mut Timeline,
+            state: &GameState,
+            map: &Map,
             players_local: &mut EntityContainer<PlayerLocal>) -> PlayerInputs
     {
         let mut player_inputs = PlayerInputs::default();
         self.take_pending_joins(&mut player_inputs);
 
-        self.press(InputDevice::Arrows, crate::input::arrow_game_input(), &mut player_inputs, timeline, players_local);
-        self.press(InputDevice::Wasd, crate::input::wasd_game_input(), &mut player_inputs, timeline, players_local);
+        self.press(InputDevice::Arrows, crate::input::arrow_game_input(), &mut player_inputs, state, players_local);
+        self.press(InputDevice::Wasd, crate::input::wasd_game_input(), &mut player_inputs, state, players_local);
 
         if (crate::input::using_steam_input()) {
             #[cfg(feature = "steam")]
@@ -342,10 +337,10 @@ impl PlayerInputController {
 
                     if let Some(i) = self.steam_input_players.find(controller_id) {
                         let pid = self.steam_input_players.inner[i].1.unwrap();
-                        press_player(pid, input, &mut player_inputs, timeline, players_local);
+                        press_player(pid, input, &mut player_inputs, state, players_local);
                     }
                     else if input != Input::None && self.only_device.is_none() {
-                        match (self.steam_input_players.find_next_free(), self.free_player(timeline.top_state())) {
+                        match (self.steam_input_players.find_next_free(), self.free_player(state)) {
                             (Some(i), Some(player_id)) => {
                                 self.steam_input_players.inner[i] = (controller_id, Some(player_id));
                                 player_inputs.joins.push(Join { player: player_id, bot: false });
@@ -366,7 +361,7 @@ impl PlayerInputController {
         else {
             for gamepad_id in 0..4 {
                 let gamepad_input = crate::input::game_input_controller_raylib(gamepad_id);
-                self.press(InputDevice::Pad(gamepad_id), gamepad_input, &mut player_inputs, timeline, players_local);
+                self.press(InputDevice::Pad(gamepad_id), gamepad_input, &mut player_inputs, state, players_local);
             }
         }
 
@@ -375,8 +370,8 @@ impl PlayerInputController {
             let params = crate::bot_config::bot_config().to_params();
             for bot in self.bots.iter_mut() {
                 bot.params = params;
-                let input = search.think(bot, timeline.top_state(), timeline.map());
-                press_player(bot.player_id, input, &mut player_inputs, timeline, players_local);
+                let input = search.think(bot, state, map);
+                press_player(bot.player_id, input, &mut player_inputs, state, players_local);
             }
         }
 
@@ -385,10 +380,10 @@ impl PlayerInputController {
 }
 
 // A press for a player this machine drives: buffered on its entity until it can move.
-fn press_player(player_id: PlayerId, input: Input, player_inputs: &mut PlayerInputs, timeline: &Timeline, players_local: &mut EntityContainer<PlayerLocal>) {
+fn press_player(player_id: PlayerId, input: Input, player_inputs: &mut PlayerInputs, state: &GameState, players_local: &mut EntityContainer<PlayerLocal>) {
     for player in players_local.inner.iter_mut() {
         if player.player_id == player_id {
-            player.update_inputs(timeline, player_inputs, input);
+            player.update_inputs(state, player_inputs, input);
         }
     }
 }
@@ -522,11 +517,7 @@ impl PlayerLocal {
             x_flip: false,
             image_index: 0,
             buffered_input: Input::None,
-            hop_drawing: HopDrawing::Raw,
-            hop_from: V2::default(),
-            hop_ticks: 0.0,
-            hop_seen_target: V2::default(),
-            hop_seen_remaining: 0,
+            constant_hops: false,
             constant_hop: ConstantHop::default(),
             created_crowns: false,
             t: 0,
@@ -545,12 +536,16 @@ impl PlayerLocal {
         self.constant_hop.reset();
     }
 
-    pub fn set_from(&mut self, state: &PlayerStatePublic) {
-        self.player_id = PlayerId(state.id);
-        self.pos = V2::new(state.x as f32, state.y as f32);
+    // A new entity, as the state has its player (Client::create_player_entities).
+    pub fn set_from(&mut self, state: &PlayerState, map: &Map, frame_id: u32, fst: &CrossyRulesetFST) {
+        self.player_id = state.id;
+        self.play = state.play;
+        self.skin = Skin::from_enum(state.skin);
+        let pos = state.realised_pos(frame_id, map, fst);
+        self.pos = V2::new(pos.x as f32, pos.y as f32);
     }
 
-    pub fn update_inputs(&mut self, timeline: &Timeline, player_inputs: &mut PlayerInputs, input: Input) {
+    pub fn update_inputs(&mut self, state: &GameState, player_inputs: &mut PlayerInputs, input: Input) {
         if (input != Input::None) {
             self.buffered_input = input;
 
@@ -564,8 +559,7 @@ impl PlayerLocal {
             self.x_flip = false;
         }
 
-        let top = timeline.top_state();
-        if (top.player_states.get(self.player_id).map(|x| x.can_move()).unwrap_or(false)) {
+        if (state.player_states.get(self.player_id).map(|x| x.can_move()).unwrap_or(false)) {
             player_inputs.set(self.player_id, self.buffered_input);
             self.buffered_input = Input::None;
         }
@@ -573,10 +567,12 @@ impl PlayerLocal {
 
     pub fn tick(
         &mut self,
-        player_state: &PlayerStatePublic,
+        player_state: &PlayerState,
         play: PlayState,
         view: &GameState,
         committed: &GameState,
+        map: &Map,
+        fst: &CrossyRulesetFST,
         crowns: &mut EntityContainer<Crown>,
     ) {
         self.play = play;
@@ -586,60 +582,49 @@ impl PlayerLocal {
 
         self.t += 1;
 
-        let x0 = player_state.x as f32;
-        let y0 = player_state.y as f32;
+        let current = player_state.realised_pos(view.frame_id, map, fst);
+        let target = player_state.realised_target(view.frame_id, map, fst);
+        let moving = target.is_some();
+        let target = match target {
+            Some(target) => target,
+            None => current,
+        };
+        let from_v2 = V2::new(current.x as f32, current.y as f32);
+        let target_v2 = V2::new(target.x as f32, target.y as f32);
+        let x0 = from_v2.x;
+        let y0 = from_v2.y;
 
         let mut x: f32 = 0.0;
         let mut y: f32 = 0.0;
 
         // The hop being drawn, if any: where the player is along it, and how far through (for the sprite's frame).
         let mut drawn_hop: Option<(V2, f32)> = None;
-        if self.hop_drawing == HopDrawing::Constant {
-            if self.constant_hop.tick(player_state, view.frame_id, self.pos) {
+        if self.constant_hops {
+            if self.constant_hop.tick(player_state, view.frame_id, from_v2, target_v2, self.pos) {
                 drawn_hop = Some((self.constant_hop.pos(), self.constant_hop.progress));
             }
         }
-        else if (player_state.moving) {
-            let tt = (player_state.remaining_move_ticks as f32 / MOVE_TICKS as f32);
+        else if moving {
+            let remaining = crate::hop_drawing::remaining_move_ticks(player_state);
+            let tt = remaining as f32 / MOVE_TICKS as f32;
             let mut lerp_t = 1.0 - tt;
 
-            let x1 = player_state.t_x as f32;
-            let y1 = player_state.t_y as f32;
+            let x1 = target_v2.x;
+            let y1 = target_v2.y;
 
-            let mut x0 = x0;
-            let mut y0 = y0;
-            if self.hop_drawing == HopDrawing::Smooth {
-                // A new hop: not moving before, more ticks left than last time, or another target (a target on a
-                // log moves, but less than half a tile a tick).
-                let remaining = player_state.remaining_move_ticks;
-                let target = V2::new(x1, y1);
-                let new_hop = !self.moving
-                    || remaining > self.hop_seen_remaining
-                    || diff(target.y, self.hop_seen_target.y) > 0.5
-                    || diff(target.x, self.hop_seen_target.x) > 0.5;
-                if new_hop {
-                    self.hop_from = self.pos;
-                    self.hop_ticks = remaining.max(1) as f32;
-                }
-                self.hop_seen_target = target;
-                self.hop_seen_remaining = remaining;
-
-                x0 = self.hop_from.x;
-                y0 = self.hop_from.y;
-                lerp_t = 1.0 - remaining as f32 / self.hop_ticks;
-            }
-
+            let x0 = x0;
+            let y0 = y0;
             drawn_hop = Some((V2::new(x0 + lerp_t * (x1 - x0), y0 + lerp_t * (y1 - y0)), lerp_t));
         }
 
         // Facing: a player's own sideways hop turns them that way as it starts (pushes don't). Players whose input is
         // read here also turn on the press (update_inputs), before any hop and mid-hop; other windows' players only
         // turn this way.
-        let turn = if self.hop_drawing == HopDrawing::Constant {
+        let turn = if self.constant_hops {
             self.constant_hop.facing()
         }
-        else if player_state.moving && player_state.remaining_move_ticks == MOVE_TICKS && crate::hop_drawing::own_hop(player_state) {
-            crate::hop_drawing::facing((player_state.t_x - player_state.x) as f32)
+        else if moving && crate::hop_drawing::remaining_move_ticks(player_state) == MOVE_TICKS && crate::hop_drawing::own_hop(player_state) {
+            crate::hop_drawing::facing(target_v2.x - from_v2.x)
         }
         else {
             None
@@ -658,8 +643,8 @@ impl PlayerLocal {
         }
         else {
             // Standing (constant length hops: or still hopping in the simulation, between drawn hops).
-            let (x0, y0) = if self.hop_drawing == HopDrawing::Constant {
-                let p = crate::hop_drawing::sim_pos(player_state);
+            let (x0, y0) = if self.constant_hops {
+                let p = crate::hop_drawing::sim_pos(player_state, from_v2, target_v2);
                 (p.x, p.y)
             }
             else {
@@ -722,19 +707,20 @@ impl PlayerLocal {
     // off the bottom of the screen, whichever the row they were on is. Then the sound, shake, whiteout and rumble.
     // player_state: where they were at the frame they died (state, frame): randomness is keyed by the frame, so every
     // peer shows the same. The corpse's entity id, if it leaves one.
-    pub fn kill_animation(&self, visual_effects: &mut VisualEffects, player_state: &PlayerStatePublic, cause: DeathCause, state: &GameState, map: &crossy_multi_core::map::Map, frame: u32, corpses: &mut EntityContainer<Corpse>, bubbles: &mut EntityContainer<Bubble>) -> Option<i32> {
-        let corpse_pos = if player_state.moving {
-            V2::new(player_state.t_x as f32, player_state.t_y as f32) * 8.0
-        }
-        else {
-            V2::new(player_state.x as f32, player_state.y as f32) * 8.0
+    pub fn kill_animation(&self, visual_effects: &mut VisualEffects, player_state: &PlayerState, cause: DeathCause, state: &GameState, map: &crossy_multi_core::map::Map, frame: u32, corpses: &mut EntityContainer<Corpse>, bubbles: &mut EntityContainer<Bubble>) -> Option<i32> {
+        let current = player_state.realised_pos(state.frame_id, map, &state.rules_state.fst);
+        let target = player_state.realised_target(state.frame_id, map, &state.rules_state.fst);
+        let corpse_tile = match target {
+            Some(target) => V2::new(target.x as f32, target.y as f32),
+            None => V2::new(current.x as f32, current.y as f32),
         };
+        let corpse_pos = corpse_tile * 8.0;
 
         let drowned = match cause {
             DeathCause::River | DeathCause::CarriedOff => true,
             DeathCause::Car => false,
             DeathCause::BelowScreen => {
-                let row = map.get_row(state.rules_state.fst.get_round_id(), player_state.y);
+                let row = map.get_row(state.rules_state.fst.get_round_id(), current.y);
                 matches!(row.row_type, RowType::River(_) | RowType::LobbyRiver)
             }
         };

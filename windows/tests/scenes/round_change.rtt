@@ -1,0 +1,11 @@
+# What players carry from one round to the next. Round 1: p2 hops right, up, then left. p1 hops left, then up into the
+# traffic, is run over, and presses up again while it's out. Round 2's countdown: both still face left, and p1 stands
+# still (its press was for the round that's over) till it presses again.
+seed rt15
+ticks 480
+controllers 2
+start round
+mark death on death p1
+mark next on state 3
+p1 9a8w8w8w8w8w8w8w8w8w8w8w8w8w60w200w
+p2 9d8w8a

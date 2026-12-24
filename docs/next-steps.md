@@ -34,17 +34,16 @@ localhost UDP (`--net`, `scripts\net_local.bat`). To decide, mostly by playing `
 2. **When to commit to UI.** Proposed rule, now in: movement is shown predicted (your own presses at once),
    outcomes only once committed: who's alive, round ends and the winner announcement, the game won, the next
    countdown come from the last frame with every input, about one one-way trip late (3 frames at 50ms). Shown as
-   predicted (`net_outcomes predicted`), a toad in a car's path before we hear it hopped away dies and comes back,
+   predicted, a toad in a car's path before we hear it hopped away dies and comes back,
    and with two players its round's winner announcement flashes up and goes: 2-3 times a minute at 45-80ms. Agree
    with the rule? Anything that should be shown at once anyway (your own death, say, which a push you didn't know
    about can undo)?
-3. **How other players' late hops are drawn.** Now: constant length hops (`net_hops constant`, see
+3. **How other players' late hops are drawn.** Constant length hops (`windows/src/hop_drawing.rs`, details in
    `docs/rollback.md`): a late hop's first half skipped, its second half slowed so every hop is on screen for its
-   length. The alternatives: `net_hops smooth` (a quicker hop from where they were; at 100ms+ a one-tick hop) and
-   `net_hops raw` (as they are, jumping in partway). Does constant read well at 60-100ms?
+   length. Does constant read well at 60-100ms?
 4. **Input delay.** None by default: your own moves are instant, everyone else's arrive a one-way trip late. With
-   `--net-input-delay 2` (in both windows) your own hops start 2 frames after the press and every correction is
-   2 frames smaller (at 60ms: mean rollback 2.8 frames instead of about 4.8). Try 1-2, or rule it out.
+   2 frames of input delay (a rollback `SessionConfig`/harness setting; no longer a game launch flag) corrections
+   are smaller (at 60ms: mean rollback 2.8 frames instead of about 4.8). Try 1-2, or rule it out.
 5. **The prediction window and stalls.** 8 frames: past about 100ms one way the game stalls (freezes) waiting for
    inputs rather than predict further. A longer window means fewer stalls and bigger corrections.
 6. **Disconnects.** The coordinator removes a peer it hasn't heard from in 5s (every window but peer 0 joins the

@@ -75,6 +75,17 @@ fn scene_file() {
     assert!(parse("test", "seed s\nticks 5\ncontrollers 1\np1 9w\n").is_err());
 }
 
+#[test]
+fn timed_commands() {
+    let scene = parse("test", "seed s\nticks 50\ncontrollers 1\nat 20 lobby other_seed\nat 50 win\n").unwrap();
+    assert_eq!(scene.timed_commands, vec![(20, "lobby other_seed".to_owned()), (50, "win".to_owned())]);
+    assert!(scene.commands.is_empty());
+    assert!(parse("test", "seed s\nticks 50\ncontrollers 1\nat 51 win\n").is_err());
+    assert!(parse("test", "seed s\nticks 50\ncontrollers 1\nat 0 win\n").is_err());
+    assert!(parse("test", "seed s\nticks 50\ncontrollers 1\nat 20\n").is_err());
+    assert!(parse("test", "seed s\nticks 50\ncontrollers 1\nat win\n").is_err());
+}
+
 fn scene_path(name: &str) -> String {
     format!("{}/tests/scenes/{}.rtt", env!("CARGO_MANIFEST_DIR"), name)
 }

@@ -1,6 +1,8 @@
 use std::mem::MaybeUninit;
 
 use crossy_multi_core::math::V2;
+use fields_iter::FieldsInspect;
+use crate::config_types::ConfigColor;
 use crate::{audio, c_str_leaky, c_str_temp, client::VisualEffects, input::MenuInput, to_vector2, WHITE};
 
 //static mut g_font_roboto: MaybeUninit<raylib_sys::Font> = MaybeUninit::uninit();
@@ -29,7 +31,22 @@ pub fn init_pause_fonts() {
     }
 }
 
+#[derive(Debug, Default, FieldsInspect)]
+pub struct MenuConfig {
+    // Drawn over the game behind the menu.
+    pub background_color: ConfigColor,
+    pub background_opacity: f32,
+}
+
+pub static mut g_menu_config: MaybeUninit<MenuConfig> = MaybeUninit::uninit();
+
+pub fn menu_config() -> &'static MenuConfig {
+    unsafe { g_menu_config.assume_init_ref() }
+}
+
 pub struct Pause {
+    // "Menu" in a networked game, which isn't paused.
+    pub title: &'static str,
     pub t: i32,
     pub t_since_move: i32,
     // Into options.
@@ -81,6 +98,7 @@ impl Pause {
         options.push(PauseOption::RebindControllers);
         options.push(PauseOption::Exit);
         Self {
+            title: if networked { "Menu" } else { "Paused" },
             t: 0,
             t_since_move: 0,
             highlighted: 0,
@@ -181,25 +199,23 @@ impl Pause {
     }
 
     pub fn draw(&self) {
+        let cfg = menu_config();
+        let color = crate::sprites::with_opacity(*cfg.background_color, cfg.background_opacity);
         unsafe {
-            //let mut col = crate::SEA;
-            let mut col = *crate::client::row_colors_config().river_1;
-            col.a = 240;
-            //col.a = 80;
-            raylib_sys::DrawRectangle(0, 0, 160, 160, col);
+            raylib_sys::DrawRectangle(0, 0, 160, 160, color);
         }
     }
 
     pub fn draw_gui(&self) {
         if let Some(settings) = self.settings_menu.as_ref() {
-            settings.draw();
+            settings.draw(self.title);
             return;
         }
 
         let padding = 16.0;
 
         let mut draw_info = PauseDrawInfo::create(self.t_since_move);
-        let text_size = draw_info.title("Paused");
+        let text_size = draw_info.title(self.title);
 
         draw_info.pos = V2::new(draw_info.dimensions.x * 0.5, draw_info.dimensions.y * 0.4);
         draw_info.pos.y += text_size.y + padding;
@@ -360,11 +376,11 @@ impl SettingsMenu {
         true
     }
 
-    pub fn draw(&self) {
+    pub fn draw(&self, title: &str) {
         let padding = 16.0;
 
         let mut draw_info = PauseDrawInfo::create(self.t_since_move);
-        let text_size = draw_info.title("Paused");
+        let text_size = draw_info.title(title);
 
         draw_info.pos = V2::new(draw_info.dimensions.x * 0.5, draw_info.dimensions.y * 0.4);
         draw_info.pos.y += text_size.y + padding;

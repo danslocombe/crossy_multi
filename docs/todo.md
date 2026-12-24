@@ -17,8 +17,6 @@ done, and clear them out now and then.
   run's ticks (`python windows/tests/functional/rt.py recorded_3_0` prints them). Keep `bot_game` too, or drop it.
 - **The lobby river during the winner screen**: block the hop, or drown them? No longer crashes (scene
   `winner_raft`); `@FIXME` in `core/src/map/river.rs`; decision 10 in `docs/next-steps.md`.
-- **Drop `net_hops smooth` and `raw`**: constant length hops replaced them (`windows/src/hop_drawing.rs`,
-  `PlayerLocal`'s smooth hop fields).
 - **Commented-out experiments** in progress: the fish drawing (`river_life.rs`), dust colours (`entities.rs`,
   `create_dust`), `_ = dust` in `client.rs`.
 - **Check the Steam build** after big changes: agents build without Steam. `cargo check --features

@@ -134,7 +134,7 @@ impl Display for CoordPos {
     }
 }
 
-#[derive(Debug, Copy, Clone, PartialEq, Serialize)]
+#[derive(Debug, Copy, Clone, PartialEq)]
 pub struct PreciseCoords {
     pub x : f64,
     pub y : i32,

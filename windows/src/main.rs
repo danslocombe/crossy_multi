@@ -41,6 +41,9 @@ mod console;
 mod console_lib;
 mod entities;
 mod client;
+mod game;
+mod gfx;
+mod world;
 mod bigtext;
 mod player_local;
 mod audio;
@@ -88,7 +91,6 @@ use std::mem::MaybeUninit;
 
 
 use client::Client;
-use pause::Pause;
 use crossy_multi_core::math::V2;
 
 static mut c_string_temp_allocator: MaybeUninit<CStringAllocator> = MaybeUninit::uninit();
@@ -328,7 +330,7 @@ fn main() {
         }
 
         if let Some(net_args) = net_args.as_ref() {
-            if client.net.is_none() && test_script.is_none() {
+            if !client.session.game.is_online() && test_script.is_none() {
                 client.start_net(net_args);
             }
             let title = if net_args.loopback {
@@ -391,16 +393,24 @@ fn main() {
             // Whether the count moved on this frame (captures are of game ticks).
             let mut ticked = false;
             for _ in 0..ticks_per_frame {
-                // The count is the game's ticks: while it's paused (the pause menu's open) the client ticks the menu
+                // The count is the game's ticks: while it's paused (the menu's open in a local game) the client ticks the menu
                 // but the count stands still, so scripted presses and recordings line up with the game, not the
                 // clock. (A recording saved a pause as idle ticks, and played back the game ran on through them; a
                 // scene played in the game lost the presses due while paused.)
-                let paused = client.pause.is_some();
+                let paused = client.is_paused();
                 if !paused {
                     tick += 1;
                     ticked = true;
                 }
                 scripted_input::set_tick(tick);
+                if !paused {
+                    if let Some(script) = test_script.as_ref() {
+                        scene::run_timed_commands(&script.timed_commands, tick, &mut client);
+                    }
+                    if scene::playing() {
+                        scene::before_tick(tick, &mut client);
+                    }
+                }
                 client.tick();
                 if paused {
                     continue;
@@ -457,7 +467,7 @@ fn main() {
                         }
                         else {
                             audio::play("menu_click");
-                            client.pause = Some(Pause::new(client.net.is_some()));
+                            client.open_menu();
                         }
                     }
                 }
@@ -491,21 +501,13 @@ fn main() {
 
                 {
                     let _b = timed_block!("ScreenShader");
-                    let (bloom_texture, bloom_blend) = client.bloom.light();
-                    client.screen_shader.draw_framebuffer(client.visual_effects.t, client.visual_effects.noise, framebuffer.texture, bloom_texture, bloom_blend, &mapping_info);
+                    let (bloom_texture, bloom_blend) = client.gfx.bloom.light();
+                    client.gfx.screen_shader.draw_framebuffer(client.ui.visual_effects.t, client.ui.visual_effects.noise, framebuffer.texture, bloom_texture, bloom_blend, &mapping_info);
                 }
 
                 //if (!client.trailer_mode) {
                     //raylib_sys::DrawFPS(raylib_sys::GetScreenWidth() - 100, 20);
                 //}
-
-                /*
-                if let Some(editor) = client.game.editor.as_mut() {
-                    gui_editor::draw_gui(&mut client.game.local_simulation.simulation, editor);
-
-                    raylib_sys::DrawFPS(raylib_sys::GetScreenWidth() - 100, 20);
-                }
-                */
 
                 if let Some(pause) = client.pause.as_ref() {
                     pause.draw_gui();
@@ -515,12 +517,12 @@ fn main() {
                     show_net_status = !show_net_status;
                 }
                 if !launch_args::PUBLISH && key_pressed(raylib_sys::KeyboardKey::KEY_F3) {
-                    if let Some(net) = client.net.as_mut() {
+                    if let Some(net) = client.session.game.net_mut() {
                         net.next_lag_preset();
                     }
                 }
                 // In captures (unlike the console's lines): a networked game's screenshots show how it was going.
-                if let Some(net) = client.net.as_ref() {
+                if let Some(net) = client.session.game.net() {
                     if show_net_status {
                         let line = net.overlay_line();
                         let width = raylib_sys::MeasureText(c_str_temp(&line), 20);
@@ -542,11 +544,11 @@ fn main() {
                 }
                 if let Some(log) = perf_log.as_mut() {
                     let counts = [
-                        ("cars", client.entities.cars.inner.len()),
-                        ("logs", client.entities.lillipads.inner.len()),
-                        ("props", client.entities.props.inner.len()),
-                        ("corpses", client.entities.corpses.inner.len()),
-                        ("spectators", client.entities.spectators.inner.len()),
+                        ("cars", client.scene.world.entities.cars.inner.len()),
+                        ("logs", client.scene.world.entities.lillipads.inner.len()),
+                        ("props", client.scene.world.entities.props.inner.len()),
+                        ("corpses", client.scene.world.entities.corpses.inner.len()),
+                        ("spectators", client.scene.world.entities.spectators.inner.len()),
                     ];
                     log.write(frame, tick, analysis(), &counts);
                 }
@@ -605,12 +607,12 @@ unsafe fn capture_frame(launch_args: &launch_args::LaunchArgs, frame: i64, frame
 
 // The game into the framebuffer: the reflection prepass (when there's water on screen), then the main pass.
 unsafe fn draw_game(client: &mut Client, framebuffer: &raylib_sys::RenderTexture2D) { unsafe {
-    client.reflection.prepare();
+    client.gfx.reflection.prepare();
     let reflection = {
         let _b = timed_block!("ReflectionPrepass");
         client.draw_reflection_prepass()
     };
-    client.bloom.prepare();
+    client.gfx.bloom.prepare();
     {
         let _b = timed_block!("BloomPrepass");
         client.draw_bloom_prepass();
@@ -629,10 +631,10 @@ unsafe fn draw_game(client: &mut Client, framebuffer: &raylib_sys::RenderTexture
     raylib_sys::EndTextureMode();
 
     // The glitch pass: torn bands and the palette scramble, in place, so captures see it too.
-    let glitch_params = client.visual_effects.glitch_params();
+    let glitch_params = client.ui.visual_effects.glitch_params();
     if screen_shader::GlitchShader::active(glitch_params) {
         let _b = timed_block!("Glitch");
-        client.glitch.run(client.visual_effects.t, glitch_params, *framebuffer);
+        client.gfx.glitch.run(client.ui.visual_effects.t, glitch_params, *framebuffer);
     }
 }}
 
@@ -670,8 +672,8 @@ unsafe fn save_screen(path: &str, client: &Client, framebuffer: &raylib_sys::Ren
     let mapping = FrameBufferToScreenInfo::compute_for_size(&framebuffer.texture, SCREEN_CAPTURE_WIDTH as f32, SCREEN_CAPTURE_HEIGHT as f32);
     raylib_sys::BeginTextureMode(screen);
     raylib_sys::ClearBackground(BLACK);
-    let (bloom_texture, bloom_blend) = client.bloom.light();
-    client.screen_shader.draw_framebuffer(client.visual_effects.t, client.visual_effects.noise, framebuffer.texture, bloom_texture, bloom_blend, &mapping);
+    let (bloom_texture, bloom_blend) = client.gfx.bloom.light();
+    client.gfx.screen_shader.draw_framebuffer(client.ui.visual_effects.t, client.ui.visual_effects.noise, framebuffer.texture, bloom_texture, bloom_blend, &mapping);
     raylib_sys::EndTextureMode();
 
     let mut image = raylib_sys::LoadImageFromTexture(screen.texture);

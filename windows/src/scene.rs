@@ -7,6 +7,7 @@
 //   controllers 3
 //   start round                      # title, lobby or round
 //   command set water_debug          # optional console commands, run after the start
+//   at 120 lobby                     # a console command run just before this tick
 //   mark go 1                        # mark <name> <tick>
 //   mark drown on death p1           # mark <name> on <event> [p<N>] [<n>]: the nth (default 1st) such event
 //   p1 9w8w8w8w8w8w                  # tracks, see functional_test::parse_track
@@ -40,6 +41,8 @@ pub struct Scene {
     pub controllers: usize,
     pub start: StartMode,
     pub commands: Vec<String>,
+    // Console commands run just before a tick (`at`).
+    pub timed_commands: Vec<(i64, String)>,
     pub marks: Vec<Mark>,
     // Per controller (from 1): its presses as (tick, buttons).
     pub tracks: Vec<(usize, Vec<(i64, u8)>)>,
@@ -61,6 +64,7 @@ pub fn parse(path: &str, contents: &str) -> Result<Scene, String> {
     let mut controllers = None;
     let mut start = StartMode::Lobby;
     let mut commands = Vec::new();
+    let mut timed_commands: Vec<(i64, String)> = Vec::new();
     let mut marks: Vec<Mark> = Vec::new();
     // (line number, controller, track text)
     let mut track_lines: Vec<(usize, usize, String)> = Vec::new();
@@ -103,6 +107,12 @@ pub fn parse(path: &str, contents: &str) -> Result<Scene, String> {
         }
         else if key == "command" && !rest.is_empty() {
             commands.push(rest.to_owned());
+        }
+        else if key == "at" {
+            match parse_timed_command(rest) {
+                Some(timed) => timed_commands.push(timed),
+                None => return Err(line_error(path, line_number, line, "expected 'at <tick> <console command>'")),
+            }
         }
         else if key == "mark" {
             let mark = match parse_mark(rest) {
@@ -160,6 +170,12 @@ pub fn parse(path: &str, contents: &str) -> Result<Scene, String> {
         tracks.push((*controller, presses));
     }
 
+    for (tick, command) in timed_commands.iter() {
+        if *tick > ticks {
+            return Err(format!("{}: '{}' is at tick {}, after the last tick {}", path, command, tick, ticks));
+        }
+    }
+
     for mark in marks.iter() {
         if let MarkAt::Event { controller: Some(c), .. } = &mark.at {
             if *c > controllers {
@@ -175,6 +191,7 @@ pub fn parse(path: &str, contents: &str) -> Result<Scene, String> {
         controllers,
         start,
         commands,
+        timed_commands,
         marks,
         tracks,
     })
@@ -182,6 +199,15 @@ pub fn parse(path: &str, contents: &str) -> Result<Scene, String> {
 
 fn line_error(path: &str, line_number: usize, line: &str, message: &str) -> String {
     format!("{}:{}: {} ('{}')", path, line_number, message, line)
+}
+
+// `<tick> <console command>`.
+fn parse_timed_command(text: &str) -> Option<(i64, String)> {
+    let (tick, command) = text.split_once(char::is_whitespace)?;
+    match tick.parse::<i64>() {
+        Ok(tick) if tick >= 1 => Some((tick, command.trim().to_owned())),
+        _ => None,
+    }
 }
 
 // `<name> <tick>` or `<name> on <event> [p<N>] [<n>]`.
@@ -413,12 +439,22 @@ pub fn restart(client: &mut Client, scene: &Scene) {
     }
 }
 
+// The scene's `at` commands for this tick, just before its Client::tick.
+pub fn run_timed_commands(timed_commands: &[(i64, String)], scene_tick: i64, client: &mut Client) {
+    for (tick, command) in timed_commands.iter() {
+        if *tick == scene_tick {
+            crate::console::run_command(command, client);
+        }
+    }
+}
+
 // A scene playing in the live game.
 struct Playback {
     name: String,
     // Scene tick t is tick base + t.
     base: i64,
     ticks: i64,
+    timed_commands: Vec<(i64, String)>,
     marks: Vec<Mark>,
     tracker: MarkTracker,
     watcher: EventWatcher,
@@ -434,6 +470,9 @@ pub fn playing() -> bool {
 // goto <scene> [<mark>[+N]]: restarts on the scene; with a mark, replays its inputs as fast as possible to that
 // moment. Either way control is the player's straight after.
 pub fn goto(client: &mut Client, name: &str, at: Option<&str>) -> Result<(), String> {
+    if client.session.game.is_online() {
+        return Err("scenes restart the game: local games only".to_owned());
+    }
     let scene = find(name)?;
     if scene.start == StartMode::Net {
         return Err(format!("{} starts a networked game: it only plays as a test (scenes.py run, rt.py)", name));
@@ -472,6 +511,7 @@ pub fn goto(client: &mut Client, name: &str, at: Option<&str>) -> Result<(), Str
     while t < limit {
         t += 1;
         scripted_input::set_tick(base + t);
+        run_timed_commands(&scene.timed_commands, t, client);
         client.tick();
         let events = watcher.step(t, client);
         tracker.on_events(&scene.marks, &events);
@@ -499,6 +539,9 @@ pub fn goto(client: &mut Client, name: &str, at: Option<&str>) -> Result<(), Str
 
 // play <scene>: restarts on it and plays its inputs at real speed; control returns at the end (or on stop).
 pub fn play(client: &mut Client, name: &str) -> Result<(), String> {
+    if client.session.game.is_online() {
+        return Err("scenes restart the game: local games only".to_owned());
+    }
     let scene = find(name)?;
     if scene.start == StartMode::Net {
         return Err(format!("{} starts a networked game: it only plays as a test (scenes.py run, rt.py)", name));
@@ -519,6 +562,7 @@ pub fn play(client: &mut Client, name: &str) -> Result<(), String> {
         ticks: scene.ticks,
         tracker: MarkTracker::new(&scene.marks),
         watcher: EventWatcher::new(scene.controllers),
+        timed_commands: scene.timed_commands,
         marks: scene.marks,
         real_input_before,
     };
@@ -536,6 +580,18 @@ pub fn stop(_client: &mut Client) {
         crate::launch_args::set_real_input(playback.real_input_before);
         info!("play {}: stopped, you have control", playback.name);
     }
+}
+
+// Before every Client::tick while playing (but not while it's paused).
+pub fn before_tick(tick: i64, client: &mut Client) {
+    let (timed_commands, scene_tick) = unsafe {
+        match (*std::ptr::addr_of!(g_playback)).as_ref() {
+            // Copied, as a command can end the playback.
+            Some(playback) => (playback.timed_commands.clone(), tick - playback.base),
+            None => return,
+        }
+    };
+    run_timed_commands(&timed_commands, scene_tick, client);
 }
 
 // After every Client::tick while playing: report marks as they pass, and finish at the end.

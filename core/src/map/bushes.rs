@@ -1,9 +1,8 @@
-use serde::{Deserialize, Serialize};
 use crate::SCREEN_SIZE;
 
 use super::PathDescr;
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone)]
 pub struct BushDescr {
     pub path_descr : PathDescr,
     pub seed : u32,
@@ -30,7 +29,7 @@ impl BushDescr {
     }
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone)]
 pub struct HydratedBushRow {
     bushes : Vec<i32>,
 }
