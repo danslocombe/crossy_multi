@@ -215,8 +215,9 @@ roadtoads --net 1 -c "net_device pad0"     # window B, pad 0
 
 A running game can go online too, without `--net` (`docs/online-lobby.md`): `net_host [port]` makes the local game a
 networked one from where it is, `net_join <addr:port>` in another window joins it, and `net_leave` (or `lobby`, `new`,
-`restart`) goes back to a local lobby and tells the others, so they don't wait for the disconnect timeout. Closing the
-window doesn't tell them, and nor does leaving a game started with `--net`.
+`restart`) goes back to a local lobby and tells the others, so they don't wait for the disconnect timeout. So does
+closing the window (`Client::say_goodbye`). Everything a window sends, joining and leaving too, goes over one wire
+(`windows/src/net_wire.rs`), through the fake lag.
 
 - `--net-loopback` (`scripts\net_bot.bat`): one window, the other peers bots in their own sessions in the same
   process (`windows/src/net_loopback.rs`), linked by queues of encoded messages instead of the socket (only

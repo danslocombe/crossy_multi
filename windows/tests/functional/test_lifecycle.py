@@ -156,6 +156,34 @@ class Sessions(Lifecycle):
                 self.assertEqual([p["play"] for p in run.state_at(800)["players"]], ["Playing"])
                 self.check(run)
 
+    def check_hosting(self, scene, ticks):
+        """The scene played as it is, and again with its game made a networked one part way through, from each tick:
+        until someone joins, nothing's different."""
+        plain = rt.run(scene, tag="plain")
+        for tick in ticks:
+            state = plain.state_at(tick)
+            with self.subTest("%s at %d: %s" % (scene, tick, state["state"])):
+                run = rt.run(with_lines(scene, "host_%s_%d" % (scene, tick), ["at %d net_host 0" % tick]))
+                self.assertTrue(run.data["net"]["joined"])
+                for key in ("events", "states", "map"):
+                    self.assertEqual(run.data[key], plain.data[key], key)
+
+    def test_hosting_from_anywhere_in_a_game(self):
+        # The countdown, the round, its cooldown, the winner screen and the lobby after it.
+        plain = rt.run("game_winner", tag="phases")
+        ticks = []
+        for state in ("RoundWarmup", "Round", "RoundCooldown", "EndWinner", "Lobby"):
+            ticks.append(plain.last("state", state=state)["tick"] + 5)
+        self.check_hosting("game_winner", ticks)
+
+    def test_hosting_from_the_lobby(self):
+        # Once both players are in, on the raft, and as it leaves. (Not before: online, the press that joins a player
+        # doesn't hop them too, as nobody else has them yet.)
+        self.check_hosting("lobby_raft_start", [45, 100, 380])
+
+    def test_hosting_with_bots(self):
+        self.check_hosting("bots", [200])
+
     def test_commands_that_change_the_game_are_refused_online(self):
         # In the session's lobby and in its first round: the run is the plain one.
         commands = ["win", "min_players 1", "invincible", "skin 0 duck", "start_round 2", "flies 2",

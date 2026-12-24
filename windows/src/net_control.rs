@@ -1,15 +1,17 @@
 // Control messages for runtime networked sessions (host/join/leave/roster), separate from rollback
-// Message frames. They travel over the same UDP socket, prefixed with TAG so they cannot be confused with
+// Message frames. They travel over the same wire (net_wire.rs), prefixed with TAG so they cannot be confused with
 // rollback messages (which start with rollback MESSAGE_VERSION). Every control message is acknowledged and
 // resent until acked (or timed out): UDP is lossy, and a lost Leave/SessionClosed otherwise falls back to the
 // 5 second coordinator timeout.
 
-use std::net::{IpAddr, Ipv4Addr, Ipv6Addr, SocketAddr, UdpSocket};
+use std::net::{IpAddr, Ipv4Addr, Ipv6Addr, SocketAddr};
 
 use crossy_rollback::{PeerId, SessionConfig, MAX_PEERS};
 
+use crate::net_wire::Wire;
+
 pub const TAG : u8 = 0xe0;
-const CONTROL_VERSION : u8 = 1;
+const CONTROL_VERSION : u8 = 2;
 const RESEND_TICKS : u64 = 10;
 const PENDING_TIMEOUT_TICKS : u64 = 600;
 
@@ -59,6 +61,8 @@ pub enum ControlMessage {
         incarnation : u32,
         seed : u32,
         profile : SessionProfile,
+        // As PeerTable's: a later one can get there first.
+        revision : u32,
         peers : Vec<(u8, SocketAddr)>,
     },
     JoinReject { nonce : u32, reason : String },
@@ -77,20 +81,14 @@ struct PendingControl {
     next_send : u64,
 }
 
-pub struct ControlReceived {
-    pub message : Option<ControlMessage>,
-    pub ack : Option<u32>,
-}
-
-pub fn send_ack(socket : &UdpSocket, to : SocketAddr, seq : u32) {
+fn send_ack(wire : &mut Wire, to : SocketAddr, seq : u32) {
     let mut frame = Vec::new();
     encode_frame(0, &ControlMessage::Ack { ack_seq : seq }, &mut frame);
-    let _ = socket.send_to(&frame, to);
+    wire.send(to, frame);
 }
 
 pub struct ControlState {
     next_seq : u32,
-    time : u64,
     pending : Vec<PendingControl>,
 }
 
@@ -98,13 +96,13 @@ impl ControlState {
     pub fn new() -> Self {
         Self {
             next_seq : 1,
-            time : 0,
             pending : Vec::new(),
         }
     }
 
-    pub fn tick(&mut self, socket : &UdpSocket, now : u64) {
-        self.time = now;
+    // Resends what hasn't been answered, and gives up on what's too old. Every tick, by the wire's clock.
+    pub fn tick(&mut self, wire : &mut Wire) {
+        let now = wire.now();
         let mut i = 0;
         while i < self.pending.len() {
             if now >= self.pending[i].created + PENDING_TIMEOUT_TICKS {
@@ -112,14 +110,14 @@ impl ControlState {
                 continue;
             }
             if now >= self.pending[i].next_send {
-                let _ = socket.send_to(&self.pending[i].bytes, self.pending[i].to);
+                wire.send(self.pending[i].to, self.pending[i].bytes.clone());
                 self.pending[i].next_send = now + RESEND_TICKS;
             }
             i += 1;
         }
     }
 
-    pub fn send(&mut self, socket : &UdpSocket, to : SocketAddr, message : &ControlMessage) {
+    pub fn send(&mut self, wire : &mut Wire, to : SocketAddr, message : &ControlMessage) {
         let seq = self.next_seq;
         self.next_seq = self.next_seq.wrapping_add(1);
         if self.next_seq == 0 {
@@ -127,22 +125,20 @@ impl ControlState {
         }
         let mut bytes = Vec::new();
         encode_frame(seq, message, &mut bytes);
-        let _ = socket.send_to(&bytes, to);
+        wire.send(to, bytes.clone());
         self.pending.push(PendingControl {
             seq,
             to,
             bytes,
-            created : self.time,
-            next_send : self.time + RESEND_TICKS,
+            created : wire.now(),
+            next_send : wire.now() + RESEND_TICKS,
         });
     }
 
-    // A datagram from `from`: ControlAck updates pending and returns no message; other messages need an Ack
-    // (send_ack) and are returned.
-    pub fn receive(&mut self, from : SocketAddr, bytes : &[u8]) -> ControlReceived {
-        let Some((seq, message)) = decode_frame(bytes) else {
-            return ControlReceived { message : None, ack : None };
-        };
+    // A control message from `from`, acknowledged and returned (each time it arrives: resent ones come again).
+    // Acknowledgements of ours stop them being resent, and aren't returned.
+    pub fn receive(&mut self, wire : &mut Wire, from : SocketAddr, bytes : &[u8]) -> Option<ControlMessage> {
+        let (seq, message) = decode_frame(bytes)?;
         match message {
             ControlMessage::Ack { ack_seq } => {
                 let mut i = 0;
@@ -154,9 +150,12 @@ impl ControlState {
                         i += 1;
                     }
                 }
-                ControlReceived { message : None, ack : None }
+                None
             }
-            _ => ControlReceived { message : Some(message), ack : Some(seq) },
+            _ => {
+                send_ack(wire, from, seq);
+                Some(message)
+            }
         }
     }
 
@@ -192,7 +191,7 @@ fn encode_frame(seq : u32, message : &ControlMessage, out : &mut Vec<u8>) {
             out.push(*protocol_version);
             write_u32(out, *nonce);
         }
-        ControlMessage::JoinAccept { nonce, peer_id, incarnation, seed, profile, peers } => {
+        ControlMessage::JoinAccept { nonce, peer_id, incarnation, seed, profile, revision, peers } => {
             out.push(2);
             write_u32(out, *nonce);
             out.push(*peer_id);
@@ -205,6 +204,7 @@ fn encode_frame(seq : u32, message : &ControlMessage, out : &mut Vec<u8>) {
             write_u32(out, profile.history);
             out.push(if profile.time_sync { 1 } else { 0 });
             write_u32(out, profile.disconnect_timeout);
+            write_u32(out, *revision);
             write_peers(out, peers);
         }
         ControlMessage::JoinReject { nonce, reason } => {
@@ -256,8 +256,9 @@ fn decode_frame(bytes : &[u8]) -> Option<(u32, ControlMessage)> {
             if profile.peer_count as usize > MAX_PEERS || profile.peer_count == 0 {
                 return None;
             }
+            let revision = r.u32()?;
             let peers = r.peers()?;
-            ControlMessage::JoinAccept { nonce, peer_id, incarnation, seed, profile, peers }
+            ControlMessage::JoinAccept { nonce, peer_id, incarnation, seed, profile, revision, peers }
         }
         3 => ControlMessage::JoinReject { nonce : r.u32()?, reason : r.string()? },
         4 => ControlMessage::PeerTable { revision : r.u32()?, peers : r.peers()? },

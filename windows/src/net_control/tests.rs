@@ -28,6 +28,7 @@ fn control_messages_round_trip() {
         incarnation : 2,
         seed : 0xdead_beef,
         profile,
+        revision : 5,
         peers : vec![(0, endpoint), (1, endpoint)],
     });
     round_trip(&ControlMessage::JoinReject { nonce : 123, reason : "full".to_owned() });
@@ -51,29 +52,29 @@ fn bad_control_bytes_are_rejected() {
     assert_eq!(decode_frame(&bad_version), None);
 }
 
+fn wire() -> (Wire, SocketAddr) {
+    let socket = Wire::bind("127.0.0.1:0".parse().unwrap()).unwrap();
+    let address = socket.local_addr().unwrap();
+    (Wire::new(crate::net_wire::Link::Udp(socket), 0), address)
+}
+
 #[test]
 fn send_acks_and_clears_pending() {
-    let a = UdpSocket::bind("127.0.0.1:0").unwrap();
-    let b = UdpSocket::bind("127.0.0.1:0").unwrap();
-    a.set_nonblocking(true).unwrap();
-    b.set_nonblocking(true).unwrap();
-    let a_addr = a.local_addr().unwrap();
-    let b_addr = b.local_addr().unwrap();
-
+    let (mut a, a_addr) = wire();
+    let (mut b, b_addr) = wire();
     let mut ca = ControlState::new();
     let mut cb = ControlState::new();
-    ca.tick(&a, 1);
-    ca.send(&a, b_addr, &ControlMessage::Leave { peer_id : 1, incarnation : 2 });
+    ca.send(&mut a, b_addr, &ControlMessage::Leave { peer_id : 1, incarnation : 2 });
 
-    let mut buf = [0u8; 1024];
-    let (len, from) = b.recv_from(&mut buf).unwrap();
+    let mut arrived = Vec::new();
+    b.receive(&mut arrived);
+    let (from, bytes) = arrived.pop().unwrap();
     assert_eq!(from, a_addr);
-    let received = cb.receive(from, &buf[..len]);
-    assert_eq!(received.message, Some(ControlMessage::Leave { peer_id : 1, incarnation : 2 }));
-    send_ack(&b, from, received.ack.unwrap());
+    assert_eq!(cb.receive(&mut b, from, &bytes), Some(ControlMessage::Leave { peer_id : 1, incarnation : 2 }));
 
-    let (len, from) = a.recv_from(&mut buf).unwrap();
+    a.receive(&mut arrived);
+    let (from, bytes) = arrived.pop().unwrap();
     assert_eq!(from, b_addr);
-    assert!(ca.receive(from, &buf[..len]).message.is_none());
+    assert_eq!(ca.receive(&mut a, from, &bytes), None);
     assert!(ca.pending.is_empty());
 }

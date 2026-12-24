@@ -197,6 +197,28 @@ class NetLoopback(unittest.TestCase):
         self.assertGreater(run.last("hop", controller=1)["tick"], rejoined[0]["tick"])
         self.assertEqual(run.data["states"][-1]["state"], "Lobby")
 
+def run_host_and_guest(name, host_ticks, guest_ticks, address="127.0.0.1", port=7140, guest_commands=()):
+    """Two windows, neither started with --net: the first hosts its lobby with a bot in it, the second joins it a second
+    later. Each closes after its number of ticks. Returns their console output and exit codes: host, then guest."""
+    runs = []
+    for who, ticks, commands in (
+            ("host", host_ticks, ["skip_title", "net_host %d" % port, "net_bot on"]),
+            ("guest", guest_ticks, ["skip_title", "net_join %s:%d" % (address, port)] + list(guest_commands))):
+        out_dir = os.path.join(rt.OUT_ROOT, name, who)
+        os.makedirs(out_dir, exist_ok=True)
+        args = [rt.binary(), "--seed", who, "--screenshot", str(ticks), "--screenshot-dir", out_dir, "-c"] + commands
+        log = open(os.path.join(out_dir, "output.txt"), "w")
+        runs.append((subprocess.Popen(args, stdout=log, stderr=subprocess.STDOUT, cwd=rt.REPO), log))
+        time.sleep(1)
+    results = []
+    for process, log in runs:
+        code = process.wait(timeout=60)
+        log.close()
+        with open(log.name, encoding="utf-8", errors="replace") as f:
+            results.append((f.read(), code))
+    return results
+
+
 @unittest.skipUnless(os.environ.get("RT_NET") == "1", "two real windows over UDP: set RT_NET=1")
 class NetWindows(unittest.TestCase):
     def check_pair(self, outputs, ticks):
@@ -223,6 +245,33 @@ class NetWindows(unittest.TestCase):
             self.assertGreater(status["rtt"], 90, status)
             self.assertLess(status["rtt"], 250, status)
             self.assertGreater(status["rollbacks"], 0, status)
+
+    def check_stalls(self, output):
+        # Nobody waited for someone who wasn't there (the disconnect timeout's 300).
+        stalled = [int(n) for n in re.findall(r"stalled (\d+)", output)]
+        self.assertTrue(stalled, output[-2000:])
+        self.assertLess(stalled[-1], 60, output[-2000:])
+
+    def test_a_guest_closing_its_window_is_let_go_at_once(self):
+        (host, host_code), (guest, guest_code) = run_host_and_guest("net_guest_closes", 720, 240)
+        self.assertEqual((host_code, guest_code), (0, 0), host[-2000:] + guest[-2000:])
+        self.assertIn("net: joined as peer 1", guest)
+        self.assertIn("net: peer 1 is gone, its players left", host)
+        self.check_stalls(host)
+
+    def test_the_host_closing_its_window_ends_it_for_the_guest_at_once(self):
+        (host, host_code), (guest, guest_code) = run_host_and_guest("net_host_closes", 360, 480)
+        self.assertEqual((host_code, guest_code), (0, 0), host[-2000:] + guest[-2000:])
+        self.assertIn("net: joined as peer 1", guest)
+        self.assertIn("net: session closed: the host left", guest)
+        self.assertIn("back to a local lobby", guest)
+        self.check_stalls(guest)
+
+    def test_joining_over_a_slow_lossy_link(self):
+        (host, _), (guest, _) = run_host_and_guest("net_join_slow", 720, 420, guest_commands=[LAG_COMMAND])
+        self.assertIn("net: joined as peer 1", guest)
+        self.assertIn("net: peer 1 is gone, its players left", host)
+        self.check_stalls(host)
 
 
 if __name__ == "__main__":

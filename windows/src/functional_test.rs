@@ -231,7 +231,7 @@ fn net_summary(net: &crate::net_game::NetGame) -> NetSummary {
         peers_removed,
         connected,
         rtt_ms,
-        sent_messages: net.sent_messages,
+        sent_messages: net.wire.sent_messages,
         received_messages: net.received_messages,
     }
 }

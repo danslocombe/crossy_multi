@@ -301,7 +301,7 @@ fn local_timeline<'a>(game: &'a mut Game, command: &str) -> Option<&'a mut Timel
 }
 
 fn not_networked() {
-    err!("Not a networked game: launch with --net 0 and --net 1 (or the net_local.bat script)");
+    err!("Not a networked game: net_host or net_join, or launch with --net 0 and --net 1 (or the net_local.bat script)");
 }
 
 // menu [on|off]: open or close the menu (Escape's), for scenes: at 300 menu on.
@@ -339,19 +339,19 @@ fn do_net(_args: &[&str], client: &mut Client) {
     };
     info!("{}", net.status_line());
     info!("net: {}; {} bots in this window",
-        net.conditions_text(),
+        net.wire.conditions_text(),
         client.session.player_input_controller.bots().len());
-    info!("net: net_host [port] [advertise_addr] | net_join <addr:port> | net_leave | net_lag <ms> [jitter ms] [loss %] | net_lag off | net_outage [seconds] | net_stop <peer> [seconds] (loopback) | net_bot on|off | net_device any|arrows|wasd|pad0..pad3 | F2 status line | F3 lag presets");
+    info!("net: net_host [port] | net_join <addr:port> | net_leave | net_lag <ms> [jitter ms] [loss %] | net_lag off | net_outage [seconds] | net_stop <peer> [seconds] (loopback) | net_bot on|off | net_device any|arrows|wasd|pad0..pad3 | F2 status line | F3 lag presets");
 }
 
 // net_lag <ms> [jitter ms] [loss %]: fake one-way delay on this window's link, both ways. net_lag off.
 fn do_net_lag(args: &[&str], client: &mut Client) {
-    let Some(net) = client.session.game.net_mut() else {
+    let Some(wire) = client.wire_mut() else {
         not_networked();
         return;
     };
     if args.is_empty() {
-        info!("net: {}", net.conditions_text());
+        info!("net: {}", wire.conditions_text());
         return;
     }
     if args.len() > 3 {
@@ -359,7 +359,7 @@ fn do_net_lag(args: &[&str], client: &mut Client) {
         return;
     }
     if args[0].eq_ignore_ascii_case("off") {
-        net.set_lag(0, 0, 0.0);
+        wire.set_lag(0, 0, 0.0);
         return;
     }
 
@@ -374,12 +374,12 @@ fn do_net_lag(args: &[&str], client: &mut Client) {
         }
     }
     let jitter = if args.len() >= 2 { numbers[1] } else { numbers[0] / 4.0 };
-    net.set_lag(numbers[0] as u32, jitter as u32, (numbers[2] / 100.0).min(1.0));
+    wire.set_lag(numbers[0] as u32, jitter as u32, (numbers[2] / 100.0).min(1.0));
 }
 
 // net_outage [seconds]: lose everything both ways for a while (default 2s).
 fn do_net_outage(args: &[&str], client: &mut Client) {
-    let Some(net) = client.session.game.net_mut() else {
+    let Some(wire) = client.wire_mut() else {
         not_networked();
         return;
     };
@@ -393,13 +393,13 @@ fn do_net_outage(args: &[&str], client: &mut Client) {
             }
         }
     }
-    net.outage(seconds);
+    wire.outage(seconds);
 }
 
 // net_stop <peer> [seconds]: with --net-loopback (and in networked scenes), a bot's peer stops dead after this long
 // (default at once), as if its machine had crashed: the coordinator removes it after the disconnect timeout.
 fn do_net_stop(args: &[&str], client: &mut Client) {
-    let Some(net) = client.session.game.net_mut() else {
+    let Some(wire) = client.wire_mut() else {
         not_networked();
         return;
     };
@@ -425,7 +425,7 @@ fn do_net_stop(args: &[&str], client: &mut Client) {
             }
         }
     }
-    match net.stop_loopback_peer(peer, seconds) {
+    match wire.stop_loopback_peer(peer, seconds) {
         Ok(()) => {
             info!("net: peer {} stops in {}s", peer, seconds);
         }
@@ -524,53 +524,24 @@ fn do_net_device(args: &[&str], client: &mut Client) {
     }
 }
 
-// net_host [port] [advertise_addr]: promote the current local game to a networked host on UDP.
+// net_host [port]: the local game becomes a networked one, with this window its host. Port 0: any free one.
 fn do_net_host(args: &[&str], client: &mut Client) {
-    if args.len() > 2 {
-        err!("Usage: net_host [port] [advertise_addr]");
-        return;
-    }
     let mut port : u16 = 7000;
     if let Some(arg) = args.first() {
         match arg.parse::<u16>() {
-            Ok(p) => port = p,
-            Err(_) => {
-                err!("Could not parse '{}' as a port", arg);
+            Ok(p) if args.len() == 1 => port = p,
+            _ => {
+                err!("Usage: net_host [port]");
                 return;
             }
         }
     }
-    let advertised = if let Some(arg) = args.get(1) {
-        match arg.parse::<std::net::SocketAddr>() {
-            Ok(addr) => addr,
-            Err(_) => {
-                err!("Could not parse '{}' as advertise_addr (ip:port)", arg);
-                return;
-            }
-        }
-    }
-    else {
-        std::net::SocketAddr::from(([127, 0, 0, 1], port))
+    let result = match crate::net_wire::Wire::bind(std::net::SocketAddr::from(([0, 0, 0, 0], port))) {
+        Ok(socket) => client.promote_to_net_host(socket),
+        Err(e) => Err(e),
     };
-    let bind_addr = std::net::SocketAddr::from(([0, 0, 0, 0], port));
-    let socket = match std::net::UdpSocket::bind(bind_addr) {
-        Ok(socket) => socket,
-        Err(e) => {
-            err!("Could not bind {}: {}", bind_addr, e);
-            return;
-        }
-    };
-    if let Err(e) = socket.set_nonblocking(true) {
-        err!("Could not make the socket non-blocking: {}", e);
-        return;
-    }
-    match client.promote_to_net_host(socket, advertised) {
-        Ok(()) => {
-            info!("net: hosted; others can net_join {}", advertised);
-        }
-        Err(e) => {
-            err!("net_host: {}", e);
-        }
+    if let Err(e) = result {
+        err!("net_host: {}", e);
     }
 }
 
@@ -587,23 +558,12 @@ fn do_net_join(args: &[&str], client: &mut Client) {
             return;
         }
     };
-    let bind_addr = std::net::SocketAddr::from(([0, 0, 0, 0], 0));
-    let socket = match std::net::UdpSocket::bind(bind_addr) {
-        Ok(socket) => socket,
-        Err(e) => {
-            err!("Could not bind a client socket: {}", e);
-            return;
-        }
+    let result = match crate::net_wire::Wire::bind(std::net::SocketAddr::from(([0, 0, 0, 0], 0))) {
+        Ok(socket) => client.begin_join_net(socket, host_addr),
+        Err(e) => Err(e),
     };
-    if let Err(e) = socket.set_nonblocking(true) {
-        err!("Could not make the socket non-blocking: {}", e);
-        return;
-    }
-    match client.begin_join_net(socket, host_addr) {
-        Ok(()) => {}
-        Err(e) => {
-            err!("net_join: {}", e);
-        }
+    if let Err(e) = result {
+        err!("net_join: {}", e);
     }
 }
 
