@@ -50,7 +50,7 @@ pub struct Client {
 
     // A runtime join handshake in progress, and transport close notices still being resent after leaving.
     pub pending_net: Option<crate::net_game::PendingJoin>,
-    pub pending_close: Option<crate::net_game::PendingClose>,
+    pub pending_close: Vec<crate::net_game::PendingClose>,
 
     actor_controller: ActorController,
 
@@ -274,7 +274,7 @@ impl Client {
             session,
             scene: SceneState::new(scene_key),
             pending_net: None,
-            pending_close: None,
+            pending_close: Vec::new(),
             actor_controller,
             bg_music: TitleBGMusic::new(),
             frame_ring_buffer: RingBuffer::new_with_value(60 * 60, None),
@@ -290,7 +290,7 @@ impl Client {
     fn install_session(&mut self, game: Game) {
         let last = std::mem::replace(&mut self.session, SessionState::new(game));
         if let Game::Online(net) = last.game {
-            self.pending_close = crate::net_game::PendingClose::from_net(net);
+            self.pending_close.push(crate::net_game::PendingClose::from_net(net));
         }
         self.scene = SceneState::new(self.session.game.committed().rules_state.scene_key());
         self.ui.big_text_controller = Default::default();
@@ -312,7 +312,7 @@ impl Client {
                 return;
             }
         };
-        let conditions = net.conditions_text();
+        let conditions = net.wire.conditions_text();
 
         self.install_session(Game::Online(net));
         self.title_screen = None;
@@ -398,7 +398,7 @@ impl Client {
 
     // The local game becomes a networked one with this window its host, from where it is: the same state and seed, so
     // the scene, the players and what drives them all stay (they're already peer 0's), and nothing's installed afresh.
-    pub fn promote_to_net_host(&mut self, socket: std::net::UdpSocket, advertised: std::net::SocketAddr) -> Result<(), String> {
+    pub fn promote_to_net_host(&mut self, socket: std::net::UdpSocket) -> Result<(), String> {
         if self.pending_net.is_some() {
             return Err("a join is already in progress".to_owned());
         }
@@ -407,7 +407,9 @@ impl Client {
         };
         let state = timeline.top_state().clone();
         let seed = timeline.map().get_seed();
-        self.session.game = Game::Online(crate::net_game::NetGame::start_host(socket, advertised, state, seed));
+        let net = crate::net_game::NetGame::start_host(socket, state, seed);
+        let port = net.wire.local_port().unwrap_or(0);
+        self.session.game = Game::Online(net);
         for player in self.scene.world.entities.players.inner.iter_mut() {
             player.constant_hops = true;
             player.constant_hop.reset();
@@ -415,7 +417,7 @@ impl Client {
         self.title_screen = None;
         self.t_leave_title_screen = None;
         self.pause = None;
-        crate::console::info(&format!("net: hosting at {} (map seed {})", advertised, seed));
+        crate::net_game::log_info(&format!("net: hosting on port {} (map seed {}): net_join <this machine's address>:{} in another window", port, seed, port));
         Ok(())
     }
 
@@ -458,16 +460,51 @@ impl Client {
                 Ok(()) => self.pending_net = Some(pending),
             }
         }
-        if let Some(pending) = self.pending_close.as_mut() {
-            if pending.tick() {
-                self.pending_close = None;
+        let mut i = 0;
+        while i < self.pending_close.len() {
+            if self.pending_close[i].tick() {
+                self.pending_close.remove(i);
             }
+            else {
+                i += 1;
+            }
+        }
+    }
+
+    // The window's closing: whoever it's in a networked game with is told, so they don't wait for it. Waits for them to
+    // answer, up to a second.
+    pub fn say_goodbye(&mut self) {
+        if let Some(pending) = self.pending_net.take() {
+            self.pending_close.push(pending.cancel());
+        }
+        let game = std::mem::replace(&mut self.session.game, Game::new_local(GameConfig::default(), &self.seed));
+        if let Game::Online(net) = game {
+            self.pending_close.push(crate::net_game::PendingClose::from_net(net));
+        }
+        for _ in 0..60 {
+            self.tick_pending_connections();
+            if self.pending_close.is_empty() {
+                break;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(16));
+        }
+    }
+
+    // What this window's networked game goes over, or the one it's joining.
+    pub fn wire_mut(&mut self) -> Option<&mut crate::net_wire::Wire> {
+        if let Some(pending) = self.pending_net.as_mut() {
+            return Some(&mut pending.wire);
+        }
+        match self.session.game.net_mut() {
+            Some(net) => Some(&mut net.wire),
+            None => None,
         }
     }
 
     // Leaves the networked game for a new local lobby (install_session tells the others), or gives up on a join.
     pub fn leave_net_session(&mut self) {
-        if self.pending_net.take().is_some() {
+        if let Some(pending) = self.pending_net.take() {
+            self.pending_close.push(pending.cancel());
             crate::console::info("net: join cancelled");
             return;
         }

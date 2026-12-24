@@ -3,13 +3,13 @@
 // session from the start; players join by pressing, from the lobby (or with --net-round straight into a round).
 //
 // What a machine of the game does with the session (its players' joins and presses, who's gone, which state to
-// read for what) is crossy_rollback's NetPeer, which the rollback harness soaks. This adds the socket (or the
-// loopback), fake network conditions, and the status lines. Each tick, Client::tick gives it this window's players'
+// read for what) is crossy_rollback's NetPeer, which the rollback harness soaks. This adds the wire (net_wire.rs: a
+// socket or the loopback, and fake network conditions), who's at which address, and the status lines. Each tick, Client::tick gives it this window's players'
 // inputs (the usual devices and buffering, or a bot). Everything else reads the game through Game/Client::view and
 // Client::committed. A rollback just changes what's shown next.
 //
 // With --net-loopback (and in functional tests) the other peers aren't windows: they're NetPeers in this process
-// with bots playing, linked by queues instead of the socket (net_loopback.rs). Only receive and send_now know.
+// with bots playing, linked by queues instead of the socket (net_loopback.rs). Only the wire knows.
 
 use std::net::{SocketAddr, UdpSocket};
 
@@ -17,8 +17,9 @@ use crossy_multi_core::crossy_ruleset::GameConfig;
 use crossy_multi_core::{GameState, PlayerId, PlayerInputs};
 use crossy_rollback::{NetPeer, PeerId, SessionConfig, COORDINATOR, MAX_PEERS, MESSAGE_VERSION};
 
-use crate::net_control::{self, ControlMessage, ControlState, SessionProfile, TAG as CONTROL_TAG};
+use crate::net_control::{ControlMessage, ControlState, SessionProfile, TAG as CONTROL_TAG};
 use crate::net_loopback::Loopback;
+use crate::net_wire::{Link, Wire};
 
 #[derive(Debug, Clone)]
 pub struct NetArgs {
@@ -33,11 +34,14 @@ pub struct NetArgs {
     pub loopback: bool,
 }
 
+// The host's: who a slot's been given to, from when they ask until they've gone.
+#[derive(Debug, Clone, Copy)]
 struct HostJoin {
     endpoint : SocketAddr,
+    // Which asking this answers, as the same one can arrive more than once.
     nonce : u32,
-    peer_id : usize,
     incarnation : u32,
+    // If they're not in the session by then, the slot's free again.
     expires : u64,
 }
 
@@ -62,42 +66,29 @@ pub enum NetMessage {
     Disconnected,
 }
 
-// F3 steps through these one-way delays (jitter a quarter of the delay).
-const LAG_PRESETS_MS: [u32; 5] = [0, 30, 60, 100, 150];
-
 pub struct NetGame {
     // The session and this window's players' joins (crossy_rollback's NetPeer).
     pub peer: NetPeer,
     pub local_peer: usize,
     pub args: NetArgs,
 
-    // Runtime sessions (net_host/net_join) have a dynamic peer table and control channel; the static --net path
-    // fills endpoints from args.peers and starts no control traffic.
+    // Runtime sessions (net_host, net_join): machines can join, and the host tells everyone who's where. In a --net one
+    // the peers are args.peers from the start.
     runtime : bool,
-    host : bool,
     peer_count : usize,
+    // Everyone else's address (never our own: we don't know what others see).
     endpoints : [Option<SocketAddr>; MAX_PEERS],
     control : ControlState,
     seed : u32,
-    pending_joins : Vec<HostJoin>,
+    joins : [Option<HostJoin>; MAX_PEERS],
+    // The host's: gone before they were in (peer, incarnation), to remove once they are.
+    leaving : Vec<(PeerId, u32)>,
     peer_table_revision : u32,
     closed : bool,
 
-    // Fake network conditions on this window's link, both ways: every message it sends or receives is held
-    // delay_ms plus up to jitter_ms, or lost (loss is a chance, 0 to 1). Set in one window, they're the whole
-    // link's: delay_ms is the one-way delay, the round trip twice it. Changed live by NetGame::set_lag.
-    delay_ms: u32,
-    jitter_ms: u32,
-    loss: f32,
-
-    link: Link,
-    // Messages held back to fake a slower network: going out (send on tick, to peer, bytes) and coming in
-    // (deliver on tick, from peer, bytes). Until outage_until, everything both ways is lost.
-    held: Vec<(u64, usize, Vec<u8>)>,
-    held_in: Vec<(u64, usize, Vec<u8>)>,
-    outage_until: u64,
-    tick: u64,
-    rng: u64,
+    pub wire: Wire,
+    // The incarnation each slot's heard and logged_removed are about.
+    logged_incarnation: [u32; MAX_PEERS],
     heard: [bool; MAX_PEERS],
     // Said on the console: this window's in the session (a joiner, welcomed), and which peers have been removed.
     logged_joined: bool,
@@ -111,20 +102,11 @@ pub struct NetGame {
 
     outgoing: Vec<(PeerId, Vec<u8>)>,
     gone: Vec<PlayerId>,
-    receive_buffer: Vec<u8>,
-    pub sent_bytes: u64,
-    pub sent_messages: u64,
     pub received_messages: u64,
 }
 
-// How messages get to the other peers: a UDP socket, or queues to peers in this process.
-enum Link {
-    Udp(UdpSocket),
-    Loopback(Box<Loopback>),
-}
-
 // Network lines go to the in-game console (backtick; on screen with --debug) and the terminal that launched it.
-fn log_info(line: &str) {
+pub fn log_info(line: &str) {
     if crate::console::initialized() {
         println!("{}", line);
     }
@@ -177,67 +159,49 @@ impl NetGame {
         };
 
         let link = if args.loopback {
-            Link::Loopback(Box::new(Loopback::new(args.local_peer, peer_count, &start_state, map_seed, &founders, disconnect_timeout)))
+            Link::Loopback {
+                loopback: Box::new(Loopback::new(args.local_peer, peer_count, &start_state, map_seed, &founders, disconnect_timeout)),
+                addresses: args.peers.clone(),
+            }
         }
         else {
-            let socket = match UdpSocket::bind(args.peers[args.local_peer]) {
-                Ok(socket) => socket,
-                Err(e) => return Err(format!("couldn't listen on {}: {}", args.peers[args.local_peer], e)),
-            };
-            if let Err(e) = socket.set_nonblocking(true) {
-                return Err(format!("couldn't make the socket non-blocking: {}", e));
-            }
-            Link::Udp(socket)
+            Link::Udp(Wire::bind(args.peers[args.local_peer])?)
         };
 
         let mut endpoints = [None; MAX_PEERS];
         for p in 0..peer_count {
-            endpoints[p] = Some(args.peers[p]);
+            if p != args.local_peer {
+                endpoints[p] = Some(args.peers[p]);
+            }
         }
-        Ok(Self::create(peer, args.local_peer, args.clone(), link, false, false, peer_count, endpoints, ControlState::new(), map_seed))
+        let wire = Wire::new(link, args.local_peer as u64);
+        Ok(Self::create(peer, args.clone(), wire, false, endpoints, ControlState::new(), map_seed))
     }
 
     // Promote a local game to a runtime host: capacity MAX_PEERS, listening on socket.
-    pub fn start_host(socket: UdpSocket, advertised: SocketAddr, state: GameState, seed: u32) -> Self {
-        let config = SessionConfig::new(PeerId(0), MAX_PEERS);
+    pub fn start_host(socket: UdpSocket, state: GameState, seed: u32) -> Self {
+        let config = SessionConfig::new(COORDINATOR, MAX_PEERS);
         let peer = NetPeer::new(config, state, seed, &[COORDINATOR]);
-        let mut endpoints = [None; MAX_PEERS];
-        endpoints[0] = Some(advertised);
         let args = NetArgs { local_peer : 0, peers : Vec::new(), round : false, loopback : false };
-        Self::create(peer, 0, args, Link::Udp(socket), true, true, MAX_PEERS, endpoints, ControlState::new(), seed)
+        Self::create(peer, args, Wire::new(Link::Udp(socket), 0), true, [None; MAX_PEERS], ControlState::new(), seed)
     }
 
-    // A runtime guest whose Welcome has arrived and is now in the session.
-    pub fn from_guest(socket: UdpSocket, peer: NetPeer, endpoints: [Option<SocketAddr>; MAX_PEERS], control: ControlState, profile: SessionProfile, seed: u32) -> Self {
-        let local_peer = peer.session.config.local_peer.0 as usize;
-        let args = NetArgs { local_peer, peers : Vec::new(), round : false, loopback : false };
-        Self::create(peer, local_peer, args, Link::Udp(socket), true, false, profile.peer_count as usize, endpoints, control, seed)
-    }
-
-    #[allow(clippy::too_many_arguments)]
-    fn create(peer: NetPeer, local_peer: usize, args: NetArgs, link: Link, runtime: bool, host: bool, peer_count: usize, endpoints: [Option<SocketAddr>; MAX_PEERS], control: ControlState, seed: u32) -> Self {
+    fn create(peer: NetPeer, args: NetArgs, wire: Wire, runtime: bool, endpoints: [Option<SocketAddr>; MAX_PEERS], control: ControlState, seed: u32) -> Self {
         Self {
+            local_peer: peer.local_peer().0 as usize,
+            peer_count: peer.session.config.peer_count,
             peer,
-            local_peer,
             args,
             runtime,
-            host,
-            peer_count,
             endpoints,
             control,
             seed,
-            pending_joins : Vec::new(),
+            joins : [None; MAX_PEERS],
+            leaving : Vec::new(),
             peer_table_revision : 0,
             closed : false,
-            delay_ms: 0,
-            jitter_ms: 0,
-            loss: 0.0,
-            link,
-            held: Vec::new(),
-            held_in: Vec::new(),
-            outage_until: 0,
-            tick: 0,
-            rng: 0x9e37_79b9_7f4a_7c15 ^ local_peer as u64,
+            wire,
+            logged_incarnation: [0; MAX_PEERS],
             heard: [false; MAX_PEERS],
             logged_joined: false,
             logged_removed: [false; MAX_PEERS],
@@ -247,11 +211,13 @@ impl NetGame {
             disconnected_until: 0,
             outgoing: Vec::new(),
             gone: Vec::new(),
-            receive_buffer: vec![0; 64 * 1024],
-            sent_bytes: 0,
-            sent_messages: 0,
             received_messages: 0,
         }
+    }
+
+    // The coordinator: the only one who lets machines in and out.
+    fn is_host(&self) -> bool {
+        self.local_peer == COORDINATOR.0 as usize
     }
 
     pub fn peer_count(&self) -> usize {
@@ -266,13 +232,12 @@ impl NetGame {
     // the input controller's, by player id), send. Returns this window's players whose join was turned away (the
     // game was full) or who are gone (left, or drowned in the lobby): whatever drives them can stop.
     pub fn tick(&mut self, inputs: &PlayerInputs) -> &[PlayerId] {
-        self.tick += 1;
-        if let Link::Udp(socket) = &self.link {
-            self.control.tick(socket, self.tick);
+        let mut arrived = Vec::new();
+        self.wire.receive(&mut arrived);
+        self.control.tick(&mut self.wire);
+        for (from, bytes) in arrived {
+            self.receive(from, bytes);
         }
-
-        self.receive();
-        self.deliver_held_in();
 
         let result = self.peer.update(inputs, &mut self.gone);
         if result.advanced {
@@ -285,242 +250,45 @@ impl NetGame {
         self.peer.drain_outgoing(&mut self.outgoing);
         let mut outgoing = std::mem::take(&mut self.outgoing);
         for (to, bytes) in outgoing.drain(..) {
-            self.send(to.0 as usize, bytes);
+            // Not there: they've left, or we haven't been told where they are yet.
+            if let Some(endpoint) = self.endpoints[to.0 as usize] {
+                self.wire.send(endpoint, bytes);
+            }
         }
         self.outgoing = outgoing;
-        self.flush_held();
-
-        // The peers in this process update straight after this one, each tick.
-        if let Link::Loopback(loopback) = &mut self.link {
-            loopback.tick();
-        }
 
         self.maintain_host();
+        self.wire.flush();
         self.log_changes();
         &self.gone
     }
 
-    fn receive(&mut self) {
-        if let Link::Loopback(loopback) = &mut self.link {
-            let mut arrived = Vec::new();
-            loopback.take_arrived(&mut arrived);
-            for (peer, bytes) in arrived {
-                self.arrive(peer, bytes);
-            }
-            return;
-        }
-
-        let mut datagrams : Vec<(SocketAddr, Vec<u8>)> = Vec::new();
-        loop {
-            let Link::Udp(socket) = &self.link else {
-                break;
-            };
-            match socket.recv_from(&mut self.receive_buffer) {
-                Ok((len, from)) => {
-                    datagrams.push((from, self.receive_buffer[..len].to_vec()));
-                }
-                Err(e) => {
-                    match e.kind() {
-                        std::io::ErrorKind::WouldBlock => break,
-                        // Windows reports a send to a port nobody's listening on (a window not started yet) on
-                        // the next receive. Nothing to do.
-                        std::io::ErrorKind::ConnectionReset => continue,
-                        _ => {
-                            log_err(&format!("net: receive failed: {}", e));
-                            break;
-                        }
-                    }
-                }
-            }
-        }
-        for (from, bytes) in datagrams {
-            self.handle_datagram(from, bytes);
-        }
-    }
-
-    fn handle_datagram(&mut self, from: SocketAddr, bytes: Vec<u8>) {
+    fn receive(&mut self, from: SocketAddr, bytes: Vec<u8>) {
         if bytes.first() == Some(&CONTROL_TAG) {
-            let received = self.control.receive(from, &bytes);
-            if let Some(ack) = received.ack {
-                if let Link::Udp(socket) = &self.link {
-                    net_control::send_ack(socket, from, ack);
-                }
-            }
-            if let Some(message) = received.message {
+            if let Some(message) = self.control.receive(&mut self.wire, from, &bytes) {
                 self.handle_control(from, message);
             }
             return;
         }
-        let mut peer = None;
         for p in 0..self.peer_count {
-            if p != self.local_peer && self.endpoints[p] == Some(from) {
-                peer = Some(p);
-                break;
-            }
-        }
-        if let Some(peer) = peer {
-            self.arrive(peer, bytes);
-        }
-    }
-
-    // A message off the socket, through the fake conditions (outage, loss, delay) on its way in.
-    fn arrive(&mut self, peer: usize, bytes: Vec<u8>) {
-        if self.tick < self.outage_until {
-            return;
-        }
-        if self.loss > 0.0 && self.next_unit() < self.loss {
-            return;
-        }
-        let delay_ticks = self.fake_delay_ticks();
-        if delay_ticks == 0 {
-            self.deliver(peer, &bytes);
-        }
-        else {
-            self.held_in.push((self.tick + delay_ticks, peer, bytes));
-        }
-    }
-
-    fn deliver_held_in(&mut self) {
-        let mut i = 0;
-        while i < self.held_in.len() {
-            if self.held_in[i].0 <= self.tick {
-                let (_, peer, bytes) = self.held_in.remove(i);
-                self.deliver(peer, &bytes);
-            }
-            else {
-                i += 1;
-            }
-        }
-    }
-
-    fn deliver(&mut self, peer: usize, bytes: &[u8]) {
-        if self.peer.receive(PeerId(peer as u8), bytes) {
-            self.received_messages += 1;
-        }
-    }
-
-    fn fake_delay_ticks(&mut self) -> u64 {
-        let mut delay_ms = self.delay_ms as f32;
-        if self.jitter_ms > 0 {
-            delay_ms += self.next_unit() * self.jitter_ms as f32;
-        }
-        (delay_ms / MS_PER_TICK).round() as u64
-    }
-
-    // The fake conditions on this window's link, both ways.
-    pub fn set_lag(&mut self, delay_ms: u32, jitter_ms: u32, loss: f32) {
-        self.delay_ms = delay_ms;
-        self.jitter_ms = jitter_ms;
-        self.loss = loss;
-        log_info(&format!("net: {}", self.conditions_text()));
-    }
-
-    // The next of LAG_PRESETS_MS after the current delay (F3).
-    pub fn next_lag_preset(&mut self) {
-        let mut next = LAG_PRESETS_MS[0];
-        for preset in LAG_PRESETS_MS {
-            if preset > self.delay_ms {
-                next = preset;
-                break;
-            }
-        }
-        self.set_lag(next, next / 4, self.loss);
-    }
-
-    // Everything lost both ways for a while: what a dropped connection looks like (past the disconnect timeout, the
-    // session's over).
-    pub fn outage(&mut self, seconds: f32) {
-        self.outage_until = self.tick + (seconds * 60.0) as u64;
-        log_info(&format!("net: outage for {}s", seconds));
-    }
-
-    // With the loopback, one of its peers stops dead after this long (net_stop).
-    pub fn stop_loopback_peer(&mut self, peer: usize, seconds: f32) -> Result<(), String> {
-        let Link::Loopback(loopback) = &mut self.link else {
-            return Err("only the loopback's peers (--net-loopback, networked scenes) can be stopped".to_owned());
-        };
-        if loopback.stop(peer, (seconds * 60.0) as u64) {
-            Ok(())
-        }
-        else {
-            Err(format!("no peer {} in this process", peer))
-        }
-    }
-
-    pub fn conditions_text(&self) -> String {
-        if self.delay_ms == 0 && self.jitter_ms == 0 && self.loss == 0.0 {
-            return "no fake lag".to_owned();
-        }
-        format!("fake lag {}ms + up to {}ms jitter each way, {:.1}% loss", self.delay_ms, self.jitter_ms, self.loss * 100.0)
-    }
-
-    fn next_unit(&mut self) -> f32 {
-        // splitmix64
-        self.rng = self.rng.wrapping_add(0x9e37_79b9_7f4a_7c15);
-        let mut z = self.rng;
-        z = (z ^ (z >> 30)).wrapping_mul(0xbf58_476d_1ce4_e5b9);
-        z = (z ^ (z >> 27)).wrapping_mul(0x94d0_49bb_1331_11eb);
-        z ^= z >> 31;
-        (z >> 40) as f32 / (1u64 << 24) as f32
-    }
-
-    fn send(&mut self, to: usize, bytes: Vec<u8>) {
-        if self.tick < self.outage_until {
-            return;
-        }
-        if self.loss > 0.0 && self.next_unit() < self.loss {
-            return;
-        }
-
-        let delay_ticks = self.fake_delay_ticks();
-        if delay_ticks == 0 {
-            self.send_now(to, &bytes);
-        }
-        else {
-            self.held.push((self.tick + delay_ticks, to, bytes));
-        }
-    }
-
-    fn flush_held(&mut self) {
-        let mut i = 0;
-        while i < self.held.len() {
-            if self.held[i].0 <= self.tick {
-                let (_, to, bytes) = self.held.remove(i);
-                self.send_now(to, &bytes);
-            }
-            else {
-                i += 1;
-            }
-        }
-    }
-
-    fn send_now(&mut self, to: usize, bytes: &[u8]) {
-        self.sent_messages += 1;
-        self.sent_bytes += bytes.len() as u64;
-        match &mut self.link {
-            // A peer that isn't running yet just doesn't get it (resent until acknowledged).
-            Link::Udp(socket) => {
-                if let Some(endpoint) = self.endpoints[to] {
-                    let _ = socket.send_to(bytes, endpoint);
+            if self.endpoints[p] == Some(from) {
+                if self.peer.receive(PeerId(p as u8), &bytes) {
+                    self.received_messages += 1;
                 }
+                break;
             }
-            Link::Loopback(loopback) => loopback.send(to, bytes),
         }
     }
 
     fn send_control(&mut self, to: SocketAddr, message: &ControlMessage) {
-        if let Link::Udp(socket) = &self.link {
-            self.control.send(socket, to, message);
-        }
+        self.control.send(&mut self.wire, to, message);
     }
 
+    // The host's: the guests, and where they are. (Everyone knows where the host is: they asked it to join.)
     fn peer_list(&self) -> Vec<(u8, SocketAddr)> {
         let mut peers = Vec::new();
         for p in 0..self.peer_count {
             if let Some(endpoint) = self.endpoints[p] {
-                if p == self.local_peer && !self.host {
-                    continue;
-                }
                 peers.push((p as u8, endpoint));
             }
         }
@@ -528,181 +296,160 @@ impl NetGame {
     }
 
     fn broadcast_peer_table(&mut self) {
-        if !self.runtime || !self.host {
+        if !self.runtime {
             return;
         }
-        self.peer_table_revision = self.peer_table_revision.wrapping_add(1);
-        let message = ControlMessage::PeerTable { revision : self.peer_table_revision, peers : self.peer_list() };
-        let mut targets = Vec::new();
-        for p in 0..self.peer_count {
-            if p != self.local_peer {
-                if let Some(endpoint) = self.endpoints[p] {
-                    targets.push(endpoint);
-                }
-            }
-        }
-        for endpoint in targets {
+        self.peer_table_revision += 1;
+        let peers = self.peer_list();
+        let message = ControlMessage::PeerTable { revision : self.peer_table_revision, peers : peers.clone() };
+        for (_, endpoint) in peers {
             self.send_control(endpoint, &message);
         }
     }
 
     fn handle_control(&mut self, from: SocketAddr, message: ControlMessage) {
+        let from_host = !self.is_host() && self.endpoints[COORDINATOR.0 as usize] == Some(from);
         match message {
             ControlMessage::JoinRequest { protocol_version, nonce } => {
-                if !self.runtime || !self.host {
-                    return;
-                }
-                if protocol_version != MESSAGE_VERSION {
-                    self.send_control(from, &ControlMessage::JoinReject { nonce, reason : format!("protocol version {} != {}", protocol_version, MESSAGE_VERSION) });
-                    return;
-                }
-                let mut assigned = None;
-                for join in self.pending_joins.iter() {
-                    if join.endpoint == from && join.nonce == nonce && join.expires > self.tick {
-                        assigned = Some((join.peer_id, join.incarnation));
-                        break;
-                    }
-                }
-                if assigned.is_none() {
-                    let mut chosen = None;
-                    for p in 1..self.peer_count {
-                        let mut pending = false;
-                        for join in self.pending_joins.iter() {
-                            if join.peer_id == p && join.expires > self.tick {
-                                pending = true;
-                            }
-                        }
-                        if pending {
-                            continue;
-                        }
-                        let life = self.peer.session.lives()[p];
-                        if life.is_present() && !life.is_removed() {
-                            continue;
-                        }
-                        chosen = Some(p);
-                        break;
-                    }
-                    let Some(p) = chosen else {
-                        self.send_control(from, &ControlMessage::JoinReject { nonce, reason : "full".to_owned() });
-                        return;
-                    };
-                    let incarnation = self.peer.session.next_incarnation(PeerId(p as u8));
-                    if let Some(old_endpoint) = self.endpoints[p] {
-                        if old_endpoint != from {
-                            self.control.forget_endpoint(old_endpoint);
-                        }
-                    }
-                    self.pending_joins.push(HostJoin {
-                        endpoint : from,
-                        nonce,
-                        peer_id : p,
-                        incarnation,
-                        expires : self.tick + HOST_JOIN_TIMEOUT_TICKS,
-                    });
-                    self.endpoints[p] = Some(from);
-                    assigned = Some((p, incarnation));
-                    self.broadcast_peer_table();
-                }
-                let (p, incarnation) = assigned.unwrap();
-                let profile = SessionProfile::from_config(&self.peer.session.config);
-                let accept = ControlMessage::JoinAccept {
-                    nonce,
-                    peer_id : p as u8,
-                    incarnation,
-                    seed : self.seed,
-                    profile,
-                    peers : self.peer_list(),
-                };
-                self.send_control(from, &accept);
-            }
-            ControlMessage::JoinAccept { .. } | ControlMessage::JoinReject { .. } | ControlMessage::Ack { .. } => {}
-            ControlMessage::PeerTable { revision, peers } => {
-                if revision > self.peer_table_revision {
-                    self.peer_table_revision = revision;
-                    for (peer, endpoint) in peers {
-                        let p = peer as usize;
-                        if p < self.peer_count && p != self.local_peer {
-                            self.endpoints[p] = Some(endpoint);
-                        }
-                    }
+                if self.is_host() && self.runtime {
+                    self.handle_join_request(from, protocol_version, nonce);
                 }
             }
             ControlMessage::Leave { peer_id, incarnation } => {
-                if !self.runtime || !self.host {
-                    return;
+                if self.is_host() {
+                    self.handle_leave(from, PeerId(peer_id), incarnation);
                 }
-                let p = peer_id as usize;
-                if p == 0 || p >= self.peer_count || self.endpoints[p] != Some(from) {
-                    return;
+            }
+            ControlMessage::PeerTable { revision, peers } => {
+                if from_host && revision > self.peer_table_revision {
+                    self.peer_table_revision = revision;
+                    set_guest_endpoints(&mut self.endpoints, self.local_peer, &peers);
                 }
-                let life = self.peer.session.lives()[p];
-                if !life.is_present() || life.is_removed() || life.incarnation != incarnation {
-                    return;
-                }
-                let _ = self.peer.request_remove(PeerId(peer_id));
-                self.endpoints[p] = None;
-                self.control.forget_endpoint(from);
-                let mut i = 0;
-                while i < self.pending_joins.len() {
-                    if self.pending_joins[i].peer_id == p {
-                        self.pending_joins.remove(i);
-                    }
-                    else {
-                        i += 1;
-                    }
-                }
-                self.broadcast_peer_table();
             }
             ControlMessage::SessionClosed { reason } => {
-                if !self.host && !self.closed {
+                if from_host && !self.closed {
                     self.closed = true;
                     log_info(&format!("net: session closed: {}", reason));
                 }
             }
+            // A join's, and it's over.
+            ControlMessage::JoinAccept { .. } | ControlMessage::JoinReject { .. } | ControlMessage::Ack { .. } => {}
         }
     }
 
-    fn maintain_host(&mut self) {
-        if !self.runtime || !self.host {
+    fn handle_join_request(&mut self, from: SocketAddr, protocol_version: u8, nonce: u32) {
+        if protocol_version != MESSAGE_VERSION {
+            self.send_control(from, &ControlMessage::JoinReject { nonce, reason : format!("protocol version {} != {}", protocol_version, MESSAGE_VERSION) });
             return;
         }
-        let tick = self.tick;
-        let mut changed = false;
-        let mut i = 0;
-        while i < self.pending_joins.len() {
-            if self.pending_joins[i].expires <= tick {
-                let join = self.pending_joins.remove(i);
-                let p = join.peer_id;
-                let life = self.peer.session.lives()[p];
-                if self.endpoints[p] == Some(join.endpoint) && (!life.is_present() || life.is_removed()) {
-                    self.endpoints[p] = None;
-                    changed = true;
+
+        // Asked already (the request was sent again, or came twice): the same answer.
+        let mut slot = None;
+        for p in 0..self.peer_count {
+            if let Some(join) = self.joins[p] {
+                if join.endpoint == from && join.nonce == nonce {
+                    slot = Some(p);
                 }
-                self.control.forget_endpoint(join.endpoint);
-            }
-            else {
-                i += 1;
             }
         }
-        for p in 0..self.peer_count {
-            if p == self.local_peer {
-                continue;
-            }
-            if let Some(endpoint) = self.endpoints[p] {
+
+        if slot.is_none() {
+            for p in 1..self.peer_count {
                 let life = self.peer.session.lives()[p];
-                if life.is_present() && life.is_removed() {
-                    let mut pending = false;
-                    for join in self.pending_joins.iter() {
-                        if join.peer_id == p && join.expires > tick {
-                            pending = true;
-                        }
-                    }
-                    if !pending {
-                        self.endpoints[p] = None;
-                        self.control.forget_endpoint(endpoint);
-                        changed = true;
-                    }
+                let in_session = life.is_present() && !life.is_removed();
+                if !in_session && !self.peer.session.is_adding(PeerId(p as u8)) && self.joins[p].is_none() {
+                    slot = Some(p);
+                    break;
                 }
+            }
+            let Some(p) = slot else {
+                self.send_control(from, &ControlMessage::JoinReject { nonce, reason : "the game's full".to_owned() });
+                return;
+            };
+            self.joins[p] = Some(HostJoin {
+                endpoint : from,
+                nonce,
+                incarnation : self.peer.session.next_incarnation(PeerId(p as u8)),
+                expires : self.wire.now() + HOST_JOIN_TIMEOUT_TICKS,
+            });
+            self.endpoints[p] = Some(from);
+            self.broadcast_peer_table();
+        }
+
+        if let Some(p) = slot {
+            if let Some(join) = self.joins[p] {
+                let accept = ControlMessage::JoinAccept {
+                    nonce,
+                    peer_id : p as u8,
+                    incarnation : join.incarnation,
+                    seed : self.seed,
+                    profile : SessionProfile::from_config(&self.peer.session.config),
+                    revision : self.peer_table_revision,
+                    peers : self.peer_list(),
+                };
+                self.send_control(from, &accept);
+            }
+        }
+    }
+
+    // A machine says it's going: its players leave now, rather than everyone waiting to stop hearing from it.
+    fn handle_leave(&mut self, from: SocketAddr, peer: PeerId, incarnation: u32) {
+        let p = peer.0 as usize;
+        if p >= self.peer_count || p == self.local_peer || self.endpoints[p] != Some(from) {
+            return;
+        }
+        self.leaving.push((peer, incarnation));
+        self.free_slot(p);
+        self.broadcast_peer_table();
+    }
+
+    // Nothing more to or from whoever had it. (The session might not have removed them yet: handle_join_request looks.)
+    fn free_slot(&mut self, p: usize) {
+        if let Some(endpoint) = self.endpoints[p] {
+            self.control.forget_endpoint(endpoint);
+        }
+        self.endpoints[p] = None;
+        self.joins[p] = None;
+    }
+
+    fn maintain_host(&mut self) {
+        if !self.is_host() {
+            return;
+        }
+
+        let mut i = 0;
+        while i < self.leaving.len() {
+            let (peer, incarnation) = self.leaving[i];
+            let life = self.peer.session.lives()[peer.0 as usize];
+            if life.is_present() && !life.is_removed() && life.incarnation == incarnation {
+                self.peer.request_remove(peer);
+                self.leaving.remove(i);
+            }
+            else if self.peer.session.is_adding(peer) {
+                // They'd said hello: they have to be in before they can be out.
+                i += 1;
+            }
+            else {
+                self.leaving.remove(i);
+            }
+        }
+
+        // Slots whose machine never turned up, or has been removed (not heard from).
+        let mut changed = false;
+        for p in 0..self.peer_count {
+            let Some(join) = self.joins[p] else {
+                continue;
+            };
+            let life = self.peer.session.lives()[p];
+            if life.is_present() && life.incarnation == join.incarnation {
+                if life.is_removed() {
+                    self.free_slot(p);
+                    changed = true;
+                }
+            }
+            else if self.wire.now() >= join.expires && !self.peer.session.is_adding(PeerId(p as u8)) {
+                self.free_slot(p);
+                changed = true;
             }
         }
         if changed {
@@ -710,33 +457,34 @@ impl NetGame {
         }
     }
 
-    // Sends the transport notice when this window leaves or closes its session.
-    pub fn send_leave(&mut self) {
-        if self.runtime && !self.host {
-            let incarnation = self.peer.session.config.local_incarnation;
-            if let Some(endpoint) = self.endpoints[COORDINATOR.0 as usize] {
-                self.send_control(endpoint, &ControlMessage::Leave { peer_id : self.local_peer as u8, incarnation });
+    // Tells the others this window's going: the host that its game's over, a guest the host.
+    fn send_leave(&mut self) {
+        if self.closed || self.wire.is_loopback() || self.peer.session.is_removed() {
+            return;
+        }
+        if self.is_host() {
+            for (_, endpoint) in self.peer_list() {
+                self.send_control(endpoint, &ControlMessage::SessionClosed { reason : "the host left".to_owned() });
             }
         }
-        if self.runtime && self.host {
-            let message = ControlMessage::SessionClosed { reason : "host left".to_owned() };
-            let mut targets = Vec::new();
-            for p in 0..self.peer_count {
-                if p != self.local_peer {
-                    if let Some(endpoint) = self.endpoints[p] {
-                        targets.push(endpoint);
-                    }
-                }
-            }
-            for endpoint in targets {
-                self.send_control(endpoint, &message);
-            }
+        else if let Some(endpoint) = self.endpoints[COORDINATOR.0 as usize] {
+            let incarnation = self.peer.session.config.local_incarnation;
+            self.send_control(endpoint, &ControlMessage::Leave { peer_id : self.local_peer as u8, incarnation });
         }
     }
 
     // Says on the console when peers are first heard from, the session's lost or desyncs, and every couple of
     // seconds how it's going.
     fn log_changes(&mut self) {
+        for p in 0..self.peer_count {
+            // Another machine has the slot now.
+            let incarnation = self.peer.session.lives()[p].incarnation;
+            if incarnation != self.logged_incarnation[p] {
+                self.logged_incarnation[p] = incarnation;
+                self.heard[p] = false;
+                self.logged_removed[p] = false;
+            }
+        }
         for p in 0..self.peer_count {
             if p != self.local_peer && !self.heard[p] && self.peer.session.heard_from(PeerId(p as u8)) {
                 self.heard[p] = true;
@@ -756,8 +504,8 @@ impl NetGame {
         for p in 0..self.peer_count {
             if p != self.local_peer && !self.logged_removed[p] && self.peer.session.lives()[p].is_removed() {
                 self.logged_removed[p] = true;
-                self.disconnected_until = self.tick + DISCONNECTED_MESSAGE_TICKS;
-                log_info(&format!("net: peer {} is gone (not heard from for {}s), its players left", p, self.peer.session.config.disconnect_timeout / 60));
+                self.disconnected_until = self.wire.now() + DISCONNECTED_MESSAGE_TICKS;
+                log_info(&format!("net: peer {} is gone, its players left", p));
             }
         }
 
@@ -776,7 +524,7 @@ impl NetGame {
             log_err(&format!("net: DESYNC with a peer: {:?}", self.peer.session.stats.first_desync));
         }
 
-        if self.tick % STATUS_INTERVAL == 0 {
+        if self.wire.now() % STATUS_INTERVAL == 0 {
             log_info(&self.status_line());
         }
     }
@@ -799,7 +547,7 @@ impl NetGame {
         if self.stalled_updates >= WAITING_MESSAGE_AFTER_TICKS {
             return Some(NetMessage::Waiting);
         }
-        if self.tick < self.disconnected_until {
+        if self.wire.now() < self.disconnected_until {
             return Some(NetMessage::Disconnected);
         }
         None
@@ -838,15 +586,7 @@ impl NetGame {
         }
         let mean_rollback = if s.rollbacks > 0 { s.rolled_back_frames as f32 / s.rollbacks as f32 } else { 0.0 };
         line.push_str(&format!(" | rollbacks {} ({:.1}f) | stalls {}", s.rollbacks, mean_rollback, s.stalled));
-        if self.delay_ms > 0 || self.jitter_ms > 0 || self.loss > 0.0 {
-            line.push_str(&format!(" | lag {}+{}ms", self.delay_ms, self.jitter_ms));
-            if self.loss > 0.0 {
-                line.push_str(&format!(" {:.0}%", self.loss * 100.0));
-            }
-        }
-        if self.tick < self.outage_until {
-            line.push_str(&format!(" | OUTAGE {:.1}s", (self.outage_until - self.tick) as f32 / 60.0));
-        }
+        line.push_str(&self.wire.overlay_text());
         if s.desyncs > 0 {
             line.push_str(" | DESYNC");
         }
@@ -873,251 +613,212 @@ impl NetGame {
         format!(
             "net: peer {} frame {} confirmed {} | rtt{} | rollbacks {} (mean {:.1}, max {}) | stalled {} waited {} | sent {} msgs {:.0} B avg, received {} | {}",
             self.local_peer, self.peer.session.frame(), self.peer.session.confirmed_frame(), rtts, s.rollbacks, mean_rollback,
-            s.max_rollback, s.stalled, s.waited, self.sent_messages,
-            if self.sent_messages > 0 { self.sent_bytes as f32 / self.sent_messages as f32 } else { 0.0 },
-            self.received_messages, self.conditions_text())
+            s.max_rollback, s.stalled, s.waited, self.wire.sent_messages,
+            if self.wire.sent_messages > 0 { self.wire.sent_bytes as f32 / self.wire.sent_messages as f32 } else { 0.0 },
+            self.received_messages, self.wire.conditions_text())
+    }
+}
+
+// Where the other guests are, as the host says. Not where the host is, which we know (it asked for nothing about itself:
+// it doesn't know what we call it), nor us.
+fn set_guest_endpoints(endpoints: &mut [Option<SocketAddr>; MAX_PEERS], local_peer: usize, peers: &[(u8, SocketAddr)]) {
+    for p in 1..MAX_PEERS {
+        endpoints[p] = None;
+    }
+    for (peer, endpoint) in peers.iter() {
+        let p = *peer as usize;
+        if p < MAX_PEERS && p != local_peer && p != COORDINATOR.0 as usize {
+            endpoints[p] = Some(*endpoint);
+        }
     }
 }
 
 enum PendingStage {
+    // For the host to answer.
     Requesting,
-    Waiting {
-        peer : NetPeer,
-        profile : SessionProfile,
-        seed : u32,
-        peer_id : usize,
-    },
+    // For its welcome: we're a peer of its session, saying hello.
+    Waiting { peer : NetPeer, seed : u32 },
 }
 
-// A guest's async join handshake and Welcome wait. Driven by Client::tick even while title/paused; once
-// Welcome has landed, Client installs the resulting NetGame.
+// A join on its way: asks the host, then waits to be welcomed into its session. Client::tick drives it whatever's on
+// screen, and plays the game (into_net) once it's joined.
 pub struct PendingJoin {
-    socket : UdpSocket,
+    pub wire : Wire,
     host_addr : SocketAddr,
     control : ControlState,
     nonce : u32,
-    updates : u64,
     stage : PendingStage,
     endpoints : [Option<SocketAddr>; MAX_PEERS],
+    // The newest list of guests from the host, and its revision.
+    guests : Vec<(u8, SocketAddr)>,
     revision : u32,
-    joined : bool,
 }
 
 impl PendingJoin {
     pub fn new(socket: UdpSocket, host_addr: SocketAddr) -> Self {
-        let nonce = match socket.local_addr() {
-            Ok(addr) => addr.port() as u32,
-            Err(_) => 1,
+        let mut wire = Wire::new(Link::Udp(socket), 0);
+        let nonce = match wire.local_port() {
+            Some(port) => port as u32,
+            None => 1,
         };
-        let mut pending = Self {
-            socket,
+        let mut endpoints = [None; MAX_PEERS];
+        endpoints[COORDINATOR.0 as usize] = Some(host_addr);
+        let mut control = ControlState::new();
+        control.send(&mut wire, host_addr, &ControlMessage::JoinRequest { protocol_version : MESSAGE_VERSION, nonce });
+        Self {
+            wire,
             host_addr,
-            control : ControlState::new(),
+            control,
             nonce,
-            updates : 0,
             stage : PendingStage::Requesting,
-            endpoints : [None; MAX_PEERS],
+            endpoints,
+            guests : Vec::new(),
             revision : 0,
-            joined : false,
-        };
-        pending.endpoints[0] = Some(host_addr);
-        pending.control.tick(&pending.socket, 0);
-        let message = ControlMessage::JoinRequest { protocol_version : MESSAGE_VERSION, nonce };
-        pending.control.send(&pending.socket, host_addr, &message);
-        pending
+        }
     }
 
     pub fn is_joined(&self) -> bool {
-        self.joined
+        match &self.stage {
+            PendingStage::Requesting => false,
+            PendingStage::Waiting { peer, .. } => peer.session.is_joined(),
+        }
     }
 
+    // An error if it's not going to happen.
     pub fn tick(&mut self) -> Result<(), String> {
-        self.updates += 1;
-        self.control.tick(&self.socket, self.updates);
+        let mut arrived = Vec::new();
+        self.wire.receive(&mut arrived);
+        self.control.tick(&mut self.wire);
 
-        let mut datagrams : Vec<(SocketAddr, Vec<u8>)> = Vec::new();
-        let mut buf = vec![0u8; 64 * 1024];
-        loop {
-            match self.socket.recv_from(&mut buf) {
-                Ok((len, from)) => datagrams.push((from, buf[..len].to_vec())),
-                Err(e) => {
-                    match e.kind() {
-                        std::io::ErrorKind::WouldBlock => break,
-                        std::io::ErrorKind::ConnectionReset => continue,
-                        _ => return Err(format!("receive failed: {}", e)),
-                    }
-                }
-            }
-        }
-
-        let mut messages : Vec<(SocketAddr, ControlMessage)> = Vec::new();
-        let mut rollback : Vec<(SocketAddr, Vec<u8>)> = Vec::new();
-        for (from, bytes) in datagrams {
+        for (from, bytes) in arrived {
             if bytes.first() == Some(&CONTROL_TAG) {
-                let received = self.control.receive(from, &bytes);
-                if let Some(ack) = received.ack {
-                    net_control::send_ack(&self.socket, from, ack);
-                }
-                if let Some(message) = received.message {
-                    messages.push((from, message));
-                }
-            }
-            else {
-                rollback.push((from, bytes));
-            }
-        }
-
-        for (from, message) in messages {
-            match message {
-                ControlMessage::JoinAccept { nonce, peer_id, incarnation, seed, profile, peers } => {
-                    if nonce != self.nonce {
-                        continue;
-                    }
-                    if let PendingStage::Requesting = self.stage {
-                        if profile.peer_count as usize > MAX_PEERS || profile.peer_count == 0 || peer_id as usize >= profile.peer_count as usize {
-                            return Err("join accepted with an invalid profile".to_owned());
-                        }
-                        for (p, endpoint) in peers {
-                            let pi = p as usize;
-                            if pi < MAX_PEERS {
-                                self.endpoints[pi] = Some(endpoint);
-                            }
-                        }
-                        self.endpoints[0] = Some(self.host_addr);
-                        self.endpoints[peer_id as usize] = None;
-                        let config = profile.config(PeerId(peer_id), incarnation);
-                        let peer = NetPeer::join(config, seed);
-                        log_info(&format!("net: join accepted as peer {} (incarnation {}, seed {})", peer_id, incarnation, seed));
-                        self.stage = PendingStage::Waiting { peer, profile, seed, peer_id : peer_id as usize };
-                    }
-                    let _ = from;
-                }
-                ControlMessage::JoinReject { nonce, reason } => {
-                    if nonce == self.nonce {
-                        return Err(format!("join rejected: {}", reason));
+                if let Some(message) = self.control.receive(&mut self.wire, from, &bytes) {
+                    if from == self.host_addr {
+                        self.handle_control(message)?;
                     }
                 }
-                ControlMessage::PeerTable { revision, peers } => {
-                    if revision > self.revision {
-                        self.revision = revision;
-                        let local = match self.stage {
-                            PendingStage::Waiting { peer_id, .. } => peer_id,
-                            PendingStage::Requesting => MAX_PEERS,
-                        };
-                        for (p, endpoint) in peers {
-                            let pi = p as usize;
-                            if pi < MAX_PEERS && pi != local {
-                                self.endpoints[pi] = Some(endpoint);
-                            }
-                        }
-                    }
-                }
-                ControlMessage::SessionClosed { reason } => {
-                    return Err(format!("session closed: {}", reason));
-                }
-                _ => {}
+                continue;
             }
-        }
-
-        if matches!(self.stage, PendingStage::Requesting) {
-            if self.updates >= JOIN_HANDSHAKE_TIMEOUT_TICKS {
-                return Err("join timed out".to_owned());
-            }
-            return Ok(());
-        }
-
-        for (from, bytes) in rollback {
-            let local = match self.stage {
-                PendingStage::Waiting { peer_id, .. } => peer_id,
-                PendingStage::Requesting => continue,
-            };
-            let mut peer_index = None;
             for p in 0..MAX_PEERS {
-                if p != local && self.endpoints[p] == Some(from) {
-                    peer_index = Some(p);
-                }
-            }
-            if let Some(p) = peer_index {
-                if let PendingStage::Waiting { peer, .. } = &mut self.stage {
-                    let _ = peer.receive(PeerId(p as u8), &bytes);
+                if self.endpoints[p] == Some(from) {
+                    if let PendingStage::Waiting { peer, .. } = &mut self.stage {
+                        peer.receive(PeerId(p as u8), &bytes);
+                    }
                 }
             }
         }
 
-        let mut outgoing = Vec::new();
         if let PendingStage::Waiting { peer, .. } = &mut self.stage {
             let mut gone = Vec::new();
             peer.update(&PlayerInputs::default(), &mut gone);
+            let mut outgoing = Vec::new();
             peer.drain_outgoing(&mut outgoing);
-            if peer.session.is_joined() {
-                self.joined = true;
+            for (to, bytes) in outgoing {
+                if let Some(endpoint) = self.endpoints[to.0 as usize] {
+                    self.wire.send(endpoint, bytes);
+                }
             }
         }
-        for (to, bytes) in outgoing {
-            let endpoint = self.endpoints[to.0 as usize].unwrap_or(self.host_addr);
-            let _ = self.socket.send_to(&bytes, endpoint);
-        }
+        self.wire.flush();
 
-        if self.updates >= JOIN_HANDSHAKE_TIMEOUT_TICKS {
-            return Err("join timed out".to_owned());
+        if self.wire.now() >= JOIN_HANDSHAKE_TIMEOUT_TICKS && !self.is_joined() {
+            return Err("the host didn't answer".to_owned());
         }
         Ok(())
     }
 
+    fn handle_control(&mut self, message: ControlMessage) -> Result<(), String> {
+        match message {
+            ControlMessage::JoinAccept { nonce, peer_id, incarnation, seed, profile, revision, peers } => {
+                if nonce != self.nonce || !matches!(self.stage, PendingStage::Requesting) {
+                    return Ok(());
+                }
+                if peer_id == COORDINATOR.0 || peer_id >= profile.peer_count {
+                    return Err("the host's answer made no sense".to_owned());
+                }
+                if revision >= self.revision {
+                    self.revision = revision;
+                    self.guests = peers;
+                }
+                set_guest_endpoints(&mut self.endpoints, peer_id as usize, &self.guests);
+                log_info(&format!("net: join accepted as peer {} (incarnation {}, seed {})", peer_id, incarnation, seed));
+                self.stage = PendingStage::Waiting { peer : NetPeer::join(profile.config(PeerId(peer_id), incarnation), seed), seed };
+            }
+            ControlMessage::JoinReject { nonce, reason } => {
+                if nonce == self.nonce {
+                    return Err(format!("join rejected: {}", reason));
+                }
+            }
+            ControlMessage::PeerTable { revision, peers } => {
+                if revision > self.revision {
+                    self.revision = revision;
+                    self.guests = peers;
+                    // Until we know which of them we are, it's kept for then.
+                    if let PendingStage::Waiting { peer, .. } = &self.stage {
+                        set_guest_endpoints(&mut self.endpoints, peer.local_peer().0 as usize, &self.guests);
+                    }
+                }
+            }
+            ControlMessage::SessionClosed { reason } => {
+                return Err(format!("session closed: {}", reason));
+            }
+            _ => {}
+        }
+        Ok(())
+    }
+
+    // The game, once it's joined.
     pub fn into_net(self) -> Result<NetGame, String> {
         match self.stage {
-            PendingStage::Waiting { peer, profile, seed, .. } => {
-                Ok(NetGame::from_guest(self.socket, peer, self.endpoints, self.control, profile, seed))
+            PendingStage::Waiting { peer, seed } => {
+                let args = NetArgs { local_peer : peer.local_peer().0 as usize, peers : Vec::new(), round : false, loopback : false };
+                let mut net = NetGame::create(peer, args, self.wire, true, self.endpoints, self.control, seed);
+                net.peer_table_revision = self.revision;
+                Ok(net)
             }
             PendingStage::Requesting => Err("join not accepted".to_owned()),
         }
     }
+
+    // Given up on. The host's told if it's let us in: it would wait for us.
+    pub fn cancel(mut self) -> PendingClose {
+        self.control.forget_endpoint(self.host_addr);
+        if let PendingStage::Waiting { peer, .. } = &self.stage {
+            let config = &peer.session.config;
+            let leave = ControlMessage::Leave { peer_id : config.local_peer.0, incarnation : config.local_incarnation };
+            self.control.send(&mut self.wire, self.host_addr, &leave);
+        }
+        PendingClose { wire : self.wire, control : self.control }
+    }
 }
 
-// Keeps the transport alive briefly after leaving, to resend Leave/SessionClosed until acked or timed out
-// (net_control's PENDING_TIMEOUT_TICKS after it was sent).
+// The wire kept a while after leaving, to say so again until it's answered (or it's been long enough:
+// net_control's PENDING_TIMEOUT_TICKS).
 pub struct PendingClose {
-    socket : UdpSocket,
+    wire : Wire,
     control : ControlState,
-    // Goes on from the game's: what's pending is timed by it.
-    tick : u64,
 }
 
 impl PendingClose {
-    // Tells the others this window's leaving (or if it's the host, that the game's over), unless the host already said
-    // it is.
-    pub fn from_net(mut net : NetGame) -> Option<Self> {
-        if !net.is_closed() {
-            net.send_leave();
-        }
-        match net.link {
-            Link::Udp(socket) => Some(Self { socket, control : net.control, tick : net.tick }),
-            Link::Loopback(_) => None,
-        }
+    // Tells the others this window's leaving (or if it's the host, that the game's over).
+    pub fn from_net(mut net : NetGame) -> Self {
+        net.send_leave();
+        Self { wire : net.wire, control : net.control }
     }
 
-    // True when done: everyone's acknowledged it, or it timed out.
+    // True when done.
     pub fn tick(&mut self) -> bool {
-        self.tick += 1;
-
-        let mut buffer = vec![0u8; 64 * 1024];
-        loop {
-            match self.socket.recv_from(&mut buffer) {
-                Ok((len, from)) => {
-                    // The game's own messages are for a session that's over: only acknowledgements matter.
-                    if buffer[..len].first() == Some(&CONTROL_TAG) {
-                        let received = self.control.receive(from, &buffer[..len]);
-                        if let Some(ack) = received.ack {
-                            net_control::send_ack(&self.socket, from, ack);
-                        }
-                    }
-                }
-                Err(e) if e.kind() == std::io::ErrorKind::ConnectionReset => continue,
-                Err(_) => break,
+        let mut arrived = Vec::new();
+        self.wire.receive(&mut arrived);
+        for (from, bytes) in arrived {
+            // The game's own messages are for a session that's over. Nor does anything control says matter now, but
+            // whoever says it wants it acknowledged.
+            if bytes.first() == Some(&CONTROL_TAG) {
+                self.control.receive(&mut self.wire, from, &bytes);
             }
         }
-
-        self.control.tick(&self.socket, self.tick);
+        self.control.tick(&mut self.wire);
+        self.wire.flush();
         !self.control.has_pending()
     }
 }

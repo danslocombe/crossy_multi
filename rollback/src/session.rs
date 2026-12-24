@@ -375,6 +375,11 @@ impl Session {
         }
     }
 
+    // The coordinator's: this peer said hello, and isn't in yet.
+    pub fn is_adding(&self, peer : PeerId) -> bool {
+        self.remotes[peer.0 as usize].adding
+    }
+
     // The coordinator asks for a present peer to be removed now, rather than waiting for the timeout.
     pub fn request_remove(&mut self, peer : PeerId) -> bool {
         if !self.joined || !self.is_coordinator() || self.removed {

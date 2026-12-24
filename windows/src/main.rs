@@ -81,6 +81,7 @@ mod water;
 mod net_control;
 mod net_game;
 mod net_loopback;
+mod net_wire;
 mod reactions;
 mod hop_drawing;
 mod river_life;
@@ -518,8 +519,8 @@ fn main() {
                     show_net_status = !show_net_status;
                 }
                 if !launch_args::PUBLISH && key_pressed(raylib_sys::KeyboardKey::KEY_F3) {
-                    if let Some(net) = client.session.game.net_mut() {
-                        net.next_lag_preset();
+                    if let Some(wire) = client.wire_mut() {
+                        wire.next_lag_preset();
                     }
                 }
                 // In captures (unlike the console's lines): a networked game's screenshots show how it was going.
@@ -585,6 +586,8 @@ fn main() {
 
             c_string_temp_allocator.assume_init_mut().clear();
         }
+
+        client.say_goodbye();
 
         if let Some(path) = launch_args.record_file.as_ref() {
             functional_test::write_recording(path, &seed, record_start, record_controllers, tick);

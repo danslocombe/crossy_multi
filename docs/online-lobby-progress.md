@@ -89,84 +89,41 @@ installs and replaces every game, telling a networked one's other machines). Thi
 - Existing `test_net.py` updated for `-c lobby` now leaving the session; `test_net` loopback suite
   passes (10 tests, 2 real-UDP skipped).
 
+## The lifecycle, and what tests it
+
+Checked on good, laggy and lossy links (up to 200ms and 30% loss) unless it says otherwise. The unit tests
+(`windows/src/net_game/tests.rs`) run up to five machines over real UDP in one process.
+
+| What | Tested by |
+|---|---|
+| The host gives each machine a slot (peer id) and an incarnation; a slot's reused, with the next incarnation, once its machine's gone | `machines_come_and_go_on_any_link` |
+| Several asking at once get a slot each; one asking twice (a request sent again) gets one | `machines_joining_at_once_get_their_own_slots` |
+| A full game says so, and lets the next in once someone's gone | `a_full_game_turns_machines_away_until_someone_goes` |
+| Giving up on a join at any point leaves nobody waiting | `a_join_given_up_on_leaves_nothing_behind` |
+| A machine leaving is let go at once; one that vanishes, after the timeout (5s) | the first, `a_machine_that_vanishes_is_removed_and_its_slot_reused` |
+| The host leaving ends it for everyone at once | `the_host_going_ends_it_for_everyone_on_any_link` |
+| Only the host can end it or say who's where | `strangers_and_guests_cannot_end_the_game` |
+| Hosting from any point of a game changes nothing about it until someone joins | `test_lifecycle.py`, `test_hosting_*` |
+| Leaving for a local lobby, then playing a local round | `test_lifecycle.py`, `test_leaving_a_networked_game_for_a_local_one` |
+| Two real windows: joining, and closing either one | `test_net.py`, `NetWindows` (`RT_NET=1`) |
+
+Going back to a local game is always to a new lobby: the host leaving doesn't keep its game going on its own.
+
 ## Gaps and remaining work
 
-### Missing automated coverage
-
-- No end-to-end loss/duplication/outage tests for the runtime control handshake. `ControlState` has
-  unit tests for round-trip/bad bytes/ack, and `NetGame` has one localhost happy-path test, but
-  `JoinAccept` loss/reorder, `PeerTable` loss, duplicate `JoinRequest`, full/reject/version
-  mismatch, and reservation expiry are not tested.
-- No test for a coordinator removing a
-  peer for a reason other than that peer's own Leave.
-- No test for joining/fast-rejoining while a removal is still in its roster lead, concurrent joiners,
-  or filling all `MAX_PEERS` slots and rejecting the next machine.
-- No test that a joiner doesn't react to frames before it joined (`Reactions::new` starts at the committed frame); no test that a
-  join into two different games with the same `SceneKey` replaces `SceneState` unconditionally.
-- No test for host promotion from title / mid-round / warmup / cooldown / winner / paused, or for
-  host `constant_hops` drawing after promotion.
-- No automated real-window runtime host/join test (`RT_NET` style) for `net_host` / `net_join`;
-  only the unit UDP test and the manual check above. The runtime commands are not yet used by
-  scripts or functional scenes.
-- No harness coverage for peer reuse/nonzero-start (direct `Session` tests only); the harness
-  `Scenario` still disallows a peer joining/leaving more than once and starts at frame 0.
-- No direct test that old-incarnation packets through `NetPeer` are dropped after a slot is reused
-  (covered at the `Session` level by the rejoin test only indirectly).
-
-### Behaviour / design gaps
-
-- **Control messages bypass fake network conditions.** `ControlState` sends and receives directly on
-  the UDP socket, not through `NetGame`'s fake delay/jitter/loss/outage path; `net_lag`/`net_loss`/
-  `net_outage` currently affect rollback frames only, not JoinRequest/JoinAccept/PeerTable/Leave/
-  SessionClosed. Handshake tests under fake loss/outage need either this hookup or a test transport.
-- **Transport is still concrete UDP.** `NetGame` and `net_control` carry `SocketAddr` directly and the
-  runtime path is UDP localhost/LAN only. The planned transport seam (opaque endpoint/route,
-  Steam lobby/Steam IDs, reliable control over Steam networking, disconnect events feeding prompt
-  leave) is not built. `net_host` advertises `127.0.0.1:<port>` by default; LAN needs an explicit
-  `advertise_addr`; there is no address discovery or NAT handling.
-- **Fast rejoin during removal lead:** a slot is reusable only once its current life is marked
-  removed; an immediate rejoin while the removal event is still queued either takes another free
-  slot or gets `JoinReject full`, not a queued add behind the removal. The plan allowed this as a
-  first-cut rule, but the UX should be reviewed.
-- **No removal notice for a peer removed by the coordinator for other reasons.** `Leave` is handled,
-  `SessionClosed` reaches dispatching guests, but the plan's "notice to a removed endpoint" case is
-  not implemented (currently only relevant to future kick/removal features).
-- **Console-only UI.** `net_host`/`net_join`/`net_leave` are dev console commands; there is no menu,
-  Steam overlay/lobby UI, or publish-build user path yet. Runtime lifecycle methods exist on
-  `Client`, but nothing triggers them from UI.
-- **Join command sequencing:** `-c "net_join ..." -c "net_bot on"` does not work yet because the
-  second command runs before the async join has installed `Game.net`; there is no command queue for
-  "after joined".
-- **`Client::start_net` duplicate path:** static `--net` startup still exists separately from runtime
-  host/join; it has not been rebuilt on the new primitives (intentional short-term compatibility,
-  but two paths to maintain).
-- **Online `goto_loby_seed` now leaves the session** rather than refusing; the old functional test
-  was updated to expect `net == null` and a local lobby. Pause-menu Lobby routes through
-  `goto_loby_seed` (leaves), which should be checked in UI behavior.
-- **`BigTextController` is fresh on join**: joining during winner/cooldown skips the historical
-  winner announcement/pinwheel (accepted as a first cut in the plan).
-- **Docs are stale:** `AGENTS.md`, `docs/rollback.md`, `docs/online-status.md` still describe the
-  old `--net`/`--net-peers` flow and don't mention runtime host/join/leave or the message version
-  bump; `docs/online-lobby.md` still says "not implemented yet".
-- **`rollback_harness` scenario model** needs updating if reuse and nonzero starts are to be soaked
-  through the harness rather than only direct unit tests.
-- `net_stop` only works for loopback; runtime UDP sessions have no equivalent test hook for killing a
-  remote peer.
-- **Closing the window doesn't tell anyone**: the others wait for the disconnect timeout (5s), then it's removed. Send
-  `Leave`/`SessionClosed` on the way out.
-- **Hosting again on the same port** can fail for up to 10s after leaving, while a guest that's gone hasn't answered
-  (`PendingClose` holds the socket).
-
-## Suggested next steps
-
-1. Extend tests: host disband/SessionClosed, handshake loss/duplicate/full/reject/version mismatch,
-   reaction skip during catch-up, host-promotion phases/constant_hops, and an automated two-process
-   runtime host/join test.
-2. Route runtime control traffic through the fake network conditions (or add a deterministic control
-   transport for tests), then test reliable leave/disband under loss.
-3. Add harness support for nonzero start frames and repeated join/leave on reused slots.
-4. Update process docs (`AGENTS.md`, `docs/rollback.md`, `docs/online-status.md`,
-   `docs/online-lobby.md`) and the progress doc as features settle.
-5. Begin the Steam transport/lobby seam: abstract endpoint/routing and control delivery, map Steam
-   lobby owner/members to peer IDs/incarnations, feed Steam disconnect/member-leave events into the
-   prompt-leave path, and expose the runtime lifecycle through the Steam UI.
+- **Console-only.** No menu, Steam overlay or publish-build way to host, join or leave.
+- **Steam.** The wire is where it goes: a `Link` for Steam's messages. Addresses are `SocketAddr` throughout
+  (`endpoints`, `PeerTable`), which a Steam id would have to replace or map to. A Steam lobby's owner and members become
+  peers, and a member leaving feeds `handle_leave`.
+- **Speed with three or more machines.** Guests talk to each other directly, so two guests who are each 60ms from the
+  host can be 120ms apart, and past about 130ms (8 frames, `max_prediction`) the game slows for everyone: about 80%
+  speed with three machines 60ms from the host, under half at 100ms with jitter. A longer prediction window, or input
+  delay, trades that for bigger corrections (`docs/next-steps.md`, decisions 4 and 5).
+- **LAN, with two guests on different PCs and one on the host's**: guests are told each other's address as the host sees
+  it, and the host sees a guest on its own PC at a local one. Steam won't have this.
+- **Not tested**: a joiner's window drawing the round it arrives in the middle of (scene, camera, no sounds from before
+  it), or a join landing while the menu or the title screen's up. The rollback harness doesn't do slot reuse or a start
+  part way through (the tests above do).
+- `-c "net_join ..." "net_bot on"`: the second runs before the join's landed, so it does nothing.
+- `Client::start_net` (`--net`) is still its own way in, for the tests and scripts.
+- Joining during the winner screen shows no winner announcement.
