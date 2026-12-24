@@ -67,5 +67,6 @@ pub mod events;
 pub mod skin;
 pub mod flies;
 pub mod config;
+pub mod blocks;
 
 pub use game::*;

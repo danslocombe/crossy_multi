@@ -4,6 +4,7 @@ use crate::player_id_map::PlayerIdMap;
 use crate::map::Map;
 use crate::game::*;
 use crate::skin::PlayerSkin;
+use crate::blocks::{ActiveBlockRegions, BlockPush, block_push_destination};
 
 
 // Everything about one player, for as long as they're in the game: a player who leaves takes it all with them.
@@ -154,6 +155,7 @@ pub struct StepContext<'a> {
     pub frame_id : u32,
     pub rules_state : &'a RulesState,
     pub player_states : &'a PlayerIdMap<PlayerState>,
+    pub blocks : &'a ActiveBlockRegions,
 }
 
 impl<'a> StepContext<'a> {
@@ -164,6 +166,11 @@ impl<'a> StepContext<'a> {
     // Whether a player's body is at pos (standing there or hopping there), but ignore_id's. Only Playing players'
     // bodies are on the board: the others are hidden and pass through everything.
     pub fn occupied(&self, pos : Pos, ignore_id : Option<PlayerId>) -> bool {
+        if let Pos::Coord(coord) = pos {
+            if self.blocks.block_id_at(coord).is_some() {
+                return true;
+            }
+        }
         for (id, player) in self.player_states.iter() {
             if Some(id) == ignore_id || player.play != PlayState::Playing {
                 continue;
@@ -233,9 +240,10 @@ impl PlayerState {
     // One tick for this player: finish or carry on a hop (sliding on along ice), then start a new one if it can and
     // there's an input. Returns the player after the tick, the push their move makes, if any (at most one: a push
     // is blocked if anything is behind the player pushed), and what move it started.
-    pub fn step(&self, ctx : &StepContext, input : Input, map : &Map) -> (Self, Option<Push>, MoveStart) {
+    pub fn step(&self, ctx : &StepContext, input : Input, map : &Map) -> (Self, Option<Push>, Option<BlockPush>, MoveStart) {
         let mut new = *self;
         let mut push = None;
+        let mut block_push = None;
         let mut start = MoveStart::Nothing;
         match new.move_state {
             MoveState::Stationary => {
@@ -260,9 +268,10 @@ impl PlayerState {
 
                         // Landed on ice: try and continue sliding
                         if let Some(sliding_input) = ice_slide_input(map, ctx.round_id(), self.pos, moving_state.target) {
-                            if let Some((moving_state, slide_push)) = new.try_move(sliding_input, ctx, map) {
+                            if let Some((moving_state, slide_push, slide_block_push)) = new.try_move(sliding_input, ctx, map) {
                                 new.move_state = MoveState::Moving(moving_state);
                                 push = slide_push;
+                                block_push = slide_block_push;
                                 start = MoveStart::Slide;
                             }
                         }
@@ -272,9 +281,10 @@ impl PlayerState {
         }
 
         if new.can_move() && input != Input::None {
-            if let Some((moving_state, move_push)) = new.try_move(input, ctx, map) {
+            if let Some((moving_state, move_push, move_block_push)) = new.try_move(input, ctx, map) {
                 new.move_state = MoveState::Moving(moving_state);
                 push = move_push;
+                block_push = move_block_push;
                 start = MoveStart::Hop;
             }
         }
@@ -293,7 +303,7 @@ impl PlayerState {
             new.facing = input;
         }
 
-        (new, push, start)
+        (new, push, block_push, start)
     }
 
     // Where a push in dir moves this player, if it can: one tile on from where they are, or from where they're
@@ -331,10 +341,23 @@ impl PlayerState {
         }
     }
 
-    fn try_move(&self, input : Input, ctx : &StepContext, map : &Map) -> Option<(MovingState, Option<Push>)> {
+    fn try_move(&self, input : Input, ctx : &StepContext, map : &Map) -> Option<(MovingState, Option<Push>, Option<BlockPush>)> {
         let mut push_info = PushInfo::empty_at_frame(ctx.frame_id);
         let mut push = None;
+        let mut block_push = None;
         let new_pos = map.try_apply_input(ctx.frame_id, ctx.rules_state, &self.pos, input)?;
+
+        // A block in the way: try to push it one tile in the hop direction. The block occupies the tile the player
+        // is hopping into, so there's no player push on this move.
+        if let Pos::Coord(coord) = new_pos {
+            if let Some((block_id, block)) = ctx.blocks.block_at(coord) {
+                let destination = block_push_destination(
+                    block_id, block, input, self.id, ctx.frame_id, ctx.rules_state,
+                    ctx.player_states, ctx.blocks, map)?;
+                block_push = Some(BlockPush { id : block_id, by : self.id, destination });
+                return Some((MovingState::with_push(new_pos, push_info), None, block_push));
+            }
+        }
 
         for (id, other_player) in ctx.player_states.iter() {
             // Skip over self and players not in the round.
@@ -365,7 +388,7 @@ impl PlayerState {
             }
         }
 
-        Some((MovingState::with_push(new_pos, push_info), push))
+        Some((MovingState::with_push(new_pos, push_info), push, block_push))
     }
 
     fn try_move_player_initial(

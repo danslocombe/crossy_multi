@@ -297,6 +297,8 @@ pub struct GameState {
     pub player_states: PlayerIdMap<PlayerState>,
     pub rules_state : RulesState,
     pub player_inputs: PlayerInputs,
+    // The active block regions around the screen (blocks.rs); dropped when offscreen.
+    pub blocks : crate::blocks::ActiveBlockRegions,
 }
 
 impl GameState {
@@ -306,6 +308,7 @@ impl GameState {
             player_states: PlayerIdMap::new(),
             rules_state: RulesState::new(config),
             player_inputs: PlayerInputs::new(),
+            blocks : crate::blocks::ActiveBlockRegions::new(),
         }
     }
 
@@ -395,6 +398,11 @@ impl GameState {
     fn simulate_mut(&mut self, player_inputs: Option<PlayerInputs>, map : &crate::map::Map, events : &mut Vec<Event>) {
         self.frame_id += 1;
 
+        // Blocks: sync the active regions to the simulation's screen/round, then advance blocks already moving
+        // before players step (a push started this tick isn't shortened by this tick).
+        self.blocks.sync_to_band(map, &self.rules_state);
+        self.blocks.tick_moving();
+
         self.player_inputs = player_inputs.unwrap_or_default();
         self.join_and_leave(events);
 
@@ -406,13 +414,19 @@ impl GameState {
             let player_input = self.player_inputs.get(id);
 
             // We can safely unwrap as we are iterating over valid_ids()
-            let (stepped, push, start) = self.player_states.get(id).unwrap().step(&self.step_context(), player_input, map);
+            let (stepped, push, block_push, start) = self.player_states.get(id).unwrap().step(&self.step_context(), player_input, map);
             self.set_player_state(id, stepped);
             if let MoveState::Moving(moving) = &stepped.move_state {
                 match start {
                     MoveStart::Hop => events.push(Event::Hop { player : id, from : stepped.pos, to : moving.target, pushing : moving.push_info.pushing }),
                     MoveStart::Slide => events.push(Event::Slide { player : id, from : stepped.pos, to : moving.target }),
                     MoveStart::Nothing => {},
+                }
+            }
+
+            if let Some(block_push) = block_push {
+                if let Some(from) = self.blocks.start_push(block_push.id, block_push.destination) {
+                    events.push(Event::BlockPushed { block : block_push.id, by : block_push.by, from, to : block_push.destination });
                 }
             }
 
@@ -429,6 +443,9 @@ impl GameState {
         }
 
         self.rules_state = self.rules_state.tick(self.frame_id, &mut self.player_states, map, events);
+
+        // A round change can change the round id or the screen band: sync the new round's regions (and drop old).
+        self.blocks.sync_to_band(map, &self.rules_state);
     }
 
     fn join_and_leave(&mut self, events : &mut Vec<Event>) {
@@ -484,6 +501,11 @@ impl GameState {
     }
 
     fn tile_taken(&self, pos : Pos) -> bool {
+        if let Pos::Coord(coord) = pos {
+            if self.blocks.block_id_at(coord).is_some() {
+                return true;
+            }
+        }
         for (_, player) in self.player_states.iter() {
             if player.pos == pos {
                 return true;
@@ -497,12 +519,13 @@ impl GameState {
         false
     }
 
-    // What a player's step reads from this state: its time, rules and players.
+    // What a player's step reads from this state: its time, rules, players and blocks.
     pub fn step_context(&self) -> StepContext<'_> {
         StepContext {
             frame_id : self.frame_id,
             rules_state : &self.rules_state,
             player_states : &self.player_states,
+            blocks : &self.blocks,
         }
     }
 }
@@ -539,6 +562,7 @@ mod tests {
             player_states,
             player_inputs: PlayerInputs::default(),
             rules_state : RulesState::new(Default::default()),
+            blocks : crate::blocks::ActiveBlockRegions::new(),
         }
     }
 

@@ -61,6 +61,7 @@ fn ice_section_crossable(map : &Map, y_top : i32, y_bottom : i32) -> bool {
         round_id : 1,
     });
     let others = PlayerIdMap::new();
+    let blocks = crate::blocks::ActiveBlockRegions::new();
 
     let entry_y = y_bottom + 1;
     let exit_y = y_top - 1;
@@ -79,7 +80,7 @@ fn ice_section_crossable(map : &Map, y_top : i32, y_bottom : i32) -> bool {
             let mut player = PlayerState::new(PlayerId(1), Pos::Coord(from));
             let mut input = dir;
             for t in 1..400u32 {
-                let ctx = StepContext { frame_id : t, rules_state : &rules_state, player_states : &others };
+                let ctx = StepContext { frame_id : t, rules_state : &rules_state, player_states : &others, blocks : &blocks };
                 player = player.step(&ctx, input, map).0;
                 input = Input::None;
                 if player.can_move() {

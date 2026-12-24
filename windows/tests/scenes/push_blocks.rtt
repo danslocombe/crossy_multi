@@ -1,0 +1,7 @@
+# Lobby pushable blocks: p1 joins, walks to the left pen and pushes a block to the region's edge.
+seed push1
+ticks 400
+controllers 1
+start lobby
+mark pushed on block_push
+p1 9w10a10a10a10a10a10a10s10s10s10s10a10a10a10a

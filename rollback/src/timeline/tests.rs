@@ -3,6 +3,7 @@ use crossy_multi_core::crossy_ruleset::GameConfig;
 use crossy_multi_core::{CoordPos, Input};
 use crate::checksum::checksum;
 use crossy_multi_core::events::Event;
+use crossy_multi_core::blocks::BlockId;
 use crossy_multi_core::{PlayerId, Pos};
 
 const SEED : u32 = 99;
@@ -177,4 +178,28 @@ fn a_shown_state_keeps_nothing_before_it() {
     assert_eq!(timeline.top_frame(), 30);
     assert!(timeline.state_at(29).is_none());
     assert!(timeline.events_at(30).is_none());
+}
+
+
+// A hop that pushes a block is derived state too: correcting the input that pushed it replays the push out again.
+#[test]
+fn correcting_a_hop_into_a_block_replays_the_push() {
+    let mut state = GameState::new(GameConfig::default());
+    state = state.add_player(PlayerId(0), Pos::new_coord(4, 10));
+    let mut timeline = Timeline::new(state.clone(), Map::new(0), 8);
+    let mut down = PlayerInputs::new();
+    down.set(PlayerId(0), Input::Down);
+
+    let block_id = BlockId { round_id : 0, region_index : 0, slot : 0 };
+    timeline.tick(down);
+    assert!(timeline.top_state().blocks.block(block_id).unwrap().is_moving());
+
+    timeline.correct_inputs(1, &PlayerInputs::default());
+    assert!(timeline.replay() >= 1);
+
+    let mut reference = Sim::new(state, Map::new(0));
+    reference.tick(PlayerInputs::default());
+    assert_eq!(checksum(timeline.top_state()), checksum(&reference.state));
+    assert_eq!(timeline.top_state().blocks.block(block_id).unwrap().pos, CoordPos::new(4, 11));
+    assert!(!timeline.top_state().blocks.block(block_id).unwrap().is_moving());
 }

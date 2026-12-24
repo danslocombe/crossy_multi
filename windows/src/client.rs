@@ -1459,6 +1459,29 @@ DISCONNECTED",
         }
     }}
 
+    // Pushable blocks (core's blocks.rs), from the view: a placeholder block sprite at the tile, sliding between
+    // tiles while moving. No client state.
+    unsafe fn draw_blocks(&self) { unsafe {
+        use crossy_multi_core::blocks::{BlockMoveState, BLOCK_PUSH_TICKS};
+        let view = self.view();
+        for region in view.blocks.regions.iter() {
+            let Some(region) = region else {
+                continue;
+            };
+            for slot in 0..region.block_count as usize {
+                let block = region.blocks[slot];
+                let mut x = block.pos.x as f32;
+                let mut y = block.pos.y as f32;
+                if let BlockMoveState::Moving { remaining_ticks, target } = block.move_state {
+                    let t = 1.0 - (remaining_ticks.min(BLOCK_PUSH_TICKS) as f32 / BLOCK_PUSH_TICKS as f32);
+                    x += (target.x - block.pos.x) as f32 * t;
+                    y += (target.y - block.pos.y) as f32 * t;
+                }
+                sprites::draw("block", 0, x * 8.0, y * 8.0);
+            }
+        }
+    }}
+
     // Entities in depth order, with the grass in front of players (GrassField::front_depths) among them. With
     // occlude (main pass), a player on a river's bottom row is clipped at the river's bottom edge, so the near bank
     // hides what of them reaches past it (their shadow, their feet if the drop is big), as it hides the bottom of the
@@ -1643,6 +1666,7 @@ DISCONNECTED",
         self.gfx.water.draw_surface(&self.scene.world.water, &surface_blocks, self.ui.visual_effects.t as f32);
         self.scene.world.river_life.draw_on_surface();
         self.draw_floating(screen_y);
+        self.draw_blocks();
 
         if let CrossyRulesetFST::Lobby { raft_pos, .. } = &committed.rules_state.fst {
             let players_in_ready_zone = view.player_states.iter().filter(|(_, x)| crossy_multi_core::crossy_ruleset::player_in_lobby_ready_zone(x)).count();

@@ -277,6 +277,15 @@ struct PlayerSnapshot {
     facing_left: bool,
 }
 
+#[derive(Clone, PartialEq)]
+struct BlockSnapshot {
+    round_id: u8,
+    region_index: u16,
+    slot: u8,
+    pos: (i32, i32),
+    moving_to: Option<(i32, i32)>,
+}
+
 #[derive(Clone)]
 struct Snapshot {
     state: &'static str,
@@ -285,6 +294,8 @@ struct Snapshot {
     title: bool,
     // One per controller, None if it has no player.
     players: Vec<Option<PlayerSnapshot>>,
+    // Active pushable blocks (core's blocks.rs).
+    blocks: Vec<BlockSnapshot>,
     corpses: usize,
     // The crowd in the stands (PropController: made for each round).
     spectators: usize,
@@ -673,12 +684,34 @@ fn take_snapshot(client: &Client, controllers: usize) -> Snapshot {
         players.push(player);
     }
 
+    let mut blocks = Vec::new();
+    for region in view.blocks.regions.iter() {
+        let Some(region) = region else {
+            continue;
+        };
+        for slot in 0..region.block_count as usize {
+            let block = region.blocks[slot];
+            let mut moving_to = None;
+            if let crossy_multi_core::blocks::BlockMoveState::Moving { target, .. } = block.move_state {
+                moving_to = Some((target.x, target.y));
+            }
+            blocks.push(BlockSnapshot {
+                round_id: region.round_id,
+                region_index: region.region_index,
+                slot: slot as u8,
+                pos: (block.pos.x, block.pos.y),
+                moving_to,
+            });
+        }
+    }
+
     Snapshot {
         state: state_name(fst),
         round: fst.get_round_id(),
         screen_y: fst.get_screen_y(),
         title: client.title_screen.is_some(),
         players,
+        blocks,
         corpses: client.scene.world.entities.corpses.inner.len(),
         spectators: client.scene.world.entities.spectators.inner.len(),
         crowns: client.scene.world.entities.crowns.inner.len(),
@@ -762,6 +795,10 @@ fn event_json(event: &Event, tick: i64, client: &Client, controllers: usize, pre
         Event::Pushed { player, by, .. } => {
             let controller = event_controller(client, controllers, prev, *player)?;
             Some(json!({ "tick": tick, "type": "push", "controller": controller, "by": event_controller(client, controllers, prev, *by) }))
+        }
+        Event::BlockPushed { block, by, from, to } => {
+            let controller = event_controller(client, controllers, prev, *by);
+            Some(json!({ "tick": tick, "type": "block_push", "by": controller, "block": [block.round_id, block.region_index, block.slot], "from": [from.x, from.y], "to": [to.x, to.y] }))
         }
         Event::Death { player, cause } => {
             let controller = event_controller(client, controllers, prev, *player)?;
@@ -887,6 +924,17 @@ fn snapshot_json(tick: i64, s: &Snapshot) -> Value {
         }
     }
 
+    let mut blocks = Vec::new();
+    for b in s.blocks.iter() {
+        blocks.push(json!({
+            "round": b.round_id,
+            "region": b.region_index,
+            "slot": b.slot,
+            "pos": [b.pos.0, b.pos.1],
+            "moving_to": pos_json(b.moving_to),
+        }));
+    }
+
     json!({
         "tick": tick,
         "state": s.state,
@@ -894,6 +942,7 @@ fn snapshot_json(tick: i64, s: &Snapshot) -> Value {
         "screen_y": s.screen_y,
         "title": s.title,
         "players": players,
+        "blocks": blocks,
         "corpses": s.corpses,
         "spectators": s.spectators,
         "crowns": s.crowns,

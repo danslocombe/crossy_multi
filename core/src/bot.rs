@@ -1397,8 +1397,9 @@ fn step_tick(world : &World, node : &Node, input : Input, stepped_ticks : &mut u
         frame_id,
         rules_state,
         player_states : &world.state.player_states,
+        blocks : &world.state.blocks,
     };
-    let (stepped, push, _) = next.player.step(&ctx, input, world.map);
+    let (stepped, push, _block_push, _) = next.player.step(&ctx, input, world.map);
     next.player = stepped;
     if let Some(push) = push {
         if !next.killed && world.params.kill_reward > 0 && push_kills(world, &push, &ctx, next.t, next.screen_y, stepped_ticks) {
@@ -1536,6 +1537,7 @@ fn push_kills(world : &World, push : &crate::player::Push, ctx : &StepContext, t
             frame_id : tick_frame(world, t),
             rules_state,
             player_states : &world.state.player_states,
+            blocks : &world.state.blocks,
         };
         victim = victim.step(&ctx, Input::None, world.map).0;
     }

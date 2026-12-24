@@ -20,6 +20,7 @@ use bushes::BushDescr;
 
 use crate::crossy_ruleset::{CrossyRulesetFST, RulesState};
 use crate::game::CoordPos;
+use crate::blocks::{BlockRegionBounds, MAX_BLOCKS_PER_REGION};
 use crate::SCREEN_SIZE;
 use crate::{Pos, PreciseCoords, Input};
 
@@ -111,6 +112,16 @@ struct MapRow {
     obstacles : RowObstacles,
 }
 
+// A static block region in a round's map (blocks.rs): where its blocks may move, and where they start. A region is
+// its own thing, not a RowType: it spans rows and can overlay lobby rows, path rows, or a biome section.
+#[derive(Debug, Clone, Copy)]
+pub struct BlockRegionDef {
+    pub index : u16,
+    pub bounds : BlockRegionBounds,
+    pub initial_blocks : [CoordPos; MAX_BLOCKS_PER_REGION],
+    pub block_count : u8,
+}
+
 #[derive(Debug, Clone)]
 struct MapRound {
     seed : u32,
@@ -118,6 +129,8 @@ struct MapRound {
     gen_state_wall_width : i32,
     // Indexed by row id: rows[0] is the bottom of the level (y = 20), each next one a row further up.
     rows : Vec<MapRow>,
+    // Static regions for pushable blocks, in the order generators registered them.
+    block_regions : Vec<BlockRegionDef>,
 }
 
 #[derive(Clone, Debug)]
@@ -172,6 +185,45 @@ impl Map {
 
     pub fn get_seed(&self) -> u32 {
         self.seed
+    }
+
+    // The static block regions of a round, or an empty slice if the round hasn't been generated (or has none).
+    pub fn block_regions(&self, round_id : u8) -> &[BlockRegionDef] {
+        match self.round(round_id) {
+            Some(map_round) => &map_round.block_regions,
+            None => &[],
+        }
+    }
+
+    pub fn block_region(&self, round_id : u8, index : u16) -> Option<&BlockRegionDef> {
+        for def in self.block_regions(round_id).iter() {
+            if def.index == index {
+                return Some(def);
+            }
+        }
+        None
+    }
+
+    // Whether a tile is solid for a block push: the map's rows, without Map::solid's dev invincible bypass.
+    pub fn block_solid(&self, frame_id : u32, rule_state : &RulesState, pos : CoordPos) -> bool {
+        if pos.x < 0 || pos.x >= SCREEN_SIZE {
+            return true;
+        }
+        if pos.y >= SCREEN_SIZE {
+            return true;
+        }
+
+        let round_id = rule_state.fst.get_round_id();
+        if let Some(map_round) = self.round(round_id) {
+            if map_round.seed == 0 && pos.y < 0 {
+                return true;
+            }
+        }
+
+        match self.map_row(round_id, pos.y) {
+            Some(map_row) => map_row.row.solid(frame_id, rule_state, pos),
+            None => true,
+        }
     }
 
     // Generates round_id (and any rounds before it) up to GENERATE_AHEAD_ROWS above screen_y. Rows only depend on
@@ -447,6 +499,7 @@ impl MapRound {
             round_id,
             gen_state_wall_width : 0,
             rows : Vec::with_capacity(256),
+            block_regions : Vec::new(),
         };
 
         if (round_id == 0) {
@@ -466,6 +519,7 @@ impl MapRound {
             round_id : ARENA_ROUND_ID,
             gen_state_wall_width : 0,
             rows : Vec::with_capacity(64),
+            block_regions : Vec::new(),
         };
         round.generate_arena(layout);
         round
@@ -513,6 +567,19 @@ impl MapRound {
         self.push_row(RowType::Lobby, RowObstacles::None);
         self.push_row(RowType::Lobby, RowObstacles::None);
         self.push_row(RowType::LobbyRiverBankLower, RowObstacles::None);
+
+        // The prototype's lobby block pen: lower-left corner of LobbyMain, open ground away from the join spawn
+        // square, outfit switchers and the lobby line (y 11, x 6 to 13 for a full game).
+        let mut initial_blocks = [CoordPos::new(0, 0); MAX_BLOCKS_PER_REGION];
+        initial_blocks[0] = CoordPos::new(4, 11);
+        initial_blocks[1] = CoordPos::new(5, 12);
+        let index = self.block_regions.len() as u16;
+        self.block_regions.push(BlockRegionDef {
+            index,
+            bounds : BlockRegionBounds { x_min : 2, x_max_exclusive : 6, y_min : 10, y_max_exclusive : 14 },
+            initial_blocks,
+            block_count : 2,
+        });
     }
 
     // The flies arena: its layout (arena.rs), a row of the map for each of its rows: walls and floor, or river.

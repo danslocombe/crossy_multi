@@ -1,5 +1,6 @@
 use crate::game::{CoordPos, PlayerId, Pos};
 use crate::skin::PlayerSkin;
+use crate::blocks::BlockId;
 
 // What happened in a tick: an output of the simulation next to the new state (Sim::events, GameState::simulate_events),
 // for the client's effects (windows/src/reactions.rs), the rollback harness and the functional tests' JSON.
@@ -17,6 +18,8 @@ pub enum Event {
     Slide { player : PlayerId, from : Pos, to : Pos },
     // A player is pushed towards `to` by another's hop.
     Pushed { player : PlayerId, by : PlayerId, from : Pos, to : Pos },
+    // A player's hop push starts pushing a block from `from` towards `to` (blocks.rs).
+    BlockPushed { block : BlockId, by : PlayerId, from : CoordPos, to : CoordPos },
     Death { player : PlayerId, cause : DeathCause },
     // A player joins the game (in a round they're out of it until the next).
     Joined { player : PlayerId },
