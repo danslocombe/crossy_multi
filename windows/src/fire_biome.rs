@@ -4,8 +4,8 @@
 // - path (Floor): pale Cotswold flagstones where blocks can be pushed;
 // - bed (NoBlock): dark tilled vegetable beds, walkable but blocks can't be pushed onto them;
 // - wall: hedgerow with chicken wire and timber posts;
-// - fire (Lava): a recessed trench of animated red/orange/yellow flames, bridged by a pushed teal iron crate;
-// - block/bridge: weathered allotment-teal painted iron crates.
+// - fire (Lava): a recessed trench of animated red/orange/yellow flames, smothered by a pushed compost sack;
+// - block/bridge: a plump hessian compost sack (and flattened compost/sack bridge when it lands in the trench).
 // Everything here reads-only; animation comes from the tick passed in from the client.
 
 use fields_iter::FieldsInspect;
@@ -13,7 +13,7 @@ use raylib_sys::Color;
 use std::mem::MaybeUninit;
 
 use crate::config_types::ConfigColor;
-use crate::{lerp_color_rgba, BEIGE, BLACK, BROWN, DARKGREY, GREEN_TREE, RED};
+use crate::{lerp_color_rgba, BEIGE, BROWN, DARKGREY, GREEN_TREE, RED};
 
 #[derive(Debug, Default, FieldsInspect)]
 pub struct FireBiomeColorsConfig {
@@ -29,12 +29,12 @@ pub struct FireBiomeColorsConfig {
     pub wall_light: ConfigColor,
     pub wall_dark: ConfigColor,
 
-    // Pushable teal iron crate.
+    // Pushable hessian compost sack.
     pub block_base: ConfigColor,
     pub block_light: ConfigColor,
     pub block_dark: ConfigColor,
 
-    // Sunken bridge plate.
+    // Smothered compost bridge after the sack lands.
     pub bridge_base: ConfigColor,
     pub bridge_light: ConfigColor,
     pub bridge_ember: ConfigColor,
@@ -156,24 +156,43 @@ pub unsafe fn draw_fire_tile(px: i32, py: i32, col: i32, row: i32, tick: i32, to
     }
 }
 
-// Weathered allotment-teal painted iron tool-crate: crisp 1px dark outline, flat lid, handle and rivets. Reads as
-// heavy metal that can be pushed in front of the fire.
+// Plump hessian compost sack: a tied neck, bulging burlap body, dark outline, pale side highlight and a small
+// green sprout label. Lighter/warmer than the teal crate but still clearly outlined against path and beds.
 pub unsafe fn draw_block(px: i32, py: i32, cfg: &FireBiomeColorsConfig) {
     unsafe {
-        // Crisp 1px dark outline.
-        raylib_sys::DrawRectangle(px, py, 8, 8, *cfg.block_dark);
-        // Inner body.
-        raylib_sys::DrawRectangle(px + 1, py + 1, 6, 6, *cfg.block_base);
-        // Top highlight bevel only: a clean flat metal lid.
-        raylib_sys::DrawRectangle(px + 1, py + 1, 6, 1, *cfg.block_light);
-        // Lid handle.
-        raylib_sys::DrawRectangle(px + 3, py + 3, 2, 1, *cfg.block_dark);
-        // Lower body shadow.
-        raylib_sys::DrawRectangle(px + 1, py + 6, 6, 1, lerp_color_rgba(*cfg.block_base, BLACK, 0.30));
+        let dark = *cfg.block_dark;
+        let base = *cfg.block_base;
+        let light = *cfg.block_light;
+
+        // Dark silhouette: gathered neck at the top, rounded body below.
+        raylib_sys::DrawRectangle(px + 2, py, 4, 1, dark);
+        raylib_sys::DrawRectangle(px + 1, py + 1, 6, 1, dark);
+        raylib_sys::DrawRectangle(px, py + 2, 8, 5, dark);
+        raylib_sys::DrawRectangle(px + 1, py + 7, 6, 1, dark);
+
+        // Burlap body.
+        raylib_sys::DrawRectangle(px + 2, py + 1, 4, 1, base);
+        raylib_sys::DrawRectangle(px + 1, py + 2, 6, 5, base);
+
+        // Tie round the gathered neck.
+        raylib_sys::DrawRectangle(px + 2, py + 1, 1, 1, dark);
+        raylib_sys::DrawRectangle(px + 5, py + 1, 1, 1, dark);
+        raylib_sys::DrawRectangle(px + 3, py + 1, 1, 1, light);
+
+        // Pale highlight down the left edge and a gentle crease on the right.
+        raylib_sys::DrawRectangle(px + 1, py + 2, 1, 4, light);
+        let crease = lerp_color_rgba(base, dark, 0.30);
+        raylib_sys::DrawRectangle(px + 6, py + 3, 1, 2, crease);
+        raylib_sys::DrawRectangle(px + 5, py + 6, 1, 1, crease);
+
+        // Printed sprout label: a small green leaf on the sack.
+        raylib_sys::DrawRectangle(px + 3, py + 4, 2, 2, *cfg.veg_green);
+        raylib_sys::DrawRectangle(px + 4, py + 4, 1, 1, *cfg.veg_light);
     }
 }
 
-// A pushed block that has smothered a fire tile into a crossing: sunken teal iron plate with a pulsing ember seam.
+// A compost sack pushed onto a flame: the sack flattens and its compost smothers the fire into a crossing, with a
+// dim ember seam around the edge and the hessian flap still showing.
 pub unsafe fn draw_bridge(px: i32, py: i32, tick: i32, cfg: &FireBiomeColorsConfig) {
     unsafe {
         let pulse = 0.7 + 0.3 * (tick as f32 * 0.14 + px as f32 * 0.2).sin();
@@ -181,8 +200,10 @@ pub unsafe fn draw_bridge(px: i32, py: i32, tick: i32, cfg: &FireBiomeColorsConf
         raylib_sys::DrawRectangle(px, py, 8, 8, seam);
         raylib_sys::DrawRectangle(px + 1, py + 1, 6, 6, *cfg.block_dark);
         raylib_sys::DrawRectangle(px + 1, py + 1, 6, 5, *cfg.bridge_base);
+        // Flattened hessian sack flap and folds.
         raylib_sys::DrawRectangle(px + 2, py + 1, 4, 1, *cfg.bridge_light);
-        raylib_sys::DrawRectangle(px + 2, py + 4, 4, 1, *cfg.bridge_light);
+        raylib_sys::DrawRectangle(px + 1, py + 4, 2, 1, *cfg.bridge_light);
+        raylib_sys::DrawRectangle(px + 5, py + 3, 1, 2, *cfg.bridge_light);
     }
 }
 

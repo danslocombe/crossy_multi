@@ -132,3 +132,5 @@ Cleaner basis after review (`gemini_response7.txt`): flat path/bed checkerboards
 hedgerows with merged bottom faces, sparse muted crop/runner-bean props, and a layered fire tile
 with proper heat hierarchy. Effects pass (smoke/heat field, bloom, extinguish puff on pushing a
 crate onto a flame) is next.
+
+Block/bridge art changed from the teal iron crate to a plump hessian compost sack with a green sprout label; the bridge is the flattened smothered compost/sack crossing.
