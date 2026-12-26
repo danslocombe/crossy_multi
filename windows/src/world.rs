@@ -7,6 +7,7 @@ use crossy_multi_core::crossy_ruleset::SceneKey;
 
 use crate::entities::{EntityManager, PropController};
 use crate::fire_biome::FireBiomeFoliage;
+use crate::fire_air::FireBiomeAirState;
 use crate::grass::GrassField;
 use crate::river_life::RiverLife;
 use crate::road_air::RoadAirState;
@@ -21,6 +22,7 @@ pub struct SceneWorld {
     pub river_life: RiverLife,
     pub grass: GrassField,
     pub fire_biome_foliage: FireBiomeFoliage,
+    pub fire_air: FireBiomeAirState,
     pub wear: Wear,
     pub snow: SnowState,
     pub road_air: RoadAirState,
@@ -35,6 +37,7 @@ impl SceneWorld {
             river_life: RiverLife::new(),
             grass: GrassField::new(),
             fire_biome_foliage: FireBiomeFoliage::new(),
+            fire_air: FireBiomeAirState::new(),
             wear: Wear::new(),
             snow: SnowState::new(),
             road_air: RoadAirState::new(),

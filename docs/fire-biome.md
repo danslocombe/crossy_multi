@@ -188,3 +188,20 @@ built on the same `GrassStalk` / `RopeWorld` setup as the grass and riverbed wee
   small muted red flower and green pod pixels.
 - Rows are created when visible and dropped offscreen like `GrassField`; drawn behind entities (after
   ground, before players). Static prop paths for fire biome were removed from `entities.rs` / `entities.ini`.
+
+## Fire air fluid sim
+
+Added a row-band fluid sim over visible fire stages (`windows/src/fire_air.rs`) sharing the solver, field
+textures and shaders with road air via new `windows/src/air_field.rs`:
+
+- `AirField`: velocity, scalar (road fumes / fire smoke), temperature, pressure and stable-fluids step
+  (buoyancy, vorticity, velocity self-advection, pressure projection, scalar/temperature advection, damping),
+  plus world-rectangle cell queries/drag/add/drag_round/push_out.
+- `AirRenderer` / `HazeShader` / `FumesShader`: shared field textures and shader uniforms for `road_air.fs` and
+  `heat_haze.fs`; road air and fire air each own an `AirRenderer` (shaders + ground target).
+- `FireBiomeAirState` keeps one `AirField` per visible contiguous `BlockStage` run, with `rows_above`/`rows_below`
+  air margins; it is made when the stage comes on screen and dropped when it leaves. Unbridged `Lava` cells emit
+  smoke/heat per tick (`is_bridged` stops them after a block bridges the tile); rolling wind, buoyancy, vorticity,
+  player hop drag and landing push mirror road air. Smoke draws in bands before entities and heat shimmers the
+  ground over the fire stage rows via `Client::draw_heat_prepass`.
+- Config: `[FireBiomeAirConfig]` in `effects.ini`.

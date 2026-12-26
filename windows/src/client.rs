@@ -723,6 +723,7 @@ impl Client {
             let _b = crate::timed_block!("GrassTick");
             self.scene.world.grass.tick(self.session.game.map(), view.get_round_id(), self.session.camera.y as i32 / 8, &self.scene.world.entities.players.inner, &self.scene.world.entities.cars.inner);
             self.scene.world.fire_biome_foliage.tick(self.session.game.map(), view.get_round_id(), self.session.camera.y as i32 / 8, &self.scene.world.entities.players.inner);
+            self.scene.world.fire_air.tick(self.session.game.map(), view, self.session.camera.y as i32 / 8, &self.scene.world.entities.players.inner);
         }
         {
             let _b = crate::timed_block!("WearTick");
@@ -828,18 +829,26 @@ impl Client {
         self.scene.world.fire_biome_foliage.draw();
     }}
 
-    // The ground into the road air's target, before the main pass, which draws it back bent by the hot air over the
-    // roads (RoadAir::draw_haze). Nothing if no road is on screen.
+    // The ground into the air targets, before the main pass, which draws it back bent by the hot air over roads and
+    // fire biomes (RoadAir::draw_haze / FireBiomeAir::draw_haze). Nothing if neither is on screen.
     pub unsafe fn draw_heat_prepass(&self) { unsafe {
-        if !self.gfx.road_air.active(&self.scene.world.road_air) {
-            return;
+        let screen_y = self.session.camera.y as i32 / 8;
+        if self.gfx.road_air.active(&self.scene.world.road_air) {
+            raylib_sys::BeginTextureMode(self.gfx.road_air.ground_target());
+            raylib_sys::ClearBackground(BLACK);
+            raylib_sys::BeginMode2D(self.session.camera.to_raylib());
+            self.draw_ground(screen_y);
+            raylib_sys::EndMode2D();
+            raylib_sys::EndTextureMode();
         }
-        raylib_sys::BeginTextureMode(self.gfx.road_air.ground_target());
-        raylib_sys::ClearBackground(BLACK);
-        raylib_sys::BeginMode2D(self.session.camera.to_raylib());
-        self.draw_ground(self.session.camera.y as i32 / 8);
-        raylib_sys::EndMode2D();
-        raylib_sys::EndTextureMode();
+        if self.gfx.fire_air.active(&self.scene.world.fire_air) {
+            raylib_sys::BeginTextureMode(self.gfx.fire_air.ground_target());
+            raylib_sys::ClearBackground(BLACK);
+            raylib_sys::BeginMode2D(self.session.camera.to_raylib());
+            self.draw_ground(screen_y);
+            raylib_sys::EndMode2D();
+            raylib_sys::EndTextureMode();
+        }
     }}
 
     // Things that glow into the bloom light target (bloom.rs), blurred, before the main pass.
@@ -879,7 +888,6 @@ impl Client {
             }
 
             if cfg.fire_glow_opacity > 0.0 {
-                use crossy_multi_core::blocks::BlockMoveState;
                 use crossy_multi_core::map::block_stage::BlockStageCell;
                 let view = self.view();
                 let screen_y = self.session.camera.y as i32 / 8;
@@ -888,22 +896,7 @@ impl Client {
                 for row in &rows {
                     if let RowType::BlockStage(descr) = &row.row.row_type {
                         for x in 0..20 {
-                            if descr.cells.cell(x) != BlockStageCell::Lava {
-                                continue;
-                            }
-                            let mut bridged = false;
-                            for region in view.blocks.regions.iter() {
-                                let Some(region) = region else {
-                                    continue;
-                                };
-                                for slot in 0..region.block_count as usize {
-                                    let block = region.blocks[slot];
-                                    if block.pos.x == x && block.pos.y == row.y && block.move_state == BlockMoveState::Bridge {
-                                        bridged = true;
-                                    }
-                                }
-                            }
-                            if bridged {
+                            if descr.cells.cell(x) != BlockStageCell::Lava || crate::fire_air::is_bridged(view, x, row.y) {
                                 continue;
                             }
                             let p = V2::new(x as f32 * 8.0 + 4.0, row.y as f32 * 8.0 + 4.0);
@@ -1736,6 +1729,7 @@ DISCONNECTED",
         let camera = self.session.camera.to_raylib();
         let camera_target = V2::new(camera.target.x, camera.target.y);
         self.gfx.road_air.draw_haze(&self.scene.world.road_air, camera_target, self.ui.visual_effects.t as f32);
+        self.gfx.fire_air.draw_haze(&self.scene.world.fire_air, camera_target, self.ui.visual_effects.t as f32);
         if let Some(scene) = reflection {
             self.gfx.reflection.draw_ice(&self.ice_tiles(screen_y), scene, self.ui.visual_effects.t as f32);
         }
@@ -1788,6 +1782,7 @@ DISCONNECTED",
 
         // The fumes under the cars and players, so they stay crisp on top.
         self.gfx.road_air.draw_fumes(&self.scene.world.road_air, camera_target);
+        self.gfx.fire_air.draw_fumes(&self.scene.world.fire_air, camera_target);
         self.draw_arena_bunting();
         self.draw_flies_world();
         let entities_block = crate::timed_block!("DrawEntities");

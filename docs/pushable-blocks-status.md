@@ -136,3 +136,5 @@ crate onto a flame) is next.
 Block/bridge art changed from the teal iron crate to a plump hessian compost sack with a green sprout label; the bridge is the flattened smothered compost/sack crossing.
 
 Fire biome steady-state foliage added: rope-based leafy veg clumps on beds and runner-bean vines on side hedges (`FireBiomeFoliage`).
+
+Fire air fluid sim added (`fire_air.rs` + shared `air_field.rs`): row-band smoke/temperature grids over visible fire stages, smoke bands and heat shimmer, shared solver with road air.

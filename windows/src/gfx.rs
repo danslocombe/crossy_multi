@@ -4,6 +4,7 @@
 use crate::bloom::Bloom;
 use crate::reflection::Reflection;
 use crate::road_air::RoadAir;
+use crate::fire_air::FireBiomeAir;
 use crate::screen_shader::{GlitchShader, ScreenShader};
 use crate::snow::Snow;
 use crate::water::Water;
@@ -16,6 +17,7 @@ pub struct GfxResources {
     pub water: Water,
     pub snow: Snow,
     pub road_air: RoadAir,
+    pub fire_air: FireBiomeAir,
 }
 
 impl GfxResources {
@@ -28,6 +30,7 @@ impl GfxResources {
             water: Water::load(),
             snow: Snow::new(),
             road_air: RoadAir::load(),
+            fire_air: FireBiomeAir::load(),
         }
     }
 }
