@@ -1,0 +1,120 @@
+Building directly on Road Toads' guiding theme — **mundane everyday places elevated to an absurd, cheeky arcade extreme** — and keeping every biome in an unmistakable hue/value territory far away from `Path` (pastel mint/lavender), `River` (violet-blue), `Road` (cool charcoal), `Ice` (cream-white & baby-blue), and `Lobby`, here are **3 genuinely distinct push-block biome concepts**.
+
+Each one preserves Road Toads' exact 160×160 spatial grammar from the attached captures: calm low-noise walkable tiles for unoutlined characters, 3/4 walls with a crisp 2px dark front face (like `grass_walk`/`ice` hedges), sunken hazards with a recessed 2px dark top lip (`rivers`/`lobby` `bank_wall_px`), and crisp 1px dark outlines on interactive blocks (`lobby` crates & `road_hop` cars).
+
+---
+
+### Direction 1: **"Deep-Fryer Diner"** *(Back-of-House Chip-Shop Frenzy)*
+- **Mundane Thing Elevated to Ridiculousness:** A cramped greasy-spoon kitchen escalated into a giant **open-vat deep-fryer obstacle course**. Toads scramble across warm quarry-tile floors, shoving chilled plastic bus-tubs into bubbling industrial vats of boiling oil to forge sizzling fry-basket bridges.
+- **Why It Fits Road Toads:** Mirrors the exact comedy of `road_hop` (ordinary commute turned bumper-to-bumper chaos with heat haze) — an everyday chip-shop kitchen blown up to party-game lethality, and it can even reuse the existing `road_air` heat-shimmer shimmer/steam feel!
+- **Distinct Palette Territory:** Warm **bisque-clay quarry tile** + **charcoal perforated rubber mats** + **brushed silver stainless counters** + **blazing golden-orange fryer oil** + **cool teal-blue plastic bus-tubs** (zero overlap with mint `Path`, violet `River`, neutral `Road`, or cream `Ice`).
+
+```ini
+[RowColorsConfig]
+stage_0      = lerp(BEIGE, GREY, 0.35)      # Warm bisque quarry tile A
+stage_1      = lerp(BEIGE, LILAC, 0.42)     # Dusty clay quarry tile B
+
+[BlockStageColorsConfig]
+no_block_0   = lerp(DARKGREY, BLACK, 0.42)  # Perforated rubber kitchen mat A
+no_block_1   = lerp(DARKGREY, PURPLE, 0.28) # Rubber mat B (deep value drop!)
+wall_base    = lerp(GREY, WHITE, 0.22)      # Brushed stainless-steel counter
+wall_light   = WHITE                        # Crisp steel top glint
+wall_dark    = lerp(DARKGREY, BLUE, 0.45)   # 3/4 steel front face (with tiny RED/ORANGE stove knobs)
+block_base   = lerp(SEA, BLUE, 0.22)        # Cool turquoise diner bus-tub (pops vs warm floor & oil!)
+block_light  = lerp(SEA, WHITE, 0.55)       # Molded plastic rim bevel
+block_dark   = BLUE                         # Crisp 1px dark outline
+hazard_0     = ORANGE                       # Boiling fryer oil
+hazard_1     = lerp(ORANGE, BROWN, 0.42)    # Deeper golden-amber oil swirl
+hazard_glow  = YELLOW                       # Sizzling bubbles & floating golden fries
+bridge_base  = lerp(DARKGREY, ORANGE, 0.28) # Submerged wire fry-basket
+bridge_light = lerp(GREY, YELLOW, 0.35)     # Sizzling metal grate mesh
+bridge_edge  = YELLOW                       # Bubbling oil crest around edges
+```
+
+- **Tile & Sprite Treatment:**
+  - **`Floor` vs `NoBlock`**: Smooth warm quarry tile (crates glide easily) vs. dark **perforated rubber anti-fatigue kitchen mats** with 2×2 `BLACK` drainage holes (heavy crates immediately snag on grippy rubber, while toads hop right over).
+  - **`Wall`**: Brushed stainless-steel commercial counters with a 1px `WHITE` top bevel, dark 2px front lip, and occasional 1px `RED`/`ORANGE` stove dials.
+  - **`Pushable Block` → `Bridge`**: Bright **turquoise plastic bus-tub** (`SEA`/`BLUE`) that pops like a jewel against the warm clay floor; shoved into the fryer vat, it sinks 1px into a **sizzling metal fry-basket grate** ringed by yellow oil bubbles.
+  - **`Hazard`**: Recessed 2px dark steel vat rim over bubbling golden-orange oil with tiny floating 3×1 golden French fries.
+- **Props, Animation & Juice:** Tiny 2×3 `RED` ketchup & `YELLOW` mustard bottles perched on stainless counters, crumpled `WHITE` order tickets on the rubber mats, rising translucent steam wisps, and a crisp yellow-white grease-splash pop (fed into `draw_bloom_prepass`) when a crate drops in.
+- **Character Readability:** Desaturated warm bisque/clay `Floor` and dark charcoal `NoBlock` give all 6 unoutlined characters (`FROG`, `WOSH`, `DUCK`, `BIRD`, `SNAKE`, `MOUSE`) clean silhouette separation.
+
+---
+
+### Direction 2: **"Spin-Cycle Laundromat"** *(Coin-Op Mega-Suds Catastrophe)*
+- **Mundane Thing Elevated to Ridiculousness:** A cozy 1970s coin-op laundromat where someone poured 40 gallons of detergent into the washers — flooding the floor drains into **lethal trenches of frothing hot-magenta soap suds**. Toads shove bright red plastic laundry baskets across retro butter-yellow linoleum to plug the suds trenches.
+- **Why It Fits Road Toads:** Pure Saturday-morning cheeky party-game energy! Bright, domestic, and absurdly escalated — directly matching the playful toybox charm of `lobby`'s checkered flag and `grass_walk`'s pink flowers while owning an unmistakably sunny, high-key palette.
+- **Distinct Palette Territory:** High-key **retro butter-yellow linoleum** + **deep navy wet-room grates** + **white washing-machine walls** + **overflowing hot-magenta/plum soap suds** + **punchy tomato-red laundry baskets**.
+
+```ini
+[RowColorsConfig]
+stage_0      = lerp(YELLOW, WHITE, 0.68)      # Retro butter-yellow linoleum A
+stage_1      = lerp(BEIGE_TREE, YELLOW, 0.24) # Warm vanilla linoleum B
+
+[BlockStageColorsConfig]
+no_block_0   = lerp(BLUE, DARKGREY, 0.35)     # Deep navy slatted wet-room grate A
+no_block_1   = lerp(BLUE, LILAC, 0.28)        # Wet-room grate B
+wall_base    = lerp(WHITE, GREY, 0.35)        # White-enamel washing machine body
+wall_light   = WHITE                          # Enamel top highlight
+wall_dark    = lerp(BLUE, DARKGREY, 0.45)     # 3/4 machine base face
+block_base   = lerp(RED, ORANGE, 0.16)        # Tomato-red plastic laundry basket
+block_light  = WHITE                          # Mounded folded-towel top
+block_dark   = lerp(PURPLE, BLACK, 0.48)      # Crisp 1px dark outline
+hazard_0     = PURPLE                         # Deep soapy detergent drain
+hazard_1     = lerp(PURPLE, PINK, 0.48)       # Swirling hot-magenta suds
+hazard_glow  = WHITE                          # Popping soap bubbles
+bridge_base  = lerp(PURPLE, RED, 0.45)        # Soggy wedged laundry basket
+bridge_light = lerp(WHITE, PINK, 0.38)        # Suds-soaked laundry top
+bridge_edge  = WHITE                          # Frothy soap-foam collar
+```
+
+- **Tile & Sprite Treatment:**
+  - **`Floor` vs `NoBlock`**: Bright, calm butter-yellow linoleum (baskets slide right across) vs. **deep navy slatted wet-room duckboard grates** (massive value drop; baskets catch on the slats).
+  - **`Wall`**: **Rows of chunky white-enamel washing machines** — each 8×8 tile has a tiny top control strip with a blinking `GREEN`/`RED` cycle LED and a 2×2 circular `SEA`-blue porthole door with swirling white laundry!
+  - **`Pushable Block` → `Bridge`**: **Tomato-red plastic laundry basket** with dark vertical weave slots and a soft `WHITE` folded-towel tuft on top (echoing the punchy red of `road_hop` cars and `lobby`'s flag); pushed into the drain, it wedges in as a **soggy, foam-ringed stepping basket**.
+  - **`Hazard`**: Recessed 2px dark drain lip over **swirling `PURPLE`/`PINK` detergent suds** (zero confusion with `RIVER`'s periwinkle-blue) packed with popping `WHITE` soap bubbles.
+- **Props, Animation & Juice:** Tiny spilled `SEA`-blue detergent boxes and stray `PINK` socks on `NoBlock` grates, animated spinning `WHITE` glint pixels inside washer portholes, floating translucent soap bubbles drifting upward, and a fizzy white bubble-burst when a basket splashes down.
+- **Character Readability:** Every character pops effortlessly against both the pale butter-yellow `Floor` (especially dark `MOUSE`, warm `DUCK`, crimson `BIRD`, bright `FROG`, cyan `SNAKE`, and pastel-pink `WOSH` against yellow) and the deep navy `NoBlock` grate.
+
+---
+
+### Direction 3: **"9-to-5 Cubicle Farm"** *(IT Raised-Floor Meltdown)*
+- **Mundane Thing Elevated to Ridiculousness:** The most boring place on earth — a 1990s beige-and-teal office cubicle farm — turned lethal because IT left half the raised server-floor panels open, exposing **high-voltage spaghetti-cable death trenches**. Toads shove heavy "URGENT" Banker's Boxes across corporate teal carpet to seal the sparking pits.
+- **Why It Fits Road Toads:** Peak "mundane elevated to ridiculousness" deadpan comedy — frogs in an endless arcade race suddenly scrambling through a cubicle maze covered in Post-it notes and live ethernet cables.
+- **Distinct Palette Territory:** Cool **desaturated corporate teal-slate carpet** + **ribbed dark cable-protector mats** + **putty-beige cubicle partitions** + **midnight-indigo sparking cable trenches** + **crisp cream-and-cardboard "URGENT" Banker's Boxes**.
+
+```ini
+[RowColorsConfig]
+stage_0      = lerp(DARKGREY, lerp(SEA, GREEN, 0.45), 0.38) # Corporate teal carpet tile A
+stage_1      = lerp(DARKGREY, lerp(SEA, GREEN, 0.45), 0.26) # Corporate teal carpet tile B
+
+[BlockStageColorsConfig]
+no_block_0   = lerp(DARKGREY, BLACK, 0.46)  # Ribbed plastic cable-protector mat A
+no_block_1   = lerp(DARKGREY, BLUE, 0.36)   # Ribbed cable-protector mat B
+wall_base    = lerp(BEIGE, GREY, 0.55)      # 90s putty-beige fabric cubicle wall
+wall_light   = BEIGE_TREE                   # Aluminium/putty top rail
+wall_dark    = lerp(DARKGREY, BROWN, 0.35)  # 3/4 cubicle base trim
+block_base   = BEIGE_TREE                   # Crisp cream Banker's Box lid
+block_light  = WHITE                        # Lid highlight
+block_dark   = lerp(BROWN, BLACK, 0.48)     # Crisp 1px cardboard outline
+hazard_0     = lerp(BLACK, BLUE, 0.55)      # Midnight raised-floor sub-pit
+hazard_1     = BLACK                        # Deep shadow under top lip
+hazard_glow  = YELLOW                       # Crackling electric sparks (WHITE core)
+bridge_base  = lerp(BEIGE, DARKGREY, 0.45)  # Flush wedged cardboard box
+bridge_light = GREY                         # Silver duct-tape cross-strips
+bridge_edge  = SEA                          # Faint server-LED glow peeking at seam
+```
+
+- **Tile & Sprite Treatment:**
+  - **`Floor` vs `NoBlock`**: Mid-dark desaturated corporate teal carpet (completely distinct from pastel-mint `GRASS` and neutral charcoal `ROAD`) vs. **ribbed black-charcoal cable-protector ramps** with tiny muted `YELLOW` safety pips (heavy paper boxes snag on the raised cable ribs).
+  - **`Wall`**: Putty-beige fabric cubicle partitions with crisp `GREY` aluminium top trim, 2px dark front faces, and sparse 2×2 `YELLOW` and `PINK` Post-it notes pinned to the fabric.
+  - **`Pushable Block` → `Bridge`**: **Cream-lidded cardboard Banker's Box** with a tiny `RED` "URGENT" stamp and dark finger-hold cutout — pops like a spotlight against the dark teal carpet; shoved into a cable trench, it drops flush into a **silver duct-tape X-patched floor tile** with a faint `SEA` glow peeking from the seam.
+  - **`Hazard`**: Recessed 2px dark sub-floor lip over a midnight-indigo pit tangled with `ORANGE`, `SEA`, and `RED` ethernet cables and snapping `YELLOW`/`WHITE` electric arcs.
+- **Props, Animation & Juice:** Tiny 2×2 `WHITE` coffee mugs and 3×3 potted desk succulents on cubicle walls, alternating `GREEN`/`RED` blinking server LEDs inside the trench edge, and crisp `YELLOW`/`WHITE` spark flashes fed into `draw_bloom_prepass` when a box slams onto live wires.
+- **Character Readability:** The calm mid-value cool teal carpet gives huge complementary/luminance pop to warm `DUCK`, `BIRD`, `WOSH`, and `MOUSE`, while bright lime `FROG` and neon `SNAKE` jump cleanly off the desaturated base.
+
+---
+
+### Mockup Artifacts Written
+- **`tmp/biome_mockups/lava_biome_directions_3.html`** — Interactive concept board comparing all 3 directions side-by-side at native 160×160 (scaled 2× crisp) framed with Road Toads' real pastel meadow, 3/4 hedges, flowers, swaying grass, and spectators; live animated hazards & props (bubbling fryer oil + floating fries, popping magenta soap suds + spinning washer portholes, crackling electric sparks + blinking server LEDs); CRT/vignette, bloom, animation & 6-toad toggles; switchable 9× zoomed 8×8 tile anatomy cards, a 6-character readability test (`Floor` / `NoBlock` / `Bridge`), and exact `style.ini` named-lerp palette swatches computed from `windows/src/main.rs`.
+- **`tmp/biome_mockups/biome_directions_3_tiles.svg`** — Static crisp-pixel SVG reference sheet comparing all 3 directions' 6 core 8×8 tiles (`Floor`, `NoBlock`, `Wall`, `Block`, `Hazard`, `Bridge`) at 10× scale.

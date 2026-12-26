@@ -1,0 +1,661 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Road Toads — Block/Lava Biome Art Direction Concept Board</title>
+<style>
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    padding: 24px;
+    background: #141218;
+    color: #fff1e8;
+    font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+    line-height: 1.45;
+  }
+  h1 { margin: 0 0 6px; font-size: 20px; color: #ffec27; }
+  h2 { margin: 28px 0 10px; font-size: 15px; color: #ffccaa; border-bottom: 1px solid #352f3d; padding-bottom: 4px; }
+  .sub { color: #c2c3c7; font-size: 12px; margin-bottom: 16px; }
+  .controls {
+    display: flex; gap: 12px; align-items: center; flex-wrap: wrap;
+    background: #1f1c26; padding: 10px 14px; border-radius: 6px; margin-bottom: 18px;
+    border: 1px solid #352f3d; font-size: 12px;
+  }
+  .controls label { cursor: pointer; display: flex; align-items: center; gap: 6px; }
+  .panels {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(340px, 1fr));
+    gap: 20px;
+  }
+  .card {
+    background: #1f1c26;
+    border: 1px solid #352f3d;
+    border-radius: 8px;
+    padding: 14px;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+  }
+  .card h3 { margin: 0 0 4px; font-size: 14px; color: #fff1e8; }
+  .card p { margin: 0 0 12px; font-size: 11px; color: #c2c3c7; text-align: center; max-width: 340px; }
+  .canvas-wrap {
+    position: relative;
+    border: 2px solid #000;
+    box-shadow: 0 8px 24px rgba(0,0,0,0.6);
+    line-height: 0;
+  }
+  canvas {
+    image-rendering: pixelated;
+    image-rendering: crisp-edges;
+    display: block;
+  }
+  .crt-overlay {
+    pointer-events: none;
+    position: absolute; inset: 0;
+    background:
+      repeating-linear-gradient(to bottom, rgba(0,0,0,0.18) 0px, rgba(0,0,0,0.18) 1px, transparent 1px, transparent 3px),
+      radial-gradient(circle at center, transparent 58%, rgba(0,0,0,0.45) 100%);
+    opacity: 0;
+    transition: opacity 0.15s;
+  }
+  body.crt .crt-overlay { opacity: 1; }
+  .tile-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+    gap: 14px;
+  }
+  .tile-card {
+    background: #1f1c26;
+    border: 1px solid #352f3d;
+    border-radius: 6px;
+    padding: 10px;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    text-align: center;
+  }
+  .tile-card strong { font-size: 12px; margin-top: 8px; color: #ffec27; }
+  .tile-card span { font-size: 10px; color: #c2c3c7; margin-top: 3px; }
+  .swatches {
+    display: flex; flex-wrap: wrap; gap: 8px; margin-top: 8px;
+  }
+  .swatch {
+    display: flex; align-items: center; gap: 6px;
+    background: #1f1c26; border: 1px solid #352f3d; border-radius: 4px;
+    padding: 4px 8px; font-size: 11px;
+  }
+  .chip { width: 14px; height: 14px; border-radius: 2px; border: 1px solid rgba(255,255,255,0.25); }
+</style>
+</head>
+<body>
+  <h1>Road Toads — Block &amp; Lava Biome Art Direction Mockups</h1>
+  <div class="sub">Native 160&times;160 (20&times;20 tiles at 8&times;8 px) rendered with Road Toads' exact named palette &amp; lerp formulas.</div>
+
+  <div class="controls">
+    <label><input type="checkbox" id="chkAnim" checked> Animate lava &amp; embers</label>
+    <label><input type="checkbox" id="chkCrt" checked> CRT scanlines &amp; vignette</label>
+    <label><input type="checkbox" id="chkBloom" checked> Simulate lava bloom</label>
+    <label><input type="checkbox" id="chkChars" checked> Show characters (FROG, WOSH, DUCK, BIRD)</label>
+  </div>
+
+  <div class="panels">
+    <div class="card">
+      <h3>Current Prototype</h3>
+      <p>Muddy warm-tan floor &amp; NoBlock nearly merge; flat "F"-pattern walls; 4&times;4 checkerboard lava; warm block blends with warm floor.</p>
+      <div class="canvas-wrap">
+        <canvas id="cCurrent" width="160" height="160" style="width:320px;height:320px;"></canvas>
+        <div class="crt-overlay"></div>
+      </div>
+    </div>
+
+    <div class="card">
+      <h3>Direction A (Recommended): "Basalt Forge"</h3>
+      <p>Cool lilac-slate push court vs. dark pebbled NoBlock apron; 3/4 extruded obsidian walls; recessed flowing lava; warm amber-gold beveled blocks; sunk charred bridges.</p>
+      <div class="canvas-wrap">
+        <canvas id="cBasalt" width="160" height="160" style="width:320px;height:320px;"></canvas>
+        <div class="crt-overlay"></div>
+      </div>
+    </div>
+
+    <div class="card">
+      <h3>Direction B (Alt): "Volcanic Ash &amp; Brass"</h3>
+      <p>Neutral warm-cool ash stone court vs. deep charcoal-plum NoBlock; dark iron-basalt walls; ivory-gold rune blocks for max contrast against red/orange lava.</p>
+      <div class="canvas-wrap">
+        <canvas id="cAsh" width="160" height="160" style="width:320px;height:320px;"></canvas>
+        <div class="crt-overlay"></div>
+      </div>
+    </div>
+  </div>
+
+  <h2>8&times;8 Tile Anatomy — Direction A ("Basalt Forge", 12&times; zoom with pixel grid)</h2>
+  <div class="tile-grid" id="tileGrid"></div>
+
+  <h2>Palette Swatches (Direction A — All Named Palette Lerps)</h2>
+  <div class="swatches" id="swatches"></div>
+
+<script>
+// Exact Road Toads palette from windows/src/main.rs
+const P = {
+  WHITE:     [0xff, 0xf1, 0xe8],
+  BLACK:     [0x00, 0x00, 0x00],
+  BLUE:      [0x1d, 0x2b, 0x53],
+  PURPLE:    [0x7e, 0x25, 0x53],
+  GREEN:     [0x00, 0xe4, 0x36],
+  BROWN:     [0xab, 0x52, 0x36],
+  DARKGREY:  [0x5f, 0x57, 0x4f],
+  GREY:      [0xc2, 0xc3, 0xc7],
+  RED:       [0xff, 0x00, 0x4d],
+  ORANGE:    [0xff, 0xa3, 0x00],
+  YELLOW:    [0xff, 0xec, 0x27],
+  SEA:       [0x29, 0xad, 0xff],
+  LILAC:     [0x83, 0x76, 0x9c],
+  PINK:      [0xff, 0x77, 0xa8],
+  BEIGE:     [0xff, 0xcc, 0xaa],
+  GRASS:     [0xc4, 0xe6, 0xb5],
+  PATH:      [0xd1, 0xbf, 0xdb],
+  FROG:      [0x4a, 0xef, 0x5c],
+  BIRD:      [0xff, 0x40, 0x40],
+  DUCK:      [0xd9, 0xa0, 0x66],
+  WOSH:      [0xe3, 0xab, 0xd1],
+};
+
+function lerp(a, b, t) {
+  return [
+    Math.round(a[0] + (b[0] - a[0]) * t),
+    Math.round(a[1] + (b[1] - a[1]) * t),
+    Math.round(a[2] + (b[2] - a[2]) * t),
+  ];
+}
+function css(c, a = 1) {
+  return a < 1 ? `rgba(${c[0]},${c[1]},${c[2]},${a})` : `rgb(${c[0]},${c[1]},${c[2]})`;
+}
+function px(ctx, x, y, w, h, c) {
+  ctx.fillStyle = css(c);
+  ctx.fillRect(x, y, w, h);
+}
+
+// 20x20 sample layout matching core/src/map/block_stage.rs:
+// '#' Wall, '.' Floor, ':' NoBlock, '~' Lava, 'G' Bridge, 'P' Path, 'H' Hedge
+// Blocks placed separately so we see them on Floor & near funnel
+const LAYOUT = [
+  "HHHPPPPPPPPPPPPPPHHH", // 0: exit path
+  "HHHPPPPPPPPPPPPPPHHH", // 1
+  "###::::::::::::::###", // 2: top exit NoBlock
+  "###~~~~####~~####~~#", // 3: Wait - let's make symmetric 3-col side walls + barrier
+];
+
+// Clean 20-col layout: 3-col walls on sides (0..2, 17..19), 14 cols interior (3..16)
+const MAP = [
+  "HHHPPPPPPPPPPPPPPHHH", // 0  exit grass
+  "##::::::::::::::::##", // 1  top NoBlock exit
+  "##:::~~~~##~~####:##", // 2  Wait: barrier row has walls & lava
+];
+
+const SCENE = [
+  "HHHPPPPPPPPPPPPPPHHH", // 0
+  "HHHPPPPPPPPPPPPPPHHH", // 1
+  "###::::::::::::::###", // 2  top exit NoBlock
+  "#####~~#####G~######", // 3  barrier row (Wall + Lava + 1 Bridge!)
+  "###::..:::::..::::##", // 4  funnel row: Floor ONLY under lava cols!
+  "###:............::##", // 5  Floor court with NoBlock side strips
+  "###:....##......::##", // 6  interior crush wall
+  "###:............::##", // 7
+  "###:.....::.....::##", // 8  interior NoBlock patch
+  "###:............::##", // 9
+  "###:::::::::::::::##", // 10 bottom entry NoBlock
+  "HHHPPPPPPPPPPPPPPHHH", // 11 path transition
+  "HHHPPPPPPPPPPPPPPHHH", // 12
+  "HHHPPPPPPPPPPPPPPHHH", // 13
+  "HHHPPPPPPPPPPPPPPHHH", // 14
+  "HHHPPPPPPPPPPPPPPHHH", // 15
+  "HHHPPPPPPPPPPPPPPHHH", // 16
+  "HHHPPPPPPPPPPPPPPHHH", // 17
+  "HHHPPPPPPPPPPPPPPHHH", // 18
+  "HHHPPPPPPPPPPPPPPHHH", // 19
+];
+// Ensure every row is exactly 20 chars
+for (let r = 0; r < SCENE.length; r++) {
+  if (SCENE[r].length !== 20) {
+    SCENE[r] = SCENE[r].padEnd(20, '#').slice(0, 20);
+  }
+}
+
+const BLOCKS = [
+  { x: 5, y: 5 },
+  { x: 13, y: 4 },
+  { x: 11, y: 7 },
+  { x: 6, y: 9 },
+];
+
+const CHARS = [
+  { x: 8, y: 12, col: P.FROG, eye: P.WHITE, kind: 'frog' },
+  { x: 10, y: 12, col: P.WOSH, eye: P.BLACK, kind: 'wosh' },
+  { x: 5, y: 6, col: P.DUCK, eye: P.BLACK, kind: 'duck' },
+  { x: 12, y: 5, col: P.BIRD, eye: P.WHITE, kind: 'bird' },
+];
+
+// Palettes
+const PAL_CURRENT = {
+  name: 'Current',
+  stage_0: lerp(P.BEIGE, lerp(lerp(P.GREEN, lerp(P.BROWN, P.DARKGREY, 0.5), 0.85), P.BEIGE, 0.3), 0.6),
+  stage_1: lerp(P.BEIGE, lerp(lerp(P.PURPLE, P.DARKGREY, 0.62), P.BEIGE, 0.3), 0.6),
+  no_block_0: lerp(P.BEIGE, lerp(lerp(P.GREEN, lerp(P.BROWN, P.DARKGREY, 0.5), 0.85), P.BEIGE, 0.3), 0.9),
+  no_block_1: lerp(P.BEIGE, lerp(lerp(P.PURPLE, P.DARKGREY, 0.62), P.BEIGE, 0.3), 0.9),
+  wall_base: lerp(P.DARKGREY, P.BEIGE, 0.04),
+  wall_light: lerp(P.GREY, P.DARKGREY, 0.85),
+  wall_dark: lerp(P.BLACK, P.DARKGREY, 0.55),
+  block_base: lerp(P.BROWN, P.ORANGE, 0.25),
+  block_light: lerp(P.BEIGE, P.YELLOW, 0.35),
+  block_dark: lerp(P.BLACK, P.BROWN, 0.50),
+  bridge_base: lerp(P.DARKGREY, P.BROWN, 0.30),
+  bridge_light: lerp(P.GREY, P.BROWN, 0.45),
+  bridge_ember: P.ORANGE,
+  lava_0: P.ORANGE,
+  lava_1: P.RED,
+  lava_glow: P.YELLOW,
+};
+
+const PAL_BASALT = {
+  name: 'Basalt Forge',
+  stage_0: lerp(P.LILAC, P.GREY, 0.32),
+  stage_1: lerp(P.LILAC, P.GREY, 0.14),
+  no_block_0: lerp(P.DARKGREY, P.PURPLE, 0.22),
+  no_block_1: lerp(P.DARKGREY, P.BLUE, 0.24),
+  no_block_dot_dark: lerp(P.BLACK, P.DARKGREY, 0.55),
+  no_block_dot_light: lerp(P.LILAC, P.DARKGREY, 0.55),
+  curb_dark: lerp(P.BLACK, P.BLUE, 0.45),
+  wall_top: lerp(P.BLUE, P.DARKGREY, 0.50),
+  wall_light: lerp(P.LILAC, P.DARKGREY, 0.35),
+  wall_seam: lerp(P.BLACK, P.BLUE, 0.55),
+  wall_front: lerp(P.BLACK, P.BLUE, 0.30),
+  block_dark: lerp(P.BLACK, P.BROWN, 0.38),
+  block_base: lerp(P.ORANGE, P.BROWN, 0.48),
+  block_front: lerp(P.BROWN, P.BLACK, 0.22),
+  block_light: lerp(P.BEIGE, P.YELLOW, 0.35),
+  bridge_base: lerp(P.DARKGREY, P.BROWN, 0.35),
+  bridge_light: lerp(P.GREY, P.BEIGE, 0.30),
+  bridge_dark: lerp(P.BLACK, P.BROWN, 0.45),
+  bridge_ember: P.ORANGE,
+  lava_lip: lerp(P.BLACK, P.PURPLE, 0.42),
+  lava_0: P.RED,
+  lava_1: P.ORANGE,
+  lava_glow: P.YELLOW,
+  lava_hot: P.WHITE,
+};
+
+const PAL_ASH = {
+  ...PAL_BASALT,
+  name: 'Volcanic Ash',
+  stage_0: lerp(P.GREY, P.BEIGE, 0.18),
+  stage_1: lerp(P.GREY, P.DARKGREY, 0.22),
+  no_block_0: lerp(P.DARKGREY, P.BLACK, 0.12),
+  no_block_1: lerp(P.DARKGREY, P.PURPLE, 0.18),
+  no_block_dot_dark: lerp(P.BLACK, P.DARKGREY, 0.45),
+  no_block_dot_light: lerp(P.GREY, P.DARKGREY, 0.65),
+  wall_top: lerp(P.DARKGREY, P.BLACK, 0.25),
+  wall_light: lerp(P.GREY, P.DARKGREY, 0.65),
+  wall_seam: lerp(P.BLACK, P.DARKGREY, 0.35),
+  wall_front: lerp(P.BLACK, P.DARKGREY, 0.18),
+  block_base: lerp(P.BEIGE, P.ORANGE, 0.42),
+  block_front: lerp(P.BROWN, P.ORANGE, 0.20),
+  block_light: P.WHITE,
+  block_dark: lerp(P.BLACK, P.BROWN, 0.40),
+};
+
+function cellAt(x, y) {
+  if (y < 0 || y >= 20 || x < 0 || x >= 20) return '#';
+  return SCENE[y][x];
+}
+
+function drawPathAndHedge(ctx, x, y, c) {
+  const tx = x * 8, ty = y * 8;
+  if (c === 'P') {
+    px(ctx, tx, ty, 8, 8, (x + y) % 2 === 0 ? P.GRASS : P.PATH);
+  } else if (c === 'H') {
+    // Stylized Road Toads hedge (bright green top + dark bottom shadow band)
+    px(ctx, tx, ty, 8, 6, lerp(P.GREEN, P.DARKGREY, 0.38));
+    px(ctx, tx + ((x * 3) % 5), ty + 1, 2, 1, lerp(P.GREEN, P.GRASS, 0.35));
+    px(ctx, tx + ((x * 5 + 2) % 6), ty + 3, 2, 1, lerp(P.GREEN, P.BLACK, 0.35));
+    px(ctx, tx, ty + 6, 8, 2, P.BLACK);
+  }
+}
+
+function drawCurrentScene(ctx, t) {
+  const pal = PAL_CURRENT;
+  for (let y = 0; y < 20; y++) {
+    for (let x = 0; x < 20; x++) {
+      const c = cellAt(x, y);
+      const tx = x * 8, ty = y * 8;
+      if (c === 'P' || c === 'H') { drawPathAndHedge(ctx, x, y, c); continue; }
+      // Base stage floor
+      px(ctx, tx, ty, 8, 8, (x + y) % 2 === 0 ? pal.stage_0 : pal.stage_1);
+      if (c === ':') {
+        px(ctx, tx, ty, 8, 8, (x + y) % 2 === 0 ? pal.no_block_0 : pal.no_block_1);
+        // Occasional tiny rock
+        if ((x * 7 + y * 13) % 11 === 0) {
+          px(ctx, tx + 2, ty + 4, 4, 3, pal.wall_dark);
+          px(ctx, tx + 2, ty + 4, 3, 2, pal.wall_base);
+          px(ctx, tx + 3, ty + 4, 2, 1, pal.wall_light);
+        }
+      } else if (c === '#') {
+        px(ctx, tx, ty, 8, 8, pal.wall_base);
+        px(ctx, tx, ty, 8, 1, pal.wall_light);
+        px(ctx, tx, ty + 1, 1, 6, pal.wall_light);
+        px(ctx, tx, ty + 7, 8, 1, pal.wall_dark);
+        px(ctx, tx + 7, ty + 1, 1, 6, pal.wall_dark);
+        px(ctx, tx + 1, ty + 3, 6, 1, pal.wall_dark);
+        px(ctx, tx + 3, ty + 4, 1, 3, pal.wall_dark);
+        px(ctx, tx + 5, ty + 4, 1, 3, pal.wall_dark);
+      } else if (c === '~') {
+        px(ctx, tx, ty, 8, 8, pal.lava_0);
+        if ((x + y) % 2 === 0) {
+          px(ctx, tx, ty, 4, 4, pal.lava_1);
+          px(ctx, tx + 4, ty + 4, 4, 4, pal.lava_1);
+        } else {
+          px(ctx, tx + 4, ty, 4, 4, pal.lava_1);
+          px(ctx, tx, ty + 4, 4, 4, pal.lava_1);
+        }
+        const bx = tx + 1 + ((Math.floor(t / 7) + x * 3 + y) % 6);
+        const by = ty + 1 + ((Math.floor(t / 11) + x + y * 3) % 6);
+        px(ctx, bx, by, 2, 2, pal.lava_glow);
+      } else if (c === 'G') {
+        px(ctx, tx, ty, 8, 8, pal.bridge_base);
+        px(ctx, tx, ty, 8, 1, pal.bridge_light);
+        px(ctx, tx, ty + 7, 8, 1, pal.bridge_ember);
+        px(ctx, tx + 1, ty + 2, 2, 2, pal.bridge_light);
+        px(ctx, tx + 5, ty + 4, 2, 2, pal.bridge_light);
+        px(ctx, tx, ty + 3, 1, 1, pal.bridge_ember);
+        px(ctx, tx + 7, ty + 2, 1, 1, pal.bridge_ember);
+      }
+    }
+  }
+  // Current pushable blocks
+  for (const b of BLOCKS) {
+    const tx = b.x * 8, ty = b.y * 8;
+    px(ctx, tx, ty, 8, 8, pal.block_dark);
+    px(ctx, tx + 1, ty + 1, 6, 6, pal.block_base);
+    px(ctx, tx + 1, ty + 1, 6, 1, pal.block_light);
+    px(ctx, tx + 1, ty + 1, 1, 6, pal.block_light);
+    px(ctx, tx + 2, ty + 4, 4, 1, pal.block_dark);
+    px(ctx, tx + 4, ty + 5, 1, 1, pal.block_dark);
+    px(ctx, tx + 6, ty + 6, 1, 1, pal.block_dark);
+  }
+}
+
+// Proposed tile drawing functions (used for both full scene and 12x tile anatomy)
+function drawProposedFloor(ctx, tx, ty, x, y, pal) {
+  px(ctx, tx, ty, 8, 8, (x + y) % 2 === 0 ? pal.stage_0 : pal.stage_1);
+}
+
+function drawProposedNoBlock(ctx, tx, ty, x, y, pal, neighbors) {
+  const base = (x + y) % 2 === 0 ? pal.no_block_0 : pal.no_block_1;
+  px(ctx, tx, ty, 8, 8, base);
+  // Subtle built-in rough/pebbled apron pattern (deterministic per tile)
+  const h = (x * 17 + y * 31) % 4;
+  px(ctx, tx + 1 + (h % 2), ty + 2, 2, 1, pal.no_block_dot_dark);
+  px(ctx, tx + 1 + (h % 2), ty + 1, 1, 1, pal.no_block_dot_light);
+  px(ctx, tx + 4 + ((h + 1) % 2), ty + 5, 2, 1, pal.no_block_dot_dark);
+  px(ctx, tx + 5, ty + 4, 1, 1, pal.no_block_dot_light);
+  // Subtle 1px curb along edges touching Floor so the pushable court pops cleanly
+  if (neighbors) {
+    if (neighbors.n === '.') px(ctx, tx, ty, 8, 1, pal.curb_dark);
+    if (neighbors.s === '.') px(ctx, tx, ty + 7, 8, 1, pal.curb_dark);
+    if (neighbors.w === '.') px(ctx, tx, ty, 1, 8, pal.curb_dark);
+    if (neighbors.e === '.') px(ctx, tx + 7, ty, 1, 8, pal.curb_dark);
+  }
+}
+
+function drawProposedWall(ctx, tx, ty, x, y, pal, hasFloorBelow) {
+  // 3/4 top-down volcanic basalt masonry
+  const capH = hasFloorBelow ? 5 : 8;
+  px(ctx, tx, ty, 8, capH, pal.wall_top);
+  // Subtle staggered stone seams on top face (not a repeating F!)
+  px(ctx, tx, ty, 8, 1, pal.wall_light);
+  const offset = (y % 2 === 0) ? 3 : 6;
+  px(ctx, tx + offset, ty + 1, 1, Math.min(3, capH - 1), pal.wall_seam);
+  if (capH > 4) {
+    px(ctx, tx, ty + 4, 8, 1, pal.wall_seam);
+  }
+  if (!hasFloorBelow) {
+    const offset2 = (y % 2 === 0) ? 6 : 2;
+    px(ctx, tx + offset2, ty + 5, 1, 3, pal.wall_seam);
+    px(ctx, tx, ty + 4, 8, 1, pal.wall_seam);
+    px(ctx, tx, ty + 5, 8, 1, pal.wall_light);
+  } else {
+    // 3px dark extruded front wall face (matches Road Toads hedge/stand depth!)
+    px(ctx, tx, ty + 5, 8, 2, pal.wall_front);
+    px(ctx, tx + ((x + y) % 2 ? 2 : 5), ty + 5, 1, 2, P.BLACK);
+    px(ctx, tx, ty + 7, 8, 1, P.BLACK);
+  }
+}
+
+function drawProposedLava(ctx, tx, ty, x, y, pal, t, hasBankAbove) {
+  // Base molten red
+  px(ctx, tx, ty, 8, 8, pal.lava_0);
+  // Slow horizontal magma bands (no 4x4 checkerboard!)
+  const drift = Math.floor(t / 12);
+  for (let row = 0; row < 8; row++) {
+    const wave = (row * 3 + x * 2 + drift) % 8;
+    if (row === 2 || row === 3 || row === 5 || row === 6) {
+      const start = (wave % 4);
+      px(ctx, tx + start, ty + row, 4, 1, pal.lava_1);
+    }
+  }
+  // Bright yellow hot core streak + rising bubble
+  const bx = (Math.floor(t / 10) + x * 3 + y * 5) % 5;
+  const by = hasBankAbove ? 3 + ((Math.floor(t / 16) + x) % 4) : 2 + ((Math.floor(t / 16) + x) % 5);
+  px(ctx, tx + 1 + bx, ty + by, 2, 1, pal.lava_glow);
+  if ((Math.floor(t / 18) + x) % 2 === 0) {
+    px(ctx, tx + 1 + bx, ty + by, 1, 1, pal.lava_hot);
+  }
+  // Recessed dark top lip (just like River's bank_wall_px!)
+  if (hasBankAbove) {
+    px(ctx, tx, ty, 8, 1, P.BLACK);
+    px(ctx, tx, ty + 1, 8, 1, pal.lava_lip);
+  }
+}
+
+function drawProposedBridge(ctx, tx, ty, pal, t) {
+  // Glowing lava rim peeking around a sunk, cooled-stone block!
+  const pulse = (Math.floor(t / 16) % 2 === 0);
+  px(ctx, tx, ty, 8, 8, pal.lava_0);
+  // Glowing edges
+  px(ctx, tx, ty + 7, 8, 1, pulse ? pal.bridge_ember : pal.lava_glow);
+  px(ctx, tx, ty + 2, 1, 5, pal.bridge_ember);
+  px(ctx, tx + 7, ty + 2, 1, 5, pal.bridge_ember);
+  // Sunk charred block body (6x6 inset, slightly lower to feel sunk)
+  px(ctx, tx + 1, ty + 1, 6, 6, pal.bridge_dark);
+  px(ctx, tx + 1, ty + 1, 6, 5, pal.bridge_base);
+  // Top highlight & cracked stepping-stone bevel
+  px(ctx, tx + 1, ty + 1, 6, 1, pal.bridge_light);
+  px(ctx, tx + 2, ty + 3, 2, 1, pal.bridge_dark);
+  px(ctx, tx + 5, ty + 2, 1, 2, pal.bridge_dark);
+  px(ctx, tx + 3, ty + 4, 2, 1, pal.bridge_light);
+}
+
+function drawProposedBlock(ctx, tx, ty, pal) {
+  // Chunky 3/4 beveled pushable monolith/crate
+  // 1px dark crisp outline
+  px(ctx, tx, ty, 8, 8, pal.block_dark);
+  // Raised 4px top face
+  px(ctx, tx + 1, ty + 1, 6, 4, pal.block_base);
+  // Top & left bright bevel
+  px(ctx, tx + 1, ty + 1, 6, 1, pal.block_light);
+  px(ctx, tx + 1, ty + 1, 1, 4, pal.block_light);
+  // Centered carved 2x2 inset / rune cap
+  px(ctx, tx + 3, ty + 2, 2, 2, pal.block_front);
+  px(ctx, tx + 3, ty + 2, 1, 1, pal.block_dark);
+  // 2px darker front extruded face (gives clear 3D weight!)
+  px(ctx, tx + 1, ty + 5, 6, 2, pal.block_front);
+  // Corner rivets on front face
+  px(ctx, tx + 2, ty + 6, 1, 1, pal.block_dark);
+  px(ctx, tx + 5, ty + 6, 1, 1, pal.block_dark);
+}
+
+function drawProposedScene(ctx, pal, t, showBloom) {
+  for (let y = 0; y < 20; y++) {
+    for (let x = 0; x < 20; x++) {
+      const c = cellAt(x, y);
+      const tx = x * 8, ty = y * 8;
+      if (c === 'P' || c === 'H') { drawPathAndHedge(ctx, x, y, c); continue; }
+      if (c === '.') {
+        drawProposedFloor(ctx, tx, ty, x, y, pal);
+      } else if (c === ':') {
+        drawProposedNoBlock(ctx, tx, ty, x, y, pal, {
+          n: cellAt(x, y - 1), s: cellAt(x, y + 1),
+          w: cellAt(x - 1, y), e: cellAt(x + 1, y),
+        });
+      } else if (c === '#') {
+        const below = cellAt(x, y + 1);
+        drawProposedWall(ctx, tx, ty, x, y, pal, below !== '#');
+      } else if (c === '~') {
+        const above = cellAt(x, y - 1);
+        drawProposedLava(ctx, tx, ty, x, y, pal, t, above !== '~');
+      } else if (c === 'G') {
+        drawProposedBridge(ctx, tx, ty, pal, t);
+      }
+    }
+  }
+  // Subtle simulated lava bloom glow
+  if (showBloom) {
+    ctx.save();
+    ctx.globalCompositeOperation = 'lighter';
+    for (let y = 0; y < 20; y++) {
+      for (let x = 0; x < 20; x++) {
+        if (cellAt(x, y) === '~') {
+          const cx = x * 8 + 4, cy = y * 8 + 5;
+          const g = ctx.createRadialGradient(cx, cy, 1, cx, cy, 11);
+          g.addColorStop(0, 'rgba(255, 163, 0, 0.30)');
+          g.addColorStop(1, 'rgba(255, 0, 77, 0)');
+          ctx.fillStyle = g;
+          ctx.fillRect(cx - 11, cy - 11, 22, 22);
+        }
+      }
+    }
+    ctx.restore();
+  }
+  // Pushable blocks
+  for (const b of BLOCKS) {
+    drawProposedBlock(ctx, b.x * 8, b.y * 8, pal);
+  }
+}
+
+function drawCharacters(ctx) {
+  for (const ch of CHARS) {
+    const tx = ch.x * 8, ty = ch.y * 8;
+    // Shadow
+    px(ctx, tx + 1, ty + 7, 6, 1, lerp(P.BLACK, P.DARKGREY, 0.3));
+    if (ch.kind === 'frog') {
+      px(ctx, tx + 1, ty + 2, 6, 5, ch.col);
+      px(ctx, tx + 2, ty + 1, 2, 2, P.WHITE);
+      px(ctx, tx + 5, ty + 1, 2, 2, P.WHITE);
+      px(ctx, tx + 3, ty + 1, 1, 1, P.BLACK);
+      px(ctx, tx + 6, ty + 1, 1, 1, P.BLACK);
+    } else if (ch.kind === 'wosh') {
+      px(ctx, tx + 2, ty + 1, 4, 6, ch.col);
+      px(ctx, tx + 1, ty + 4, 6, 3, ch.col);
+      px(ctx, tx + 3, ty + 2, 1, 1, P.BLACK);
+    } else if (ch.kind === 'duck') {
+      px(ctx, tx + 1, ty + 2, 5, 5, ch.col);
+      px(ctx, tx + 5, ty + 3, 2, 1, P.ORANGE);
+      px(ctx, tx + 4, ty + 2, 1, 1, P.BLACK);
+    } else if (ch.kind === 'bird') {
+      px(ctx, tx + 1, ty + 2, 6, 5, ch.col);
+      px(ctx, tx + 6, ty + 3, 2, 1, P.YELLOW);
+      px(ctx, tx + 4, ty + 2, 2, 2, P.WHITE);
+      px(ctx, tx + 5, ty + 2, 1, 1, P.BLACK);
+    }
+  }
+}
+
+// Build 12x zoomed tile anatomy cards
+function buildTileAnatomy() {
+  const specs = [
+    { title: 'Floor (Push Court)', desc: 'Smooth cool lilac-slate checker. Calm & clean so blocks + players pop.', draw: (c) => drawProposedFloor(c, 0, 0, 0, 0, PAL_BASALT) },
+    { title: 'NoBlock (Apron)', desc: 'Darker pebbled stone + 1px curb against Floor. Feet walk, crates stop.', draw: (c) => drawProposedNoBlock(c, 0, 0, 1, 1, PAL_BASALT, { n: '.', s: ':', w: ':', e: ':' }) },
+    { title: 'Wall (3/4 Extruded)', desc: 'Staggered basalt top cap + 3px dark front face. Solid, zero "F" noise.', draw: (c) => drawProposedWall(c, 0, 0, 2, 3, PAL_BASALT, true) },
+    { title: 'Pushable Block', desc: 'Crisp dark outline, warm amber beveled top, carved inset, 2px front lip.', draw: (c) => drawProposedBlock(c, 0, 0, PAL_BASALT) },
+    { title: 'Lava (Recessed)', desc: '2px dark top bank lip + flowing red/orange magma bands + hot yellow glint.', draw: (c) => drawProposedLava(c, 0, 0, 2, 3, PAL_BASALT, 24, true) },
+    { title: 'Bridge (Sunk Block)', desc: 'Charred 6x6 stone slab recessed inside a glowing orange/yellow lava rim.', draw: (c) => drawProposedBridge(c, 0, 0, PAL_BASALT, 0) },
+  ];
+  const grid = document.getElementById('tileGrid');
+  for (const s of specs) {
+    const card = document.createElement('div');
+    card.className = 'tile-card';
+    const cv = document.createElement('canvas');
+    cv.width = 96; cv.height = 96;
+    const off = document.createElement('canvas');
+    off.width = 8; off.height = 8;
+    const octx = off.getContext('2d');
+    s.draw(octx);
+    const ctx = cv.getContext('2d');
+    ctx.imageSmoothingEnabled = false;
+    ctx.drawImage(off, 0, 0, 96, 96);
+    // Draw subtle 12px pixel grid
+    ctx.strokeStyle = 'rgba(0,0,0,0.22)';
+    ctx.lineWidth = 1;
+    for (let i = 1; i < 8; i++) {
+      ctx.beginPath(); ctx.moveTo(i * 12 + 0.5, 0); ctx.lineTo(i * 12 + 0.5, 96); ctx.stroke();
+      ctx.beginPath(); ctx.moveTo(0, i * 12 + 0.5); ctx.lineTo(96, i * 12 + 0.5); ctx.stroke();
+    }
+    card.appendChild(cv);
+    const st = document.createElement('strong'); st.textContent = s.title; card.appendChild(st);
+    const sp = document.createElement('span'); sp.textContent = s.desc; card.appendChild(sp);
+    grid.appendChild(card);
+  }
+}
+
+function buildSwatches() {
+  const list = [
+    ['stage_0', PAL_BASALT.stage_0, 'lerp(LILAC, GREY, 0.32)'],
+    ['stage_1', PAL_BASALT.stage_1, 'lerp(LILAC, GREY, 0.14)'],
+    ['no_block_0', PAL_BASALT.no_block_0, 'lerp(DARKGREY, PURPLE, 0.22)'],
+    ['no_block_1', PAL_BASALT.no_block_1, 'lerp(DARKGREY, BLUE, 0.24)'],
+    ['wall_top', PAL_BASALT.wall_top, 'lerp(BLUE, DARKGREY, 0.50)'],
+    ['wall_front', PAL_BASALT.wall_front, 'lerp(BLACK, BLUE, 0.30)'],
+    ['block_base', PAL_BASALT.block_base, 'lerp(ORANGE, BROWN, 0.48)'],
+    ['block_light', PAL_BASALT.block_light, 'lerp(BEIGE, YELLOW, 0.35)'],
+    ['bridge_base', PAL_BASALT.bridge_base, 'lerp(DARKGREY, BROWN, 0.35)'],
+    ['lava_0 / 1 / glow', PAL_BASALT.lava_0, 'RED / ORANGE / YELLOW'],
+  ];
+  const el = document.getElementById('swatches');
+  for (const [k, col, formula] of list) {
+    const d = document.createElement('div');
+    d.className = 'swatch';
+    d.innerHTML = `<span class="chip" style="background:${css(col)}"></span><strong>${k}</strong> <span>${formula}</span>`;
+    el.appendChild(d);
+  }
+}
+
+buildTileAnatomy();
+buildSwatches();
+
+const ctxCur = document.getElementById('cCurrent').getContext('2d');
+const ctxBas = document.getElementById('cBasalt').getContext('2d');
+const ctxAsh = document.getElementById('cAsh').getContext('2d');
+const chkAnim = document.getElementById('chkAnim');
+const chkCrt = document.getElementById('chkCrt');
+const chkBloom = document.getElementById('chkBloom');
+const chkChars = document.getElementById('chkChars');
+
+function syncCrt() { document.body.classList.toggle('crt', chkCrt.checked); }
+chkCrt.addEventListener('change', syncCrt);
+syncCrt();
+
+let tick = 0;
+function frame() {
+  if (chkAnim.checked) tick++;
+  drawCurrentScene(ctxCur, tick);
+  drawProposedScene(ctxBas, PAL_BASALT, tick, chkBloom.checked);
+  drawProposedScene(ctxAsh, PAL_ASH, tick, chkBloom.checked);
+  if (chkChars.checked) {
+    drawCharacters(ctxCur);
+    drawCharacters(ctxBas);
+    drawCharacters(ctxAsh);
+  }
+  requestAnimationFrame(frame);
+}
+frame();
+</script>
+</body>
+</html>

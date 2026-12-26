@@ -1,0 +1,120 @@
+Reworking the allotment concept into an authentic **English village allotment** — dropping all sci-fi/fertiliser tropes in favour of real gardening chaos — here are **3 distinct English village allotment variations**.
+
+All three share the exact 160×160 spatial grammar seen in the attached captures (`blocks/go.screen.png`, `grass_walk/side.screen.png`, `rivers/go.screen.png`, `road_hop/lane2_15.screen.png`, `ice/go.screen.png`, `snow_walk/on_ice_20.screen.png`, `lobby/go.screen.png`): calm low-noise checkerboard floors for unoutlined toads, 3/4 walls with a 2px dark front face (like the hedges), sunken hazards with a recessed 2px dark top lip (like `bank_wall_px`), and 1px dark outlines on pushable blocks (like lobby crates & cars). Each claims a hue/value territory clearly separated from `Path` (pastel mint/lavender), `River` (periwinkle), `Road` (charcoal), `Ice` (cream/baby-blue), and from each other.
+
+---
+
+### Variation 1: **"Plot 14: Bonfire Clearing"** *(Autumn Clearing Day & Smouldering Bonfire Trench)*
+- **Mundane Allotment Situation Elevated to Ridiculousness:** It's **November Plot-Clearing Day**, and someone piled an entire season's dried runner-bean canes, brambles, and cabbage stalks into a committee-approved communal bonfire trench that has burned down into a **smouldering charcoal-and-ember ditch** right across the central path. Toads heave **galvanized zinc cold-frames / potting troughs** across **sun-baked red-brick paths** to bridge the hot ash without crushing Mr. Higgins' prize veg beds.
+- **Distinct Palette Territory:** Sun-baked **dusty terracotta red-brick paths** (`Floor`) + **deep dark dug loam** (`NoBlock`) + **creosoted timber raised beds** (`Wall`) + **charred black ash & pulsing orange-red bonfire embers** (`Hazard` — grounded, smoky charcoal-first rather than bright volcanic magma like `blocks/go.screen.png`) + **cool metallic silver-blue galvanized zinc troughs** (`Block`).
+
+```ini
+[RowColorsConfig]
+stage_0      = lerp(BEIGE, BROWN, 0.34)     # Sun-baked terracotta brick A
+stage_1      = lerp(BEIGE, LILAC, 0.38)     # Weathered dusty rose-brick B
+
+[BlockStageColorsConfig]
+no_block_0   = lerp(BROWN, BLACK, 0.56)     # Dark dug allotment loam A
+no_block_1   = lerp(DARKGREY, BLACK, 0.44)  # Furrowed veg soil B
+wall_base    = lerp(BROWN, DARKGREY, 0.48)  # Creosoted raised-bed timber
+wall_light   = lerp(BEIGE, BROWN, 0.52)     # Weathered top plank bevel
+wall_dark    = lerp(BLACK, BROWN, 0.35)     # 2px dark 3/4 front face
+block_base   = lerp(GREY, SEA, 0.28)        # Galvanized zinc cold-frame/trough
+block_light  = WHITE                        # Corrugated tin specular rib
+block_dark   = BLUE                         # Crisp 1px dark outline
+hazard_0     = lerp(BLACK, DARKGREY, 0.28)  # Charred bonfire ash bed
+hazard_1     = lerp(DARKGREY, BROWN, 0.30)  # Burnt twig & cinder patches
+hazard_glow  = ORANGE                       # Pulsing ember pockets (YELLOW core)
+bridge_base  = lerp(DARKGREY, SEA, 0.26)    # Sunken galvanized plate
+bridge_light = lerp(GREY, WHITE, 0.42)      # Metal top rib
+bridge_edge  = ORANGE                       # Warm ember seam around plate
+```
+
+- **Tile & Sprite Treatment:**
+  - **`Floor` vs `NoBlock`**: Subtle terracotta brick mortar lines vs. deep furrowed loam rows planted with tidy 4×3 cabbages, orange-tipped carrot greens, and red rhubarb stalks (toads hop over veg rows; heavy metal troughs won't push onto them).
+  - **`Wall`**: Creosoted wooden raised-bed / slatted compost-bay walls with a 2px dark front face.
+  - **`Pushable Block` → `Bridge`**: Galvanized zinc cold-frame/trough (naturally fireproof!) with corrugated `WHITE` specular ribs and `BLUE` 1px outline; pushed into the trench, it drops 1px into a settled metal bridge with a warm ember seam.
+  - **`Hazard`**: Recessed 2px dark timber lip over dark ash, charred twigs, and localised pulsing orange/yellow coal pockets.
+- **Runner-Bean Frames, Props & Juice:** Bamboo cane A-frames along top/side walls climbing with leafy vines, scarlet `RED` runner-bean flowers, and hanging `GREEN_TREE` pods; green-roofed potting shed corner with a hand-painted `"14"` committee sign; translucent rising `GREY` bonfire smoke wisps, soft ember glow (`draw_bloom_prepass`), and a puff of grey ash + orange sparks on bridge drop.
+- **Character Readability:** Light dusty rose-terracotta `Floor` and very dark loam `NoBlock` separate all 6 unoutlined skins (`FROG`, `WOSH`, `BIRD`, `DUCK`, `SNAKE`, `MOUSE`) cleanly by both hue and luminance.
+- **Why It Fits Road Toads:** Preserves the immediate hazard clarity of a hot pit while transforming the generic dungeon-lava of `blocks/go.screen.png` into a cozy, unmistakably British autumn allotment.
+
+---
+
+### Variation 2: **"Water-Butt Burst"** *(Rain-Swollen Drainage Ditch & Duckboard Scramble)*
+- **Mundane Allotment Situation Elevated to Ridiculousness:** After three straight days of proper English drizzle, every **green rainwater butt** along the allotment lane has overflowed at once, turning the **clay drainage ditches** into **deep, murky olive-teal duckweed trenches** brimming with rain ripples. Toads shove **honey-oak slatted wooden duckboard crates** across **weathered Cotswold / York-stone flagstones** past straw-mulched strawberry & marrow beds.
+- **Distinct Palette Territory:** Weathered **sandstone-buff York-stone flagstones** (`Floor`, noticeably warmer/darker than bright white-cream `ICE` snow in `snow_walk/on_ice_20.screen.png`) + **straw-mulched brown berry beds** (`NoBlock`) + **hedgerow & chicken-wire timber fencing** (`Wall`) + **murky dark olive-teal duckweed ditch** (`Hazard` — zero confusion with periwinkle `RIVER` in `rivers/go.screen.png`) + **warm honey-oak slatted duckboard crates** (`Block`).
+
+```ini
+[RowColorsConfig]
+stage_0      = lerp(BEIGE_TREE, DARKGREY, 0.26) # Weathered York-stone flag A
+stage_1      = lerp(BEIGE, DARKGREY, 0.34)      # Cotswold sandstone flag B
+
+[BlockStageColorsConfig]
+no_block_0   = lerp(BROWN, DARKGREY, 0.42)      # Straw-mulched berry bed A
+no_block_1   = lerp(BROWN, BLACK, 0.42)         # Damp mulch soil B
+wall_base    = lerp(GREEN, DARKGREY, 0.58)      # Allotment hedge & chicken wire
+wall_light   = lerp(BEIGE, BROWN, 0.45)         # Timber fence posts
+wall_dark    = lerp(BLACK, DARKGREY, 0.38)      # 2px dark fence base
+block_base   = lerp(ORANGE, BROWN, 0.42)        # Honey-oak slatted duckboard
+block_light  = BEIGE                            # Top plank highlight
+block_dark   = lerp(BLACK, BROWN, 0.35)         # Crisp 1px dark outline
+hazard_0     = lerp(BLUE, GREEN, 0.30)          # Murky olive-teal ditch water
+hazard_1     = lerp(BLACK, GREEN, 0.36)         # Deep mossy ditch shadow
+hazard_glow  = GRASS                            # Drifting duckweed flecks
+bridge_base  = lerp(BROWN, DARKGREY, 0.25)      # Wet sunken oak duckboard
+bridge_light = lerp(BEIGE, BROWN, 0.36)         # Damp timber slats
+bridge_edge  = GRASS                            # Duckweed & ripple collar
+```
+
+- **Tile & Sprite Treatment:**
+  - **`Floor` vs `NoBlock`**: Calm buff sandstone flags vs. warm brown straw-mulched plots dotted with tiny `RED` strawberries, `YELLOW`/`GREEN` marrows, and pale white-stemmed leeks.
+  - **`Wall`**: Dark allotment hedgerows fronted by crosshatched `GREY` chicken-wire fencing and `BEIGE`/`BROWN` timber posts over a 2px dark base.
+  - **`Pushable Block` → `Bridge`**: Warm honey-oak slatted duckboard crate with `BEIGE` slats and crisp dark 1px outline; shoved into the flooded ditch, it drops 1px into a wet timber duckboard ringed by drifting duckweed.
+  - **`Hazard`**: Recessed 2px dark clay bank over murky olive-teal rainwater with drifting `GRASS`/`GREEN_TREE` duckweed flecks and `BEIGE_TREE` raindrop rings.
+- **Runner-Bean Frames, Props & Juice:** Bamboo cane runner-bean wigwams with scarlet flowers & hanging pods; an overflowing green rainwater butt with dripping `SEA`-blue drops and a tiny nodding grey wood-pigeon perched on the rim; gentle diagonal drizzle streaks and a muddy-water + duckweed splash when a duckboard lands.
+- **Character Readability:** Mid-light buff flagstones keep bright `WOSH` and `SNAKE` legible while giving dark `MOUSE`, vivid `BIRD`, `FROG`, and `DUCK` strong value/saturation separation.
+- **Why It Fits Road Toads:** Feels like a direct rain-soaked cousin to `grass_walk/side.screen.png` and `rivers/go.screen.png`, celebrating British weather and allotment ingenuity with a totally distinct earthy-olive & sandstone palette.
+
+---
+
+### Variation 3: **"Show-Day Compost Pit"** *(Village Produce Show & Steaming Wet Humus Trench)*
+- **Mundane Allotment Situation Elevated to Ridiculousness:** It's the morning of the **Annual Village Produce Show**! In a desperate push to grow a record-breaking giant marrow, the committee dug **deep, steaming, freshly-turned wet compost & peat trenches** (complete with wriggling pink earthworms and warm organic steam — pure real gardening) right across the showground lane. Toads shove **crimson-painted wooden show-produce crates** (packed with prize veg) across **cool weathered slate-flint paths** to bridge the squelchy compost pits.
+- **Distinct Palette Territory:** Cool **flint-and-slate village lane** (`Floor` — lighter & bluer than charcoal `ROAD` in `road_hop/lane2_15.screen.png`, deeper & more slate than pastel-lavender `PATH`) + **dark peat beds** (`NoBlock`) + **whitewashed stone/timber raised beds with village fete bunting** (`Wall`) + **deep squelchy chocolate-brown wet compost & humus** (`Hazard`) + **pillar-box crimson wooden show-produce crates** (`Block`).
+
+```ini
+[RowColorsConfig]
+stage_0      = lerp(LILAC, GREY, 0.46)          # Cool flint-slate lane A
+stage_1      = lerp(BLUE, GREY, 0.56)           # Weathered slate flag B
+
+[BlockStageColorsConfig]
+no_block_0   = lerp(DARKGREY, BROWN, 0.44)      # Rich peat veg bed A
+no_block_1   = lerp(BLACK, BROWN, 0.52)         # Dark turned humus bed B
+wall_base    = lerp(BEIGE_TREE, GREY, 0.35)     # Whitewashed village raised bed
+wall_light   = WHITE                            # Crisp limewash top rim
+wall_dark    = lerp(DARKGREY, BLUE, 0.45)       # 2px dark stone front face
+block_base   = lerp(RED, ORANGE, 0.22)          # Crimson show-produce crate
+block_light  = BEIGE                            # Stencil slat & corner trim
+block_dark   = PURPLE                           # Crisp 1px dark outline
+hazard_0     = lerp(BROWN, BLACK, 0.56)         # Deep wet compost pit
+hazard_1     = lerp(BROWN, DARKGREY, 0.25)      # Turned chocolate humus clods
+hazard_glow  = PINK                             # Tiny wriggling earthworms
+bridge_base  = lerp(RED, BROWN, 0.48)           # Mud-spattered sunken crate
+bridge_light = lerp(BEIGE, GREY, 0.30)          # Wet crate slats
+bridge_edge  = lerp(BROWN, BEIGE, 0.35)         # Squelched peat rim
+```
+
+- **Tile & Sprite Treatment:**
+  - **`Floor` vs `NoBlock`**: Calm cool flint-slate paving vs. deep dark peat plots bursting with oversized `GREEN`/`YELLOW` prize marrows, `BEIGE` show onions, and `RED`/`PINK` rhubarb clumps.
+  - **`Wall`**: Whitewashed village stone/timber raised-bed walls with a cool slate-grey 2px front face.
+  - **`Pushable Block` → `Bridge`**: Punchy crimson wooden show-produce crate with `BEIGE` stencil slats, tiny green/yellow prize veg peeking over the rim, and a `PURPLE` 1px outline; pushed into the compost pit, it wedges 1px down with a squelched peat collar.
+  - **`Hazard`**: Recessed 2px dark plank lip over rich chocolate-black wet compost with occasional tiny wriggling `PINK` earthworms and subtle pale warm steam wisps.
+- **Runner-Bean Frames, Props & Juice:** Runner-bean trellises along the whitewashed beds with swaying vines, scarlet blooms & hanging pods; fluttering `RED`/`YELLOW`/`WHITE`/`SEA` village-fete bunting strung across the top border; a green garden wheelbarrow carrying a prize marrow; and a gloopy brown/beige compost-plop splash when a crate drops in.
+- **Character Readability:** Desaturated cool blue-slate `Floor` makes every single warm and bright skin (`FROG`, `BIRD`, `DUCK`, `WOSH`, `SNAKE`) pop effortlessly, while keeping dark warm `MOUSE` clearly legible.
+- **Why It Fits Road Toads:** Ties straight into the cheeky village-party energy of `lobby/go.screen.png`'s checkered flag and cheering spectators, while offering a crisp cool-slate + crimson + chocolate palette that no other biome uses.
+
+---
+
+### Mockup Artifacts Written
+- **`docs/biome-concepts/allotment_directions_5.html`** — Interactive concept board comparing all 3 English village allotment directions side-by-side at native 160×160 (scaled 2× crisp) framed with Road Toads' real pastel meadow, hedges, swaying grass, flowers, and spectators; live animated hazards & props (pulsing bonfire embers & rising smoke; raindrop ripples, drifting duckweed, overflowing water butt & nodding wood-pigeon; warm compost steam, wriggling earthworms, fluttering fete bunting & wheelbarrow); swaying runner-bean cane frames with scarlet blooms & pods; CRT, soft glow, animation & 6-toad toggles; switchable 9× zoomed 8×8 tile & prop anatomy cards; a 6-character unoutlined readability test (`Floor` / `NoBlock` / `Bridge`); and exact `style.ini` named-lerp palette swatches.
+- **`docs/biome-concepts/allotment_directions_5_tiles.svg`** — Static crisp-pixel SVG tile sheet comparing all 3 allotment directions' 6 core 8×8 tiles (`Floor`, `NoBlock Veg`, `Wall`, `Push Block`, `Hazard`, `Bridge`) plus `Runner Beans` at 10× scale.

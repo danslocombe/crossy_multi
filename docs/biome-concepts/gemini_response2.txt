@@ -1,0 +1,121 @@
+Looking at the new scenery captures (`grass_walk`, `rivers`, `road_hop`, `ice`, `snow_walk`, `lobby`, `blocks`), Road Toads has a super cohesive **cozy outdoor toybox / cheeky sports-party** identity:
+- **Airy, low-noise walkable grids** (pastel mint/lavender `GRASS`/`PATH`, cream `snow_walk` drifts, cool charcoal `ROAD`) so **unoutlined characters** (`FROG`, `WOSH`, `DUCK`, `BIRD`, `SNAKE`, `MOUSE`) pop instantly by silhouette and crisp white eyes.
+- **Consistent 3/4 spatial grammar**: impassable walls (`ice`/`grass_walk` hedges) have bright top caps + a crisp 2px `BLACK` bottom face; sunken hazards (`rivers` and `lobby` water) have a recessed 2px dark top bank (`bank_wall_px`); interactive objects (`road_hop` red cars, `lobby` wooden crates & raft) get crisp 1px dark outlines.
+- **High-charm, sparse living scenery**: tiny 3×3 `PINK` flowers, wispy swaying `GrassField` tufts, drifting riverbed weeds, tiny `x` water striders, cheering spectators, and the `lobby`'s wooden sailboat raft + red/white checkered racing flag.
+
+Here are **3 genuinely distinct art directions** for the push-block biome—each owning a clean hue territory untouched by `Path`, `River`, `Road`, or `Ice`, and each giving the `NoBlock` / `Floor` / `Hazard` / `Bridge` rules an intuitive physical story.
+
+---
+
+### Direction 1: **"Bayou Bog"** *(Swamp & Snappy Crocs)*
+**Theme & Story:** Toads' cheeky home turf—a cypress swamp with snapping-croc / algae-sludge trenches. You shove **lashed cedar log-crates** across a **sun-baked driftwood mudflat** (`Floor`) into **murky gator trenches** (`Hazard`), where they splash down as **floating bog-raft bridges** (`Bridge`). Heavy crates snag on the **soggy mossy-peat & root apron** (`NoBlock`), while nimble toads hop right across it.
+
+**Palette (`style.ini` named lerps):**
+```ini
+[RowColorsConfig]
+stage_0      = lerp(BEIGE_TREE, DARKGREY, 0.42) # Pale driftwood clay (calm, low-sat)
+stage_1      = lerp(GRASS, DARKGREY, 0.38)      # Dusty marsh sage
+
+[BlockStageColorsConfig]
+no_block_0   = lerp(DARKGREY, lerp(BLUE, GREEN, 0.35), 0.55) # Dark mossy peat
+no_block_1   = lerp(DARKGREY, BLUE, 0.38)                    # Wet bog-earth
+wall_base    = lerp(BLUE, GREEN, 0.28)                       # Deep cypress-pine hedge
+wall_light   = lerp(GRASS, GREEN, 0.35)                      # Sparse moss cap highlights
+wall_dark    = lerp(BLACK, BLUE, 0.45)                       # 3/4 gnarled trunk/shadow face
+block_base   = lerp(BROWN, BEIGE, 0.32)                      # Warm buoyant cedar logs
+block_light  = lerp(BEIGE, WHITE, 0.40)                      # Top-left bevel
+block_dark   = lerp(BLACK, BROWN, 0.40)                      # Crisp 1px outline
+# Rope lashing: lerp(YELLOW, BEIGE, 0.45)
+hazard_0     = lerp(BLUE, GREEN, 0.42)                       # Murky algae-teal (distinct from periwinkle RIVER!)
+hazard_1     = lerp(BLUE, GREEN, 0.24)                       # Deep swamp shadow
+hazard_glow  = lerp(GREEN, YELLOW, 0.38)                     # Drifting algae / swamp bubbles
+bridge_base  = lerp(BROWN, DARKGREY, 0.40)                   # Damp wedged log-raft
+bridge_light = lerp(BEIGE, DARKGREY, 0.32)
+bridge_edge  = lerp(GREEN, GRASS, 0.35)                      # Frothy duckweed clinging to wet edges
+```
+
+- **Tile & Sprite Treatment:**
+  - **`Floor` vs `NoBlock`**: Desaturated driftwood-sage `Floor` stays completely clean so neon-green `FROG` still pops effortlessly; `NoBlock` drops a full value step to dark mossy peat with tiny 1px duckweed specks and a 1px dark root curb bordering `Floor`.
+  - **`Wall`**: A darker, ancient swamp cousin of the meadow hedges in `grass_walk`/`ice`—3/4 extruded deep cypress-green canopy with 2px dark gnarly trunk/shadow base.
+  - **`Pushable Block` → `Bridge`**: Chunky 3-log bundle bound by a pale `YELLOW`/`BEIGE` horizontal rope strap; when pushed into the trench, it sinks 1px into a damp 6×6 floating raft framed by chartreuse duckweed foam (directly echoing how logs sit in `rivers`).
+  - **`Hazard`**: Recessed 2px muddy top bank lip (`bank_wall_px` grammar), murky emerald-teal water (zero confusion with `RIVER`'s violet-periwinkle!), drifting algae bands, and **peeking `YELLOW` croc eyes + bumpy snout** that blink and duck under!
+- **Props & Juice:** Tiny swaying **cattails** (`BROWN` head on a `GrassStalk` stem) on `NoBlock` edges, 3×3 `PINK` **water lilies**, slow rising swamp bubbles, and 1px drifting `YELLOW` **fireflies** fed into `Client::draw_bloom_prepass`.
+- **Why it fits:** Most natural amphibian fit in the game; directly extends Road Toads' existing water/bank-lip/grass-stalk systems while feeling unmistakably distinct from `Path` and `River`.
+
+---
+
+### Direction 2: **"Sunken Toad Temple"** *(Sunlit Sandstone Ruins & Spiked Abyss)*
+**Theme & Story:** Classic *Sokoban / Zelda* puzzle clarity meets sunlit pastel ruins. Push **carved jade toad-idol monoliths** across a **smooth sun-bleached limestone courtyard** (`Floor`) to slam them down over **recessed midnight-indigo spiked chasms** (`Hazard`), turning them into **flush rune-lit stepping slabs** (`Bridge`). The surrounding **cracked terracotta-plum mosaic** (`NoBlock`) is too rough/stepped for heavy idols.
+
+**Palette (`style.ini` named lerps):**
+```ini
+[RowColorsConfig]
+stage_0      = lerp(BEIGE, WHITE, 0.22)     # Sun-bleached apricot limestone
+stage_1      = lerp(BEIGE, PATH, 0.32)      # Dusty rose-sandstone
+
+[BlockStageColorsConfig]
+no_block_0   = lerp(PURPLE, BROWN, 0.45)    # Rich terracotta-plum mosaic
+no_block_1   = lerp(PURPLE, DARKGREY, 0.40) # Weathered mulberry stone
+wall_base    = lerp(DARKGREY, BROWN, 0.38)  # Warm weathered sandstone masonry
+wall_light   = lerp(BEIGE, GREY, 0.30)      # Carved top cap highlight
+wall_dark    = lerp(BLACK, PURPLE, 0.38)    # Deep 3/4 extruded masonry face
+block_base   = lerp(SEA, GREEN, 0.35)       # Vibrant temple jade (cool hero piece on warm stone!)
+block_light  = lerp(WHITE, SEA, 0.45)       # Gleaming jade bevel
+block_dark   = lerp(BLACK, BLUE, 0.65)      # Crisp deep outline
+# Carved toad-eye rune inset: YELLOW
+hazard_0     = lerp(BLACK, BLUE, 0.45)      # Midnight-indigo abyssal pit
+hazard_1     = BLACK                        # Deep shadow under top lip
+hazard_glow  = lerp(GREY, BLUE, 0.35)       # Cold iron spikes (glint WHITE)
+bridge_base  = lerp(BLUE, SEA, 0.38)        # Flush sunken jade slab
+bridge_light = lerp(SEA, GREY, 0.45)
+bridge_edge  = lerp(SEA, WHITE, 0.35)       # Subtle glowing turquoise rune seams
+```
+
+- **Tile & Sprite Treatment:**
+  - **Color-temperature inversion**: Warm dusty limestone `Floor` + deep plum-terracotta `NoBlock` make the **cool jade/turquoise pushable block** jump off the screen like a jewel—and give warm `DUCK`/`MOUSE` and cool `FROG`/`SNAKE` equally crisp contrast.
+  - **`Wall`**: Staggered 3/4 sandstone masonry (fixing the repeating "F" pattern from `blocks`) with sparse 2px hanging moss tufts (`lerp(GREEN, DARKGREY, 0.35)`).
+  - **`Hazard` → `Bridge`**: A recessed dark indigo pit with 2×2 iron spike silhouettes inside; pushing a jade idol onto it locks it flush into the pit with glowing `SEA` turquoise rune seams (subtle bloom pass!).
+- **Props & Juice:** Tiny 3×3 **sunlit succulents/daisies** (`GREEN` + `YELLOW` center, matching the 3×3 meadow flowers in `grass_walk`), wispy hanging wall vines, a slow metallic `WHITE` glint sweeping across spike tips, and a dust puff + soft cyan rune flash when an idol drops into a pit.
+- **Why it fits:** Owns a warm sandstone + terracotta + jade + indigo hue territory no other Road Toads biome touches, and delivers instant 100ms puzzle readability ("push cool jade statue onto the dark spike pit").
+
+---
+
+### Direction 3: **"Tidepool Jetty"** *(Coastal Boardwalk, Seafoam & Crabs)*
+**Theme & Story:** Directly connects to the `lobby` screenshot's wooden sailboat raft and red-and-white checkered racing flag! You're racing across a **sun-bleached harbor boardwalk** (`Floor`) flanked by **wet barnacle-crusted seawall rock** (`NoBlock`) and **tarred harbor pilings** (`Wall`). Shove **bright red-and-cream harbor cargo crates** (`Pushable Block`) into churning **turquoise-aqua urchin & crab tidepools** (`Hazard`) so they bob as **seafoam-ringed floating crates** (`Bridge`).
+
+**Palette (`style.ini` named lerps):**
+```ini
+[RowColorsConfig]
+stage_0      = lerp(BEIGE, GREY, 0.45)      # Sun-bleached dock plank A
+stage_1      = lerp(BEIGE, GREY, 0.62)      # Sun-bleached dock plank B
+# Plank seam: lerp(DARKGREY, BEIGE, 0.55)
+
+[BlockStageColorsConfig]
+no_block_0   = lerp(BLUE, GREY, 0.36)       # Wet slate-blue seawall rock
+no_block_1   = lerp(BLUE, DARKGREY, 0.48)   # Damp tide-rock
+wall_base    = lerp(BLUE, DARKGREY, 0.35)   # Tarred harbor timber/seawall
+wall_light   = lerp(GREY, SEA, 0.25)        # Salt-weathered top highlight
+wall_dark    = lerp(BLACK, BLUE, 0.35)      # 3/4 piling shadow face
+block_base   = lerp(RED, ORANGE, 0.20)      # Punchy buoy-red cargo crate (echoes cars & lobby flag!)
+block_light  = WHITE                        # Painted cream maritime trim
+block_dark   = lerp(BLACK, PURPLE, 0.55)    # Crisp 1px dark outline
+hazard_0     = SEA                          # Vivid coastal aqua (distinct from violet-blue RIVER!)
+hazard_1     = lerp(SEA, BLUE, 0.42)        # Deeper tidepool swirl
+hazard_glow  = WHITE                        # Swirling seafoam
+bridge_base  = lerp(RED, DARKGREY, 0.38)    # Sunken bobbing cargo crate
+bridge_light = lerp(WHITE, GREY, 0.30)
+bridge_edge  = WHITE                        # Frothy white seafoam crest around edges
+```
+
+- **Tile & Sprite Treatment:**
+  - **`Floor` vs `NoBlock`**: Warm sun-bleached wooden dock planks (with subtle 1px horizontal plank seams & nail dots) vs. cool wet slate-blue barnacle rock framed by a 1px tarred timber curb. The material difference ("smooth boardwalk" vs. "jagged tide-rock") explains the push rule without a single word.
+  - **`Wall`**: Dark 3/4 harbor pilings with occasional crisp `WHITE`/`RED` painted nautical bollards (tying straight into the `lobby` flag and `road_hop` cars!).
+  - **`Hazard` → `Bridge`**: Bright `SEA` turquoise water (far more cyan/aqua than `RIVER`'s periwinkle `#6c6ce2`) with recessed 2px dark pier lip, drifting `WHITE` seafoam arcs, pulsing `PURPLE` sea-urchins, and cute scuttling `RED` crabs with 1px `WHITE` eyes! Sunken cargo crates sit low in the aqua pool ringed by animated white seafoam.
+- **Props & Juice:** Tiny 3×3 `PINK` and `ORANGE` **starfish** stuck to wet `NoBlock` rocks (mirroring the meadow's 3×3 pink flowers!), 1px `WHITE` barnacle specks, wispy swaying sea-grass tufts, and a splash of white seafoam droplets when a crate drops into a tidepool.
+- **Why it fits:** Ties the push-block biome directly into Road Toads' cheeky coastal/arcade world (`lobby` raft + `road_hop` red cars) with bright, cheerful Saturday-morning contrast.
+
+---
+
+### Mockup Artifacts Written
+- **`tmp/biome_mockups/lava_biome_directions_2.html`** — Interactive concept board comparing all 3 directions side-by-side at native 160×160 (scaled 2× crisp) framed with Road Toads' real pastel meadow, 3/4 hedges, flowers, and swaying grass; includes live animated hazards & biome props, CRT scanline/vignette & bloom toggles, a 6-character readability test (`FROG`, `WOSH`, `DUCK`, `BIRD`, `SNAKE`, `MOUSE`), and switchable 12× zoomed 8×8 tile anatomy cards + `style.ini` palette swatches for each direction.
+- **`tmp/biome_mockups/biome_directions_2_tiles.svg`** — Static crisp-pixel SVG reference sheet comparing all 3 directions' 6 core 8×8 tiles (`Floor`, `NoBlock`, `Wall`, `Block`, `Hazard`, `Bridge`) at 10× scale.

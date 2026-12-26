@@ -1,0 +1,108 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 640 210" width="640" height="210" shape-rendering="crispEdges">
+  <rect width="640" height="210" fill="#141218"/>
+  <text x="16" y="24" fill="#ffec27" font-family="monospace" font-size="14" font-weight="bold">ROAD TOADS — BLOCK/LAVA BIOME 8x8 TILE ANATOMY ("BASALT FORGE")</text>
+  <text x="16" y="40" fill="#c2c3c7" font-family="monospace" font-size="10">Value &amp; temperature hierarchy: Cool light Floor &gt; Cool dark pebbled NoBlock &gt; Deep 3/4 Obsidian Wall | Warm Amber Block &amp; Glowing Recessed Lava</text>
+
+  <!-- 1. Floor (2x1 checker sample at 10px per game pixel = 80x80) -->
+  <g transform="translate(16, 56)">
+    <rect x="0" y="0" width="80" height="80" fill="#9790a9"/>
+    <rect x="0" y="40" width="40" height="40" fill="#8b80a1"/>
+    <rect x="40" y="0" width="40" height="40" fill="#8b80a1"/>
+    <rect x="0" y="0" width="80" height="80" fill="none" stroke="#352f3d" stroke-width="1"/>
+    <text x="40" y="98" text-anchor="middle" fill="#fff1e8" font-family="monospace" font-size="11" font-weight="bold">1. FLOOR</text>
+    <text x="40" y="112" text-anchor="middle" fill="#c2c3c7" font-family="monospace" font-size="9">Smooth push court</text>
+    <text x="40" y="124" text-anchor="middle" fill="#83769c" font-family="monospace" font-size="8">LILAC / GREY</text>
+  </g>
+
+  <!-- 2. NoBlock (8x8 at 10x = 80x80) -->
+  <g transform="translate(116, 56)">
+    <rect x="0" y="0" width="80" height="80" fill="#664c50"/>
+    <!-- 1px top curb facing Floor -->
+    <rect x="0" y="0" width="80" height="10" fill="#10182f"/>
+    <!-- Pebble 1 -->
+    <rect x="20" y="10" width="10" height="10" fill="#6f6572"/>
+    <rect x="20" y="20" width="20" height="10" fill="#34302c"/>
+    <!-- Pebble 2 -->
+    <rect x="50" y="40" width="10" height="10" fill="#6f6572"/>
+    <rect x="40" y="50" width="20" height="10" fill="#34302c"/>
+    <rect x="0" y="0" width="80" height="80" fill="none" stroke="#352f3d" stroke-width="1"/>
+    <text x="40" y="98" text-anchor="middle" fill="#fff1e8" font-family="monospace" font-size="11" font-weight="bold">2. NOBLOCK</text>
+    <text x="40" y="112" text-anchor="middle" fill="#c2c3c7" font-family="monospace" font-size="9">Dark pebbled apron</text>
+    <text x="40" y="124" text-anchor="middle" fill="#83769c" font-family="monospace" font-size="8">DARKGREY/PURPLE</text>
+  </g>
+
+  <!-- 3. Wall 3/4 Extruded (8x8 at 10x) -->
+  <g transform="translate(216, 56)">
+    <rect x="0" y="0" width="80" height="50" fill="#3e4151"/>
+    <rect x="0" y="0" width="80" height="10" fill="#766b81"/>
+    <rect x="30" y="10" width="10" height="30" fill="#10182e"/>
+    <rect x="0" y="40" width="80" height="10" fill="#10182e"/>
+    <!-- 3px front extruded lip -->
+    <rect x="0" y="50" width="80" height="20" fill="#090d19"/>
+    <rect x="50" y="50" width="10" height="20" fill="#000000"/>
+    <rect x="0" y="70" width="80" height="10" fill="#000000"/>
+    <rect x="0" y="0" width="80" height="80" fill="none" stroke="#352f3d" stroke-width="1"/>
+    <text x="40" y="98" text-anchor="middle" fill="#fff1e8" font-family="monospace" font-size="11" font-weight="bold">3. WALL</text>
+    <text x="40" y="112" text-anchor="middle" fill="#c2c3c7" font-family="monospace" font-size="9">3/4 basalt masonry</text>
+    <text x="40" y="124" text-anchor="middle" fill="#83769c" font-family="monospace" font-size="8">BLUE / DARKGREY</text>
+  </g>
+
+  <!-- 4. Pushable Block (8x8 at 10x) -->
+  <g transform="translate(316, 56)">
+    <rect x="0" y="0" width="80" height="80" fill="#411f15"/>
+    <rect x="10" y="10" width="60" height="40" fill="#d77c1a"/>
+    <rect x="10" y="10" width="60" height="10" fill="#ffd77c"/>
+    <rect x="10" y="10" width="10" height="40" fill="#ffd77c"/>
+    <!-- Carved center inset -->
+    <rect x="30" y="20" width="20" height="20" fill="#85402a"/>
+    <rect x="30" y="20" width="10" height="10" fill="#411f15"/>
+    <!-- 2px darker front face + rivets -->
+    <rect x="10" y="50" width="60" height="20" fill="#85402a"/>
+    <rect x="20" y="60" width="10" height="10" fill="#411f15"/>
+    <rect x="50" y="60" width="10" height="10" fill="#411f15"/>
+    <rect x="0" y="0" width="80" height="80" fill="none" stroke="#352f3d" stroke-width="1"/>
+    <text x="40" y="98" text-anchor="middle" fill="#fff1e8" font-family="monospace" font-size="11" font-weight="bold">4. BLOCK</text>
+    <text x="40" y="112" text-anchor="middle" fill="#c2c3c7" font-family="monospace" font-size="9">Warm 3/4 monolith</text>
+    <text x="40" y="124" text-anchor="middle" fill="#ffa300" font-family="monospace" font-size="8">ORANGE/BROWN/BEIGE</text>
+  </g>
+
+  <!-- 5. Lava Recessed (8x8 at 10x) -->
+  <g transform="translate(416, 56)">
+    <rect x="0" y="0" width="80" height="80" fill="#ff004d"/>
+    <!-- Recessed dark top lip -->
+    <rect x="0" y="0" width="80" height="10" fill="#000000"/>
+    <rect x="0" y="10" width="80" height="10" fill="#351023"/>
+    <!-- Flowing magma bands -->
+    <rect x="10" y="20" width="40" height="10" fill="#ffa300"/>
+    <rect x="30" y="30" width="40" height="10" fill="#ffa300"/>
+    <rect x="0" y="50" width="40" height="10" fill="#ffa300"/>
+    <rect x="20" y="60" width="50" height="10" fill="#ffa300"/>
+    <!-- Hot core bubble -->
+    <rect x="30" y="40" width="20" height="10" fill="#ffec27"/>
+    <rect x="30" y="40" width="10" height="10" fill="#fff1e8"/>
+    <rect x="0" y="0" width="80" height="80" fill="none" stroke="#352f3d" stroke-width="1"/>
+    <text x="40" y="98" text-anchor="middle" fill="#fff1e8" font-family="monospace" font-size="11" font-weight="bold">5. LAVA</text>
+    <text x="40" y="112" text-anchor="middle" fill="#c2c3c7" font-family="monospace" font-size="9">Recessed magma flow</text>
+    <text x="40" y="124" text-anchor="middle" fill="#ff004d" font-family="monospace" font-size="8">RED/ORANGE/YELLOW</text>
+  </g>
+
+  <!-- 6. Bridge (Sunk Block in Lava, 8x8 at 10x) -->
+  <g transform="translate(516, 56)">
+    <rect x="0" y="0" width="80" height="80" fill="#ff004d"/>
+    <!-- Glowing lava rim -->
+    <rect x="0" y="70" width="80" height="10" fill="#ffa300"/>
+    <rect x="0" y="20" width="10" height="50" fill="#ffa300"/>
+    <rect x="70" y="20" width="10" height="50" fill="#ffa300"/>
+    <!-- Sunk charred block -->
+    <rect x="10" y="10" width="60" height="60" fill="#4d2518"/>
+    <rect x="10" y="10" width="60" height="50" fill="#7a5546"/>
+    <rect x="10" y="10" width="60" height="10" fill="#d4c6be"/>
+    <rect x="20" y="30" width="20" height="10" fill="#4d2518"/>
+    <rect x="50" y="20" width="10" height="20" fill="#4d2518"/>
+    <rect x="30" y="40" width="20" height="10" fill="#d4c6be"/>
+    <rect x="0" y="0" width="80" height="80" fill="none" stroke="#352f3d" stroke-width="1"/>
+    <text x="40" y="98" text-anchor="middle" fill="#fff1e8" font-family="monospace" font-size="11" font-weight="bold">6. BRIDGE</text>
+    <text x="40" y="112" text-anchor="middle" fill="#c2c3c7" font-family="monospace" font-size="9">Sunk cooled block</text>
+    <text x="40" y="124" text-anchor="middle" fill="#ffa300" font-family="monospace" font-size="8">DARKGREY + ORANGE</text>
+  </g>
+</svg>

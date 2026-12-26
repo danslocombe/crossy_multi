@@ -1,0 +1,31 @@
+# Pushable-blocks biome art concepts
+
+Art-direction exploration for the pushable-block / lethal-hazard biome, produced with a
+Gemini 4 Neon subagent from captures of the current game. Kept for history.
+
+- `screens/round1` — first captures (blocks + ice/rivers/road).
+- `screens/round2` — second-round captures with scenery/foliage (blocks, ice, snow_walk,
+  rivers, road_hop, grass_walk, lobby).
+- `gemini_prompt1..4.txt` — the exact invocations used (paths refer to where the scratch
+  copies lived under `tmp/` at the time).
+- `gemini_response*.txt` — the model's written responses.
+- `lava_biome_concepts.html`, `lava_biome_directions_2..4.html` and the `*_tiles.svg`
+  sheets — the interactive concept boards and tile sheets.
+
+Outcome so far: the creator liked **Allotment Meltdown** (round 4) best, but wants it
+pushed towards a real English village allotment (runner beans on frames, vegetable
+patches) and away from the "Miracle-Gro"/mad-scientist cartoon fertiliser direction.
+
+## Round 5: English village allotment
+
+Prompted Gemini 4 Neon with the creator's feedback to rework Allotment Meltdown into
+authentic English village allotments (runner beans on cane frames, vegetable patches) and
+drop the Miracle-Gro / mad-scientist fertiliser angle. The 3 new variations are in
+`gemini_response5.txt`, `allotment_directions_5.html` and `allotment_directions_5_tiles.svg`:
+
+1. **Plot 14: Bonfire Clearing** — autumn clearing day, smouldering bonfire trench; zinc
+   cold-frame troughs as blocks; terracotta brick paths + dark loam.
+2. **Water-Butt Burst** — rain-flooded duckweed ditches; honey-oak duckboard crates;
+   York-stone flags + straw-mulched beds + olive-teal water.
+3. **Show-Day Compost Pit** — village produce show, steaming wet compost trench; crimson
+   show-produce crates; flint-slate lane + peat beds + fete bunting.

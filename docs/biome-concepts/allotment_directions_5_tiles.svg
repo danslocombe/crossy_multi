@@ -1,0 +1,248 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="820" height="440" viewBox="0 0 820 440" shape-rendering="crispEdges">
+  <rect width="820" height="440" fill="#121417"/>
+  <text x="20" y="28" fill="#fff1e8" font-family="monospace" font-size="16" font-weight="bold">Road Toads — English Village Allotment Tile Sheet (Round 5, 8x8 @ 10x)</text>
+  <text x="20" y="46" fill="#9aa4b5" font-family="monospace" font-size="11">All colours derived from NAMED_COLORS &amp; style.ini lerp() expressions</text>
+
+  <!-- Column Headers -->
+  <g font-family="monospace" font-size="11" fill="#cfd6e2" text-anchor="middle">
+    <text x="160" y="74">Floor</text>
+    <text x="255" y="74">NoBlock Veg</text>
+    <text x="350" y="74">Wall (3/4)</text>
+    <text x="445" y="74">Push Block</text>
+    <text x="540" y="74">Hazard</text>
+    <text x="635" y="74">Bridge</text>
+    <text x="730" y="74">Runner Beans</text>
+  </g>
+
+  <!-- ==================== ROW 1: PLOT 14 BONFIRE CLEARING ==================== -->
+  <g transform="translate(0, 86)">
+    <text x="20" y="34" fill="#fff1e8" font-family="monospace" font-size="12" font-weight="bold">1. Plot 14</text>
+    <text x="20" y="50" fill="#9aa4b5" font-family="monospace" font-size="10">Bonfire</text>
+    <text x="20" y="63" fill="#9aa4b5" font-family="monospace" font-size="10">Clearing</text>
+
+    <!-- Floor -->
+    <g transform="translate(120,0) scale(10)">
+      <rect width="8" height="8" fill="#e2a383"/>
+      <rect y="4" width="8" height="1" fill="#ab5236" fill-opacity="0.16"/>
+      <rect x="2" y="0" width="1" height="4" fill="#ab5236" fill-opacity="0.14"/>
+      <rect x="6" y="5" width="1" height="3" fill="#ab5236" fill-opacity="0.14"/>
+    </g>
+    <!-- NoBlock Veg -->
+    <g transform="translate(215,0) scale(10)">
+      <rect width="8" height="8" fill="#4b2418"/>
+      <rect y="2" width="8" height="1" fill="#000000" fill-opacity="0.22"/>
+      <rect y="6" width="8" height="1" fill="#000000" fill-opacity="0.22"/>
+      <rect x="2" y="2" width="4" height="3" fill="#1fb53e"/>
+      <rect x="3" y="2" width="2" height="2" fill="#c4e6b5"/>
+      <rect x="5" y="5" width="1" height="2" fill="#00e436"/>
+      <rect x="6" y="6" width="1" height="1" fill="#ffa300"/>
+    </g>
+    <!-- Wall -->
+    <g transform="translate(310,0) scale(10)">
+      <rect width="8" height="6" fill="#875442"/>
+      <rect width="8" height="1" fill="#d38d6e"/>
+      <rect y="3" width="8" height="1" fill="#3c1d13"/>
+      <rect x="3" width="1" height="6" fill="#3c1d13"/>
+      <rect y="6" width="8" height="2" fill="#3c1d13"/>
+      <rect x="1" y="6" width="6" height="1" fill="#000000" fill-opacity="0.35"/>
+    </g>
+    <!-- Push Block: Galvanized Zinc Cold-Frame -->
+    <g transform="translate(405,0) scale(10)">
+      <rect width="8" height="8" fill="#1d2b53"/>
+      <rect x="1" y="1" width="6" height="6" fill="#97bdd7"/>
+      <rect x="1" y="1" width="6" height="1" fill="#fff1e8"/>
+      <rect x="1" y="3" width="6" height="1" fill="#fff1e8" fill-opacity="0.5"/>
+      <rect x="1" y="5" width="6" height="1" fill="#1d2b53" fill-opacity="0.35"/>
+      <rect x="2" y="2" width="1" height="1" fill="#5f574f"/>
+      <rect x="5" y="2" width="1" height="1" fill="#5f574f"/>
+    </g>
+    <!-- Hazard: Smouldering Bonfire Ash & Embers -->
+    <g transform="translate(500,0) scale(10)">
+      <rect width="8" height="8" fill="#1b1816"/>
+      <rect x="1" y="3" width="3" height="2" fill="#765648"/>
+      <rect x="4" y="5" width="3" height="2" fill="#765648"/>
+      <rect x="2" y="4" width="4" height="1" fill="#000000"/>
+      <rect x="2" y="5" width="2" height="1" fill="#ffa300"/>
+      <rect x="2" y="5" width="1" height="1" fill="#ffec27"/>
+      <rect x="5" y="3" width="2" height="1" fill="#ff004d"/>
+      <rect x="6" y="3" width="1" height="1" fill="#ffa300"/>
+      <rect width="8" height="2" fill="#1a0d08"/>
+    </g>
+    <!-- Bridge -->
+    <g transform="translate(595,0) scale(10)">
+      <rect width="8" height="8" fill="#1b1816"/>
+      <rect y="1" width="8" height="7" fill="#ffa300"/>
+      <rect x="1" y="1" width="6" height="6" fill="#516d7d"/>
+      <rect x="1" y="2" width="6" height="1" fill="#dcd6d5"/>
+      <rect x="1" y="5" width="6" height="1" fill="#dcd6d5"/>
+      <rect x="7" y="3" width="1" height="2" fill="#ffec27"/>
+    </g>
+    <!-- Runner Beans on Cane A-Frame -->
+    <g transform="translate(690,0) scale(10)">
+      <rect width="8" height="6" fill="#875442"/>
+      <rect y="6" width="8" height="2" fill="#3c1d13"/>
+      <rect x="1" y="1" width="1" height="6" fill="#cc8265"/>
+      <rect x="6" y="1" width="1" height="6" fill="#cc8265"/>
+      <rect x="2" y="0" width="4" height="1" fill="#ffccaa"/>
+      <rect x="1" y="2" width="3" height="2" fill="#1bb63d"/>
+      <rect x="4" y="1" width="3" height="3" fill="#1bb63d"/>
+      <rect x="2" y="4" width="4" height="2" fill="#1bb63d"/>
+      <rect x="2" y="1" width="1" height="1" fill="#ff004d"/>
+      <rect x="5" y="3" width="1" height="1" fill="#ff004d"/>
+      <rect x="4" y="4" width="1" height="2" fill="#80ff80"/>
+    </g>
+  </g>
+
+  <!-- ==================== ROW 2: WATER-BUTT BURST ==================== -->
+  <g transform="translate(0, 198)">
+    <text x="20" y="34" fill="#fff1e8" font-family="monospace" font-size="12" font-weight="bold">2. Water-Butt</text>
+    <text x="20" y="50" fill="#9aa4b5" font-family="monospace" font-size="10">Burst</text>
+    <text x="20" y="63" fill="#9aa4b5" font-family="monospace" font-size="10">York Stone</text>
+
+    <!-- Floor -->
+    <g transform="translate(120,0) scale(10)">
+      <rect width="8" height="8" fill="#d5c7b2"/>
+      <rect width="8" height="1" fill="#fff1e8" fill-opacity="0.16"/>
+      <rect y="7" width="8" height="1" fill="#5f574f" fill-opacity="0.14"/>
+    </g>
+    <!-- NoBlock Veg: Strawberries & Mulch -->
+    <g transform="translate(215,0) scale(10)">
+      <rect width="8" height="8" fill="#8b5440"/>
+      <rect x="1" y="1" width="2" height="1" fill="#ffccaa" fill-opacity="0.3"/>
+      <rect x="5" y="5" width="2" height="1" fill="#ffccaa" fill-opacity="0.3"/>
+      <rect x="2" y="2" width="4" height="3" fill="#21b23f"/>
+      <rect x="2" y="4" width="1" height="1" fill="#ff004d"/>
+      <rect x="5" y="3" width="1" height="1" fill="#ff004d"/>
+      <rect x="2" y="6" width="3" height="1" fill="#c4e6b5"/>
+    </g>
+    <!-- Wall: Chicken-wire Fence & Timber Post -->
+    <g transform="translate(310,0) scale(10)">
+      <rect width="8" height="6" fill="#379244"/>
+      <rect x="2" y="1" width="1" height="1" fill="#c2c3c7" fill-opacity="0.5"/>
+      <rect x="4" y="1" width="1" height="1" fill="#c2c3c7" fill-opacity="0.5"/>
+      <rect x="6" y="1" width="1" height="1" fill="#c2c3c7" fill-opacity="0.5"/>
+      <rect x="3" y="3" width="1" height="1" fill="#c2c3c7" fill-opacity="0.5"/>
+      <rect x="5" y="3" width="1" height="1" fill="#c2c3c7" fill-opacity="0.5"/>
+      <rect width="2" height="6" fill="#d99576"/>
+      <rect width="2" height="1" fill="#ffccaa"/>
+      <rect y="6" width="8" height="2" fill="#24211e"/>
+    </g>
+    <!-- Push Block: Honey-Oak Duckboard Crate -->
+    <g transform="translate(405,0) scale(10)">
+      <rect width="8" height="8" fill="#3c1d13"/>
+      <rect x="1" y="1" width="6" height="6" fill="#dc8117"/>
+      <rect x="1" y="1" width="6" height="1" fill="#ffccaa"/>
+      <rect x="1" y="3" width="6" height="1" fill="#3c1d13"/>
+      <rect x="1" y="5" width="6" height="1" fill="#3c1d13"/>
+      <rect x="2" y="1" width="1" height="6" fill="#ffccaa"/>
+      <rect x="5" y="1" width="1" height="6" fill="#ffccaa"/>
+    </g>
+    <!-- Hazard: Murky Duckweed Drainage Ditch -->
+    <g transform="translate(500,0) scale(10)">
+      <rect width="8" height="8" fill="#14624a"/>
+      <rect y="3" width="8" height="3" fill="#005213"/>
+      <rect x="2" y="3" width="2" height="1" fill="#c4e6b5"/>
+      <rect x="5" y="6" width="2" height="1" fill="#80ff80"/>
+      <rect x="3" y="4" width="3" height="1" fill="#ffeed5" fill-opacity="0.7"/>
+      <rect x="4" y="3" width="1" height="3" fill="#ffeed5" fill-opacity="0.5"/>
+      <rect width="8" height="2" fill="#100f0d"/>
+    </g>
+    <!-- Bridge -->
+    <g transform="translate(595,0) scale(10)">
+      <rect width="8" height="8" fill="#14624a"/>
+      <rect y="1" width="8" height="7" fill="#c4e6b5"/>
+      <rect x="1" y="1" width="6" height="6" fill="#98533c"/>
+      <rect x="1" y="2" width="6" height="1" fill="#e1a080"/>
+      <rect x="1" y="5" width="6" height="1" fill="#e1a080"/>
+      <rect x="2" y="1" width="1" height="6" fill="#000000" fill-opacity="0.25"/>
+      <rect x="5" y="1" width="1" height="6" fill="#000000" fill-opacity="0.25"/>
+    </g>
+    <!-- Runner Beans Wigwam -->
+    <g transform="translate(690,0) scale(10)">
+      <rect width="8" height="6" fill="#379244"/>
+      <rect y="6" width="8" height="2" fill="#24211e"/>
+      <rect x="1" y="1" width="1" height="6" fill="#cc8265"/>
+      <rect x="6" y="1" width="1" height="6" fill="#cc8265"/>
+      <rect x="3" y="0" width="2" height="1" fill="#ffccaa"/>
+      <rect x="1" y="2" width="3" height="2" fill="#1bb63d"/>
+      <rect x="4" y="1" width="3" height="3" fill="#1bb63d"/>
+      <rect x="2" y="4" width="4" height="2" fill="#1bb63d"/>
+      <rect x="2" y="1" width="1" height="1" fill="#ff004d"/>
+      <rect x="5" y="3" width="1" height="1" fill="#ff004d"/>
+      <rect x="4" y="4" width="1" height="2" fill="#80ff80"/>
+    </g>
+  </g>
+
+  <!-- ==================== ROW 3: SHOW-DAY COMPOST PIT ==================== -->
+  <g transform="translate(0, 310)">
+    <text x="20" y="34" fill="#fff1e8" font-family="monospace" font-size="12" font-weight="bold">3. Show-Day</text>
+    <text x="20" y="50" fill="#9aa4b5" font-family="monospace" font-size="10">Compost Pit</text>
+    <text x="20" y="63" fill="#9aa4b5" font-family="monospace" font-size="10">Slate Lane</text>
+
+    <!-- Floor -->
+    <g transform="translate(120,0) scale(10)">
+      <rect width="8" height="8" fill="#a099b0"/>
+      <rect x="1" y="1" width="6" height="1" fill="#fff1e8" fill-opacity="0.14"/>
+    </g>
+    <!-- NoBlock Veg: Peat & Giant Prize Marrow -->
+    <g transform="translate(215,0) scale(10)">
+      <rect width="8" height="8" fill="#805544"/>
+      <rect y="2" width="8" height="1" fill="#000000" fill-opacity="0.22"/>
+      <rect y="6" width="8" height="1" fill="#000000" fill-opacity="0.22"/>
+      <rect x="1" y="3" width="6" height="3" fill="#4de638"/>
+      <rect x="2" y="3" width="4" height="1" fill="#c4e6b5"/>
+      <rect x="3" y="4" width="2" height="1" fill="#21b23f"/>
+    </g>
+    <!-- Wall: Whitewashed Village Raised Bed -->
+    <g transform="translate(310,0) scale(10)">
+      <rect width="8" height="6" fill="#eadfd0"/>
+      <rect width="8" height="1" fill="#fff1e8"/>
+      <rect x="3" y="1" width="1" height="5" fill="#5f574f" fill-opacity="0.32"/>
+      <rect y="3" width="8" height="1" fill="#5f574f" fill-opacity="0.25"/>
+      <rect y="6" width="8" height="2" fill="#414351"/>
+    </g>
+    <!-- Push Block: Crimson Show-Produce Crate -->
+    <g transform="translate(405,0) scale(10)">
+      <rect width="8" height="8" fill="#7e2553"/>
+      <rect x="1" y="1" width="6" height="6" fill="#ff243c"/>
+      <rect x="1" y="1" width="6" height="1" fill="#ffccaa"/>
+      <rect x="1" y="3" width="6" height="2" fill="#ffccaa"/>
+      <rect x="2" y="3" width="4" height="1" fill="#ff243c"/>
+      <rect x="2" y="1" width="2" height="1" fill="#00e436"/>
+      <rect x="5" y="1" width="1" height="1" fill="#ffec27"/>
+    </g>
+    <!-- Hazard: Steaming Wet Compost & Earthworms -->
+    <g transform="translate(500,0) scale(10)">
+      <rect width="8" height="8" fill="#4b2418"/>
+      <rect x="1" y="2" width="3" height="2" fill="#98533c"/>
+      <rect x="4" y="5" width="3" height="2" fill="#98533c"/>
+      <rect x="2" y="6" width="2" height="1" fill="#000000"/>
+      <rect x="3" y="4" width="2" height="1" fill="#ff77a8"/>
+      <rect x="5" y="3" width="1" height="1" fill="#ffeed5" fill-opacity="0.5"/>
+      <rect width="8" height="2" fill="#1e1f26"/>
+    </g>
+    <!-- Bridge -->
+    <g transform="translate(595,0) scale(10)">
+      <rect width="8" height="8" fill="#4b2418"/>
+      <rect y="1" width="8" height="7" fill="#c87d5f"/>
+      <rect x="1" y="1" width="6" height="6" fill="#d72742"/>
+      <rect x="1" y="2" width="6" height="1" fill="#edc9b3"/>
+      <rect x="1" y="5" width="6" height="1" fill="#edc9b3"/>
+      <rect x="2" y="3" width="4" height="1" fill="#000000" fill-opacity="0.22"/>
+    </g>
+    <!-- Runner Beans Trellis -->
+    <g transform="translate(690,0) scale(10)">
+      <rect width="8" height="6" fill="#eadfd0"/>
+      <rect y="6" width="8" height="2" fill="#414351"/>
+      <rect x="1" y="1" width="1" height="6" fill="#cc8265"/>
+      <rect x="6" y="1" width="1" height="6" fill="#cc8265"/>
+      <rect x="2" y="0" width="4" height="1" fill="#ffccaa"/>
+      <rect x="1" y="2" width="3" height="2" fill="#1bb63d"/>
+      <rect x="4" y="1" width="3" height="3" fill="#1bb63d"/>
+      <rect x="2" y="4" width="4" height="2" fill="#1bb63d"/>
+      <rect x="2" y="1" width="1" height="1" fill="#ff004d"/>
+      <rect x="5" y="3" width="1" height="1" fill="#ff004d"/>
+      <rect x="4" y="4" width="1" height="2" fill="#80ff80"/>
+    </g>
+  </g>
+</svg>

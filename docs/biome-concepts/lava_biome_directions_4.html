@@ -1,0 +1,1041 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>Road Toads — Exterior Mundane-to-Ridiculous Push-Block Biome Directions (Round 4)</title>
+<style>
+  :root {
+    --bg: #111319;
+    --panel: #191d27;
+    --panel-2: #212635;
+    --border: #31384c;
+    --text: #eef1f7;
+    --muted: #9aa5bc;
+    --accent: #ffec27;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    padding: 20px 24px 48px;
+    background: radial-gradient(circle at top, #1b2030 0%, var(--bg) 60%);
+    color: var(--text);
+    font-family: ui-sans-serif, system-ui, -apple-system, Segoe UI, Roboto, sans-serif;
+    line-height: 1.45;
+  }
+  header {
+    max-width: 1240px;
+    margin: 0 auto 18px;
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: space-between;
+    align-items: flex-end;
+    gap: 12px;
+    border-bottom: 1px solid var(--border);
+    padding-bottom: 14px;
+  }
+  h1 {
+    margin: 0 0 4px;
+    font-size: 1.45rem;
+    letter-spacing: 0.01em;
+  }
+  .subtitle {
+    margin: 0;
+    color: var(--muted);
+    font-size: 0.92rem;
+  }
+  .controls {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+    align-items: center;
+  }
+  button.toggle {
+    background: var(--panel-2);
+    color: var(--text);
+    border: 1px solid var(--border);
+    border-radius: 6px;
+    padding: 6px 11px;
+    font-size: 0.82rem;
+    cursor: pointer;
+    transition: background 0.15s, border-color 0.15s;
+  }
+  button.toggle.active {
+    background: #2c3650;
+    border-color: var(--accent);
+    color: var(--accent);
+  }
+  .grid-3 {
+    max-width: 1240px;
+    margin: 0 auto 24px;
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(360px, 1fr));
+    gap: 18px;
+  }
+  .card {
+    background: var(--panel);
+    border: 1px solid var(--border);
+    border-radius: 12px;
+    padding: 14px;
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+    box-shadow: 0 10px 28px rgba(0,0,0,0.35);
+    cursor: pointer;
+  }
+  .card.selected {
+    border-color: var(--accent);
+    box-shadow: 0 0 0 1px var(--accent), 0 12px 32px rgba(0,0,0,0.45);
+  }
+  .card-head {
+    display: flex;
+    justify-content: space-between;
+    align-items: baseline;
+    gap: 8px;
+  }
+  .card-head h2 {
+    margin: 0;
+    font-size: 1.08rem;
+  }
+  .badge {
+    font-size: 0.72rem;
+    text-transform: uppercase;
+    letter-spacing: 0.06em;
+    padding: 2px 7px;
+    border-radius: 999px;
+    background: var(--panel-2);
+    color: var(--muted);
+    border: 1px solid var(--border);
+  }
+  .tagline {
+    margin: 0;
+    font-size: 0.84rem;
+    color: var(--muted);
+  }
+  .screen-wrap {
+    position: relative;
+    width: 320px;
+    height: 320px;
+    margin: 4px auto;
+    border-radius: 10px;
+    overflow: hidden;
+    background: #000;
+    border: 1px solid #2a3042;
+  }
+  .screen-wrap canvas {
+    display: block;
+    width: 320px;
+    height: 320px;
+    image-rendering: pixelated;
+    image-rendering: crisp-edges;
+  }
+  .screen-wrap.crt::after {
+    content: "";
+    position: absolute;
+    inset: 0;
+    pointer-events: none;
+    background:
+      repeating-linear-gradient(
+        to bottom,
+        rgba(0,0,0,0.0) 0px,
+        rgba(0,0,0,0.0) 1px,
+        rgba(0,0,0,0.18) 2px,
+        rgba(0,0,0,0.18) 3px
+      ),
+      radial-gradient(circle at center, rgba(0,0,0,0) 56%, rgba(0,0,0,0.45) 100%);
+    box-shadow: inset 0 0 24px rgba(0,0,0,0.65);
+  }
+  .screen-wrap.bloom canvas {
+    filter: contrast(1.04) saturate(1.08) drop-shadow(0 0 4px rgba(255,236,120,0.16));
+  }
+  .notes {
+    font-size: 0.8rem;
+    color: #c7d0e2;
+    margin: 0;
+    padding-left: 16px;
+  }
+  .notes li { margin-bottom: 3px; }
+  .inspect-panel {
+    max-width: 1240px;
+    margin: 0 auto;
+    background: var(--panel);
+    border: 1px solid var(--border);
+    border-radius: 12px;
+    padding: 18px;
+    display: grid;
+    grid-template-columns: 1.25fr 1fr;
+    gap: 20px;
+  }
+  @media (max-width: 960px) {
+    .inspect-panel { grid-template-columns: 1fr; }
+  }
+  .tabs {
+    display: flex;
+    gap: 8px;
+    margin-bottom: 14px;
+    flex-wrap: wrap;
+  }
+  .tab-btn {
+    background: var(--panel-2);
+    color: var(--muted);
+    border: 1px solid var(--border);
+    border-radius: 7px;
+    padding: 6px 12px;
+    font-size: 0.84rem;
+    cursor: pointer;
+  }
+  .tab-btn.active {
+    background: #2c3650;
+    color: var(--accent);
+    border-color: var(--accent);
+  }
+  .section-title {
+    margin: 0 0 10px;
+    font-size: 0.94rem;
+    text-transform: uppercase;
+    letter-spacing: 0.06em;
+    color: var(--muted);
+  }
+  .tiles-grid {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(110px, 1fr));
+    gap: 10px;
+    margin-bottom: 18px;
+  }
+  .tile-card {
+    background: var(--panel-2);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    padding: 9px;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 6px;
+    text-align: center;
+  }
+  .tile-card canvas {
+    width: 72px;
+    height: 72px;
+    image-rendering: pixelated;
+    image-rendering: crisp-edges;
+    border: 1px solid #3c455d;
+    border-radius: 4px;
+    background: #000;
+  }
+  .tile-name {
+    font-size: 0.8rem;
+    font-weight: 600;
+  }
+  .tile-desc {
+    font-size: 0.72rem;
+    color: var(--muted);
+  }
+  .readability-box {
+    background: var(--panel-2);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    padding: 12px;
+  }
+  .readability-box canvas {
+    display: block;
+    width: 100%;
+    max-width: 504px;
+    height: auto;
+    image-rendering: pixelated;
+    image-rendering: crisp-edges;
+    border-radius: 6px;
+    border: 1px solid #3c455d;
+  }
+  .readability-caption {
+    margin: 7px 0 0;
+    font-size: 0.76rem;
+    color: var(--muted);
+  }
+  .swatch-list {
+    display: grid;
+    grid-template-columns: 1fr;
+    gap: 6px;
+    max-height: 520px;
+    overflow-y: auto;
+    padding-right: 4px;
+  }
+  .swatch-row {
+    display: grid;
+    grid-template-columns: 24px 104px 1fr 56px;
+    align-items: center;
+    gap: 8px;
+    background: var(--panel-2);
+    border: 1px solid var(--border);
+    border-radius: 6px;
+    padding: 5px 8px;
+    font-size: 0.76rem;
+  }
+  .swatch-chip {
+    width: 20px;
+    height: 20px;
+    border-radius: 4px;
+    border: 1px solid rgba(255,255,255,0.22);
+  }
+  .swatch-key {
+    font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+    color: var(--text);
+  }
+  .swatch-expr {
+    font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+    color: #b7c3da;
+    font-size: 0.71rem;
+  }
+  .swatch-hex {
+    font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+    color: var(--muted);
+    text-align: right;
+    font-size: 0.71rem;
+  }
+</style>
+</head>
+<body>
+  <header>
+    <div>
+      <h1>Road Toads — Exterior Push-Block Biome Directions (Round 4)</h1>
+      <p class="subtitle">Mundane outdoor places elevated to arcade ridiculousness &bull; 160&times;160 native crisp (2&times;) &bull; Pure <code>NAMED_COLORS</code> &amp; <code>lerp()</code> palette</p>
+    </div>
+    <div class="controls">
+      <button class="toggle active" id="btnAnim">Animation: ON</button>
+      <button class="toggle active" id="btnCrt">CRT / Vignette: ON</button>
+      <button class="toggle active" id="btnBloom">Bloom Glow: ON</button>
+      <button class="toggle active" id="btnToads">6 Toads: ON</button>
+    </div>
+  </header>
+
+  <section class="grid-3" id="cardsGrid"></section>
+
+  <section class="inspect-panel">
+    <div>
+      <div class="tabs" id="inspectTabs"></div>
+      <h3 class="section-title">8&times;8 Tile Anatomy (9&times; Zoom)</h3>
+      <div class="tiles-grid" id="tilesGrid"></div>
+      <h3 class="section-title">6-Character Unoutlined Readability Test</h3>
+      <div class="readability-box">
+        <canvas id="readabilityCanvas" width="168" height="56"></canvas>
+        <p class="readability-caption">Top row: <strong>Floor</strong> &bull; Middle row: <strong>NoBlock</strong> &bull; Bottom row: <strong>Bridge</strong> &mdash; FROG, WOSH, DUCK, BIRD, SNAKE, MOUSE (no outlines, matching Road Toads).</p>
+      </div>
+    </div>
+    <div>
+      <h3 class="section-title">Exact <code>style.ini</code> Named-Lerp Palette</h3>
+      <div class="swatch-list" id="swatchList"></div>
+    </div>
+  </section>
+
+<script>
+// Exact NAMED_COLORS from windows/src/main.rs
+const PAL = {
+  WHITE:      [0xff, 0xf1, 0xe8],
+  BLACK:      [0x00, 0x00, 0x00],
+  BLUE:       [0x1d, 0x2b, 0x53],
+  PURPLE:     [0x7e, 0x25, 0x53],
+  GREEN:      [0x00, 0xe4, 0x36],
+  GREEN_TREE: [0x80, 0xff, 0x80],
+  BROWN:      [0xab, 0x52, 0x36],
+  DARKGREY:   [0x5f, 0x57, 0x4f],
+  GREY:       [0xc2, 0xc3, 0xc7],
+  RED:        [0xff, 0x00, 0x4d],
+  ORANGE:     [0xff, 0xa3, 0x00],
+  YELLOW:     [0xff, 0xec, 0x27],
+  SEA:        [0x29, 0xad, 0xff],
+  LILAC:      [0x83, 0x76, 0x9c],
+  PINK:       [0xff, 0x77, 0xa8],
+  BEIGE:      [0xff, 0xcc, 0xaa],
+  BEIGE_TREE: [0xff, 0xee, 0xd5],
+  GRASS:      [0xc4, 0xe6, 0xb5],
+  PATH:       [0xd1, 0xbf, 0xdb],
+  RIVER:      [0x6c, 0x6c, 0xe2],
+  RIVER_DARK: [0x5b, 0x5b, 0xe7],
+  ROAD:       [0x64, 0x64, 0x69],
+  ICE:        [0xcb, 0xdb, 0xfc],
+  FROG:       [0x4a, 0xef, 0x5c],
+  BIRD:       [0xff, 0x40, 0x40],
+  SNAKE:      [0x80, 0xff, 0xff],
+  DUCK:       [0xd9, 0xa0, 0x66],
+  MOUSE:      [0x88, 0x48, 0x35],
+  WOSH:       [0xe3, 0xab, 0xd1],
+};
+
+function lerp(a, b, t) {
+  return [
+    Math.round(a[0] + (b[0] - a[0]) * t),
+    Math.round(a[1] + (b[1] - a[1]) * t),
+    Math.round(a[2] + (b[2] - a[2]) * t),
+  ];
+}
+function css(c) { return `rgb(${c[0]},${c[1]},${c[2]})`; }
+function hex(c) { return '#' + c.map(v => v.toString(16).padStart(2,'0')).join(''); }
+
+// 3 Exterior Mundane-to-Ridiculous Directions
+const DIRECTIONS = [
+  {
+    id: 'roadworks',
+    name: '1. Roadworks Riot',
+    badge: 'Council Resurfacing',
+    tagline: 'Suburban high-street roadworks escalated into a steaming molten-tar moat. Shove hi-vis yellow steel trench-crates across council paving!',
+    notes: [
+      'Floor: Warm pale concrete-buff paving vs. dark navy-slate grated storm-drain aprons (NoBlock).',
+      'Wall: Red-and-white striped plastic Jersey barriers with blinking amber beacon lamps.',
+      'Hazard -> Bridge: Pitch-black bubbling molten tar with glowing orange bitumen bubbles -> bolted yellow-rimmed trench plate.'
+    ],
+    colors: {
+      stage_0:      { c: lerp(PAL.BEIGE_TREE, PAL.GREY, 0.42),          expr: 'lerp(BEIGE_TREE, GREY, 0.42)' },
+      stage_1:      { c: lerp(PAL.GREY, PAL.BEIGE, 0.36),               expr: 'lerp(GREY, BEIGE, 0.36)' },
+      no_block_0:   { c: lerp(PAL.BLUE, PAL.DARKGREY, 0.38),            expr: 'lerp(BLUE, DARKGREY, 0.38)' },
+      no_block_1:   { c: lerp(PAL.BLUE, PAL.BLACK, 0.28),               expr: 'lerp(BLUE, BLACK, 0.28)' },
+      wall_base:    { c: PAL.WHITE,                                     expr: 'WHITE' },
+      wall_accent:  { c: PAL.RED,                                       expr: 'RED' },
+      wall_dark:    { c: lerp(PAL.DARKGREY, PAL.BLUE, 0.45),            expr: 'lerp(DARKGREY, BLUE, 0.45)' },
+      block_base:   { c: PAL.YELLOW,                                    expr: 'YELLOW' },
+      block_light:  { c: lerp(PAL.YELLOW, PAL.WHITE, 0.55),             expr: 'lerp(YELLOW, WHITE, 0.55)' },
+      block_dark:   { c: lerp(PAL.DARKGREY, PAL.BLACK, 0.55),           expr: 'lerp(DARKGREY, BLACK, 0.55)' },
+      hazard_0:     { c: lerp(PAL.BLACK, PAL.BLUE, 0.16),               expr: 'lerp(BLACK, BLUE, 0.16)' },
+      hazard_1:     { c: lerp(PAL.BLACK, PAL.PURPLE, 0.28),             expr: 'lerp(BLACK, PURPLE, 0.28)' },
+      hazard_glow:  { c: PAL.ORANGE,                                    expr: 'ORANGE' },
+      bridge_base:  { c: lerp(PAL.DARKGREY, PAL.BLUE, 0.25),            expr: 'lerp(DARKGREY, BLUE, 0.25)' },
+      bridge_light: { c: lerp(PAL.YELLOW, PAL.ORANGE, 0.30),            expr: 'lerp(YELLOW, ORANGE, 0.30)' },
+      bridge_edge:  { c: PAL.ORANGE,                                    expr: 'ORANGE' },
+    },
+    tileNotes: {
+      floor:   'Pale buff council paving',
+      noblock: 'Navy storm-drain grate',
+      wall:    'Striped Jersey barrier',
+      block:   'Hi-vis yellow trench box',
+      hazard:  'Boiling pitch-black tar',
+      bridge:  'Bolted steel road plate',
+    }
+  },
+  {
+    id: 'allotment',
+    name: '2. Allotment Meltdown',
+    badge: 'Backyard Garden',
+    tagline: 'A cozy suburban allotment after someone spilled 50 sacks of Miracle-Gro into the drainage ditch — turning it into a bubbling emerald compost bog!',
+    notes: [
+      'Floor: Warm terracotta garden-brick pavers vs. deep cedar/mulch raised soil beds with sprouts (NoBlock).',
+      'Wall: Mossy stone garden walls topped with white picket rails and pink/yellow allotment blooms.',
+      'Hazard -> Bridge: Glowing neon-emerald super-fertilizer bog -> sunken sky-blue plastic seed-crate with lime foam.'
+    ],
+    colors: {
+      stage_0:      { c: lerp(PAL.BROWN, PAL.BEIGE, 0.34),              expr: 'lerp(BROWN, BEIGE, 0.34)' },
+      stage_1:      { c: lerp(PAL.BROWN, PAL.LILAC, 0.34),              expr: 'lerp(BROWN, LILAC, 0.34)' },
+      no_block_0:   { c: lerp(PAL.BROWN, PAL.BLACK, 0.56),              expr: 'lerp(BROWN, BLACK, 0.56)' },
+      no_block_1:   { c: lerp(PAL.DARKGREY, PAL.BLACK, 0.44),           expr: 'lerp(DARKGREY, BLACK, 0.44)' },
+      wall_base:    { c: lerp(PAL.GREY, PAL.GRASS, 0.32),               expr: 'lerp(GREY, GRASS, 0.32)' },
+      wall_accent:  { c: PAL.WHITE,                                     expr: 'WHITE' },
+      wall_dark:    { c: lerp(PAL.DARKGREY, PAL.BLACK, 0.38),           expr: 'lerp(DARKGREY, BLACK, 0.38)' },
+      block_base:   { c: PAL.SEA,                                       expr: 'SEA' },
+      block_light:  { c: lerp(PAL.SEA, PAL.WHITE, 0.58),                expr: 'lerp(SEA, WHITE, 0.58)' },
+      block_dark:   { c: PAL.BLUE,                                      expr: 'BLUE' },
+      hazard_0:     { c: lerp(PAL.GREEN, PAL.BLUE, 0.42),               expr: 'lerp(GREEN, BLUE, 0.42)' },
+      hazard_1:     { c: PAL.GREEN,                                     expr: 'GREEN' },
+      hazard_glow:  { c: PAL.YELLOW,                                    expr: 'YELLOW' },
+      bridge_base:  { c: lerp(PAL.SEA, PAL.BLUE, 0.45),                 expr: 'lerp(SEA, BLUE, 0.45)' },
+      bridge_light: { c: lerp(PAL.SEA, PAL.WHITE, 0.38),                expr: 'lerp(SEA, WHITE, 0.38)' },
+      bridge_edge:  { c: PAL.GREEN_TREE,                                expr: 'GREEN_TREE' },
+    },
+    tileNotes: {
+      floor:   'Terracotta brick walk',
+      noblock: 'Dark tilled mulch bed',
+      wall:    'Stone wall & picket top',
+      block:   'Sky-blue garden crate',
+      hazard:  'Miracle-Gro compost bog',
+      bridge:  'Sunken foam-ringed tray',
+    }
+  },
+  {
+    id: 'festival',
+    name: '3. Festival Mud-Pit',
+    badge: 'Rainy Music Fest',
+    tagline: 'A cheerful summer festival 10 minutes after a cloudburst! Scramble over teal event trackway and shove pink roadie flight-cases into bottomless mud bogs.',
+    notes: [
+      'Floor: Cool teal-slate interlocking event trackway vs. dark trampled mud-verge littered with paper cups (NoBlock).',
+      'Wall: Purple-and-yellow striped festival marquee canopies with fluttering bunting and glowing string lights.',
+      'Hazard -> Bridge: Churning chocolate mud-bog with stuck yellow wellies -> mud-splattered sunken flight-case.'
+    ],
+    colors: {
+      stage_0:      { c: lerp(PAL.SEA, PAL.DARKGREY, 0.56),             expr: 'lerp(SEA, DARKGREY, 0.56)' },
+      stage_1:      { c: lerp(PAL.BLUE, PAL.SEA, 0.36),                 expr: 'lerp(BLUE, SEA, 0.36)' },
+      no_block_0:   { c: lerp(PAL.DARKGREY, PAL.BLACK, 0.48),           expr: 'lerp(DARKGREY, BLACK, 0.48)' },
+      no_block_1:   { c: lerp(PAL.DARKGREY, PAL.BROWN, 0.38),           expr: 'lerp(DARKGREY, BROWN, 0.38)' },
+      wall_base:    { c: PAL.PURPLE,                                    expr: 'PURPLE' },
+      wall_accent:  { c: PAL.YELLOW,                                    expr: 'YELLOW' },
+      wall_dark:    { c: lerp(PAL.PURPLE, PAL.BLACK, 0.55),             expr: 'lerp(PURPLE, BLACK, 0.55)' },
+      block_base:   { c: PAL.PINK,                                      expr: 'PINK' },
+      block_light:  { c: PAL.WHITE,                                     expr: 'WHITE' },
+      block_dark:   { c: PAL.PURPLE,                                    expr: 'PURPLE' },
+      hazard_0:     { c: lerp(PAL.BROWN, PAL.BLACK, 0.46),              expr: 'lerp(BROWN, BLACK, 0.46)' },
+      hazard_1:     { c: PAL.BROWN,                                     expr: 'BROWN' },
+      hazard_glow:  { c: PAL.BEIGE,                                     expr: 'BEIGE' },
+      bridge_base:  { c: lerp(PAL.PINK, PAL.BROWN, 0.45),               expr: 'lerp(PINK, BROWN, 0.45)' },
+      bridge_light: { c: lerp(PAL.GREY, PAL.WHITE, 0.45),               expr: 'lerp(GREY, WHITE, 0.45)' },
+      bridge_edge:  { c: PAL.BEIGE,                                     expr: 'BEIGE' },
+    },
+    tileNotes: {
+      floor:   'Teal festival trackway',
+      noblock: 'Mud verge & paper cups',
+      wall:    'Marquee tent & bunting',
+      block:   'Pink roadie flight-case',
+      hazard:  'Churning mud & wellies',
+      bridge:  'Sunken splattered case',
+    }
+  }
+];
+
+// Helpers for crisp pixel drawing
+function px(ctx, x, y, w, h, col) {
+  ctx.fillStyle = css(col);
+  ctx.fillRect(Math.floor(x), Math.floor(y), Math.floor(w), Math.floor(h));
+}
+
+// Tile drawers (8x8 at tx, ty)
+function drawTile(ctx, dir, type, tx, ty, gx, gy, tick) {
+  const C = dir.colors;
+  const alt = (gx + gy) & 1;
+
+  if (type === 'floor') {
+    px(ctx, tx, ty, 8, 8, alt ? C.stage_1.c : C.stage_0.c);
+    if (dir.id === 'roadworks') {
+      // Subtle paving slab joint corner pip
+      px(ctx, tx, ty, 1, 1, lerp(C.stage_0.c, PAL.DARKGREY, 0.20));
+      if (((gx * 7 + gy * 13) & 7) === 0) {
+        px(ctx, tx + 5, ty + 6, 1, 1, lerp(C.stage_1.c, PAL.DARKGREY, 0.25));
+      }
+    } else if (dir.id === 'allotment') {
+      // Subtle garden brick mortar tick
+      px(ctx, tx, ty + 4, 8, 1, lerp(alt ? C.stage_1.c : C.stage_0.c, PAL.BROWN, 0.14));
+      px(ctx, tx + (alt ? 4 : 2), ty, 1, 4, lerp(alt ? C.stage_1.c : C.stage_0.c, PAL.BROWN, 0.12));
+    } else if (dir.id === 'festival') {
+      // Subtle interlocking plastic trackway grip pip
+      px(ctx, tx + 2, ty + 2, 1, 1, lerp(alt ? C.stage_1.c : C.stage_0.c, PAL.WHITE, 0.10));
+      px(ctx, tx + 5, ty + 5, 1, 1, lerp(alt ? C.stage_1.c : C.stage_0.c, PAL.BLACK, 0.14));
+    }
+    return;
+  }
+
+  if (type === 'noblock') {
+    px(ctx, tx, ty, 8, 8, alt ? C.no_block_1.c : C.no_block_0.c);
+    if (dir.id === 'roadworks') {
+      // Slotted navy storm-drain grate + corner bolt
+      const slot = lerp(PAL.BLACK, PAL.BLUE, 0.25);
+      px(ctx, tx + 1, ty + 2, 6, 1, slot);
+      px(ctx, tx + 1, ty + 5, 6, 1, slot);
+      px(ctx, tx, ty, 1, 1, lerp(PAL.YELLOW, PAL.DARKGREY, 0.35));
+    } else if (dir.id === 'allotment') {
+      // Dark tilled mulch furrows + occasional tiny sprout
+      const furrow = lerp(PAL.BLACK, PAL.BROWN, 0.25);
+      px(ctx, tx, ty + 2, 8, 1, furrow);
+      px(ctx, tx, ty + 6, 8, 1, furrow);
+      if (((gx * 5 + gy * 11) % 3) === 0) {
+        px(ctx, tx + 3, ty + 3, 2, 1, PAL.GREEN);
+        px(ctx, tx + 4, ty + 2, 1, 1, PAL.GREEN_TREE);
+      }
+    } else if (dir.id === 'festival') {
+      // Trampled mud verge + pebbles / occasional crushed white cup
+      const mud = lerp(PAL.BLACK, PAL.BROWN, 0.35);
+      px(ctx, tx + 1, ty + 5, 2, 1, mud);
+      px(ctx, tx + 5, ty + 2, 2, 1, mud);
+      if (((gx * 3 + gy * 7) % 4) === 1) {
+        px(ctx, tx + 2, ty + 3, 2, 2, PAL.WHITE);
+        px(ctx, tx + 2, ty + 3, 2, 1, PAL.RED);
+      }
+    }
+    return;
+  }
+
+  if (type === 'wall') {
+    // 3/4 wall with crisp 2px dark front face (matching Road Toads' hedges)
+    px(ctx, tx, ty, 8, 6, C.wall_base.c);
+    px(ctx, tx, ty + 6, 8, 2, C.wall_dark.c);
+    if (dir.id === 'roadworks') {
+      // Red & white striped Jersey barrier
+      px(ctx, tx, ty, 8, 1, PAL.WHITE);
+      const stripeShift = (gx & 1) ? 0 : 4;
+      px(ctx, tx + stripeShift, ty + 1, 4, 5, C.wall_accent.c);
+      px(ctx, tx + ((stripeShift + 4) & 7), ty + 1, 4, 5, PAL.WHITE);
+      px(ctx, tx, ty + 5, 8, 1, lerp(PAL.GREY, PAL.DARKGREY, 0.4));
+      // Blinking amber roadworks beacon on every 3rd barrier
+      if (((gx + gy) % 3) === 0) {
+        const blink = Math.floor(tick / 18 + gx) % 2 === 0;
+        px(ctx, tx + 3, ty, 2, 2, blink ? PAL.YELLOW : PAL.ORANGE);
+        if (blink) px(ctx, tx + 3, ty, 1, 1, PAL.WHITE);
+      }
+    } else if (dir.id === 'allotment') {
+      // Stone garden wall with white picket fence top & flowers/ivy
+      px(ctx, tx, ty, 8, 2, lerp(PAL.GRASS, PAL.GREEN, 0.35));
+      // White picket posts
+      px(ctx, tx + 1, ty, 2, 3, PAL.WHITE);
+      px(ctx, tx + 5, ty, 2, 3, PAL.WHITE);
+      px(ctx, tx, ty + 3, 8, 3, C.wall_base.c);
+      px(ctx, tx + 3, ty + 3, 1, 3, C.wall_dark.c);
+      // Occasional blooming flower perched on top
+      if (((gx * 3 + gy) % 3) === 0) {
+        px(ctx, tx + 3, ty + 1, 2, 2, (gx & 1) ? PAL.PINK : PAL.YELLOW);
+      }
+    } else if (dir.id === 'festival') {
+      // Purple & yellow striped marquee canopy + fluttering bunting
+      px(ctx, tx, ty, 4, 6, C.wall_base.c);
+      px(ctx, tx + 4, ty, 4, 6, C.wall_accent.c);
+      px(ctx, tx, ty, 8, 1, lerp(PAL.WHITE, PAL.YELLOW, 0.5));
+      // Scalloped bottom valance
+      px(ctx, tx + 1, ty + 5, 2, 1, C.wall_dark.c);
+      px(ctx, tx + 5, ty + 5, 2, 1, C.wall_dark.c);
+      // Pulsing warm string light dot
+      const pulse = Math.floor(tick / 14 + gx) % 2 === 0;
+      px(ctx, tx + 3, ty + 6, 2, 1, pulse ? PAL.WHITE : PAL.YELLOW);
+    }
+    return;
+  }
+
+  if (type === 'hazard') {
+    // Recessed 2px dark top lip (bank_wall_px grammar from rivers/lobby)
+    px(ctx, tx, ty, 8, 8, C.hazard_0.c);
+    px(ctx, tx, ty, 8, 2, lerp(C.hazard_0.c, PAL.BLACK, 0.58));
+
+    const phase = Math.floor(tick / 8);
+    if (dir.id === 'roadworks') {
+      // Viscous pitch-black molten tar swirls + popping orange bitumen bubbles
+      const sw = (gx + phase) & 3;
+      px(ctx, tx + sw, ty + 3, 3, 1, C.hazard_1.c);
+      px(ctx, tx + ((sw + 2) & 3) + 1, ty + 6, 3, 1, C.hazard_1.c);
+      // Glowing hot tar bubble
+      const bCycle = (tick + gx * 13 + gy * 7) % 36;
+      if (bCycle < 14) {
+        const bx = tx + 1 + ((gx * 3 + gy) % 5);
+        const by = ty + 3 + ((gx + gy * 2) % 3);
+        px(ctx, bx, by, 2, 2, C.hazard_glow.c);
+        if (bCycle > 4 && bCycle < 10) px(ctx, bx, by, 1, 1, PAL.YELLOW);
+      }
+    } else if (dir.id === 'allotment') {
+      // Bubbling neon-emerald Miracle-Gro compost bog
+      const sw = (gx * 2 + phase) % 4;
+      px(ctx, tx + sw, ty + 3, 4, 2, C.hazard_1.c);
+      px(ctx, tx + ((sw + 2) % 4), ty + 6, 3, 1, C.hazard_1.c);
+      // Popping yellow fertilizer bubbles
+      const bCycle = (tick + gx * 11 + gy * 17) % 32;
+      if (bCycle < 16) {
+        const bx = tx + 1 + ((gx * 5 + gy) % 5);
+        const by = ty + 3 + ((gx + gy * 3) % 3);
+        px(ctx, bx, by, 2, 2, C.hazard_glow.c);
+        if (bCycle < 8) px(ctx, bx, by, 1, 1, PAL.WHITE);
+      }
+    } else if (dir.id === 'festival') {
+      // Churning chocolate mud-bog swirls + occasional stuck yellow welly boot!
+      const sw = (gx + phase) & 3;
+      px(ctx, tx + sw, ty + 3, 4, 2, C.hazard_1.c);
+      px(ctx, tx + ((sw + 1) & 3), ty + 6, 3, 1, C.hazard_1.c);
+      if ((gx === 6 || gx === 13) && gy === 4) {
+        // Stuck yellow wellington boot poking out of mud
+        px(ctx, tx + 3, ty + 2, 2, 4, PAL.YELLOW);
+        px(ctx, tx + 3, ty + 5, 3, 1, PAL.RED);
+      } else {
+        const bCycle = (tick + gx * 9 + gy * 13) % 30;
+        if (bCycle < 12) {
+          const bx = tx + 2 + ((gx * 3) % 4);
+          const by = ty + 4 + ((gx + gy) % 2);
+          px(ctx, bx, by, 2, 1, C.hazard_glow.c);
+        }
+      }
+    }
+    return;
+  }
+
+  if (type === 'block') {
+    // Draw floor underneath first
+    drawTile(ctx, dir, 'floor', tx, ty, gx, gy, tick);
+    // Crisp 1px dark outline (matching lobby crates & road_hop cars)
+    px(ctx, tx, ty, 8, 8, C.block_dark.c);
+    px(ctx, tx + 1, ty + 1, 6, 6, C.block_base.c);
+    px(ctx, tx + 1, ty + 1, 6, 1, C.block_light.c);
+
+    if (dir.id === 'roadworks') {
+      // Hi-vis yellow steel trench-crate with dark hazard stripe & corner bolts
+      px(ctx, tx + 2, ty + 3, 2, 2, C.block_dark.c);
+      px(ctx, tx + 4, ty + 4, 2, 2, C.block_dark.c);
+      px(ctx, tx + 1, ty + 6, 1, 1, PAL.ORANGE);
+      px(ctx, tx + 6, ty + 6, 1, 1, PAL.ORANGE);
+    } else if (dir.id === 'allotment') {
+      // Sky-blue molded plastic garden seed-crate with dark handle slots & sprout
+      px(ctx, tx + 2, ty + 3, 4, 1, C.block_dark.c);
+      px(ctx, tx + 2, ty + 5, 4, 1, lerp(PAL.SEA, PAL.BLUE, 0.45));
+      px(ctx, tx + 3, ty + 2, 2, 1, PAL.GREEN);
+    } else if (dir.id === 'festival') {
+      // Pink roadie flight-case with silver steel corner brackets & latch
+      px(ctx, tx + 1, ty + 1, 2, 2, PAL.WHITE);
+      px(ctx, tx + 5, ty + 1, 2, 2, PAL.WHITE);
+      px(ctx, tx + 1, ty + 5, 2, 2, PAL.GREY);
+      px(ctx, tx + 5, ty + 5, 2, 2, PAL.GREY);
+      px(ctx, tx + 3, ty + 3, 2, 2, C.block_dark.c);
+    }
+    return;
+  }
+
+  if (type === 'bridge') {
+    // Sunken 1px into hazard with glowing/foaming edge collar
+    px(ctx, tx, ty, 8, 8, C.hazard_0.c);
+    px(ctx, tx, ty + 1, 8, 7, C.bridge_edge.c);
+    px(ctx, tx + 1, ty + 1, 6, 6, C.bridge_base.c);
+    px(ctx, tx + 1, ty + 2, 6, 1, C.bridge_light.c);
+    if (dir.id === 'roadworks') {
+      // Bolted steel road plate
+      px(ctx, tx + 2, ty + 4, 4, 1, C.bridge_light.c);
+      px(ctx, tx + 1, ty + 1, 1, 1, PAL.YELLOW);
+      px(ctx, tx + 6, ty + 1, 1, 1, PAL.YELLOW);
+      px(ctx, tx + 1, ty + 6, 1, 1, PAL.YELLOW);
+      px(ctx, tx + 6, ty + 6, 1, 1, PAL.YELLOW);
+    } else if (dir.id === 'allotment') {
+      // Foam-ringed sunken seed crate
+      px(ctx, tx + 2, ty + 4, 4, 1, C.bridge_light.c);
+      px(ctx, tx + 2, ty + 6, 4, 1, C.bridge_light.c);
+    } else if (dir.id === 'festival') {
+      // Mud-splattered sunken flight-case
+      px(ctx, tx + 1, ty + 1, 1, 1, PAL.WHITE);
+      px(ctx, tx + 6, ty + 1, 1, 1, PAL.WHITE);
+      px(ctx, tx + 3, ty + 4, 2, 2, C.hazard_1.c);
+    }
+    return;
+  }
+}
+
+// Road Toads unoutlined 6 characters (compact pixel silhouettes matching screen captures)
+function drawChar(ctx, kind, x, y, hopY = 0) {
+  const oy = Math.floor(y - hopY);
+  const ox = Math.floor(x);
+  // Subtle contact shadow
+  ctx.fillStyle = 'rgba(0,0,0,0.28)';
+  ctx.fillRect(ox + 1, Math.floor(y) + 6, 6, 2);
+
+  if (kind === 'FROG') {
+    px(ctx, ox + 1, oy + 2, 6, 5, PAL.FROG);
+    px(ctx, ox, oy + 4, 8, 2, PAL.FROG);
+    px(ctx, ox + 1, oy + 1, 2, 2, PAL.WHITE);
+    px(ctx, ox + 5, oy + 1, 2, 2, PAL.WHITE);
+    px(ctx, ox + 2, oy + 1, 1, 1, PAL.BLACK);
+    px(ctx, ox + 6, oy + 1, 1, 1, PAL.BLACK);
+  } else if (kind === 'WOSH') {
+    px(ctx, ox + 2, oy + 1, 3, 6, PAL.WOSH);
+    px(ctx, ox + 1, oy + 4, 6, 3, PAL.WOSH);
+    px(ctx, ox + 4, oy + 1, 1, 1, PAL.BLACK);
+  } else if (kind === 'DUCK') {
+    px(ctx, ox + 1, oy + 2, 5, 5, PAL.DUCK);
+    px(ctx, ox + 5, oy + 3, 3, 2, PAL.YELLOW);
+    px(ctx, ox + 4, oy + 2, 1, 1, PAL.BLACK);
+  } else if (kind === 'BIRD') {
+    px(ctx, ox + 1, oy + 2, 6, 5, PAL.BIRD);
+    px(ctx, ox + 6, oy + 3, 2, 2, PAL.YELLOW);
+    px(ctx, ox + 4, oy + 2, 2, 1, PAL.WHITE);
+    px(ctx, ox + 5, oy + 2, 1, 1, PAL.BLACK);
+  } else if (kind === 'SNAKE') {
+    px(ctx, ox + 1, oy + 5, 6, 2, PAL.SNAKE);
+    px(ctx, ox + 4, oy + 2, 3, 4, PAL.SNAKE);
+    px(ctx, ox + 5, oy + 2, 2, 1, PAL.WHITE);
+    px(ctx, ox + 6, oy + 2, 1, 1, PAL.BLACK);
+  } else if (kind === 'MOUSE') {
+    px(ctx, ox + 2, oy + 3, 5, 4, PAL.MOUSE);
+    px(ctx, ox + 1, oy + 2, 2, 2, PAL.MOUSE);
+    px(ctx, ox + 5, oy + 2, 2, 2, PAL.MOUSE);
+    px(ctx, ox + 6, oy + 5, 2, 1, PAL.PINK);
+    px(ctx, ox + 3, oy + 3, 1, 1, PAL.BLACK);
+  }
+}
+
+// Road Toads meadow / hedge / spectator framing (matching attached captures)
+function drawMeadowRow(ctx, rowY, tick) {
+  for (let gx = 0; gx < 20; gx++) {
+    const tx = gx * 8;
+    const ty = rowY * 8;
+    const isHedge = gx < 3 || gx >= 17;
+    if (isHedge) {
+      px(ctx, tx, ty, 8, 6, lerp(PAL.GREEN, PAL.DARKGREY, 0.35));
+      px(ctx, tx, ty + 6, 8, 2, lerp(PAL.BLACK, PAL.GREEN, 0.12));
+      px(ctx, tx + 2, ty + 2, 1, 1, PAL.GREEN);
+    } else {
+      const alt = (gx + rowY) & 1;
+      px(ctx, tx, ty, 8, 8, alt ? PAL.PATH : PAL.GRASS);
+      // Tiny pink/green flowers & swaying grass blades
+      if (rowY === 12 && (gx === 6 || gx === 13)) {
+        px(ctx, tx + 3, ty + 3, 3, 3, PAL.PINK);
+        px(ctx, tx + 4, ty + 4, 1, 1, PAL.WHITE);
+      }
+      if (rowY === 13 && (gx === 5 || gx === 9 || gx === 14)) {
+        const sway = Math.round(Math.sin(tick * 0.08 + gx) * 1);
+        px(ctx, tx + 3 + sway, ty + 1, 1, 4, lerp(PAL.GREEN, PAL.DARKGREY, 0.35));
+        px(ctx, tx + 5 + sway, ty + 2, 1, 3, lerp(PAL.GREEN, PAL.DARKGREY, 0.45));
+      }
+    }
+  }
+}
+
+// Layout for the 160x160 (20x20 tiles) scene:
+// Rows 0..1: Top meadow exit
+// Rows 2..11: Push-block stage (10 rows)
+// Rows 12..19: Bottom pastel meadow & spectators
+function drawScene(ctx, dir, tick, showToads) {
+  // 1. Top & bottom Road Toads pastel meadow
+  for (let gy = 0; gy < 2; gy++) drawMeadowRow(ctx, gy, tick);
+  for (let gy = 12; gy < 20; gy++) drawMeadowRow(ctx, gy, tick);
+
+  // 2. Push-block stage (rows 2..11)
+  for (let gy = 2; gy <= 11; gy++) {
+    for (let gx = 0; gx < 20; gx++) {
+      const tx = gx * 8;
+      const ty = gy * 8;
+      let type = 'floor';
+
+      // Side walls
+      if (gx < 2 || gx >= 18) {
+        type = 'wall';
+      } else if (gy === 2) {
+        // Top stage border with openings
+        type = (gx >= 8 && gx <= 11) ? 'floor' : 'wall';
+      } else if (gy === 4 || gy === 5) {
+        // Sunken hazard trench with 2 bridges
+        if ((gx === 8 || gx === 9) && (gy === 4 || gy === 5)) {
+          type = 'bridge';
+        } else if (gx === 14 && gy === 4) {
+          type = 'bridge';
+        } else {
+          type = 'hazard';
+        }
+      } else if (gy === 3 || gy === 6) {
+        // NoBlock apron along trench rim
+        type = (gx === 4 || gx === 5 || gx === 12 || gx === 13 || gx === 15) ? 'noblock' : 'floor';
+      } else if (gy === 8 && (gx === 5 || gx === 6 || gx === 13 || gx === 14)) {
+        type = 'wall';
+      } else if (gy === 9 && (gx === 10 || gx === 11)) {
+        type = 'noblock';
+      } else if (gy === 11 && (gx < 5 || gx >= 15)) {
+        type = 'wall';
+      }
+
+      drawTile(ctx, dir, type, tx, ty, gx, gy, tick);
+    }
+  }
+
+  // 3. Pushable blocks placed on Floor tiles
+  const blocks = [
+    [4, 7],
+    [11, 7],
+    [14, 9],
+    [7, 10],
+  ];
+  for (const [bx, by] of blocks) {
+    drawTile(ctx, dir, 'block', bx * 8, by * 8, bx, by, tick);
+  }
+
+  // 4. Exterior animated props / particles (steam wisps, traffic cones, spores, bunting)
+  if (dir.id === 'roadworks') {
+    // Tiny orange/white traffic cones on NoBlock tiles
+    for (const [cx, cy] of [[4, 6], [15, 6], [10, 9]]) {
+      px(ctx, cx * 8 + 2, cy * 8 + 5, 4, 2, PAL.ORANGE);
+      px(ctx, cx * 8 + 3, cy * 8 + 2, 2, 3, PAL.ORANGE);
+      px(ctx, cx * 8 + 3, cy * 8 + 3, 2, 1, PAL.WHITE);
+    }
+    // Rising translucent heat-steam wisps from molten tar
+    for (let i = 0; i < 4; i++) {
+      const sy = 36 - ((tick * 0.4 + i * 9) % 18);
+      const sx = 30 + i * 32 + Math.round(Math.sin(tick * 0.1 + i) * 2);
+      ctx.fillStyle = 'rgba(255,241,232,0.28)';
+      ctx.fillRect(Math.floor(sx), Math.floor(sy), 2, 3);
+    }
+  } else if (dir.id === 'allotment') {
+    // Floating glowing yellow/lime fertilizer spores above bog
+    for (let i = 0; i < 5; i++) {
+      const sy = 44 - ((tick * 0.35 + i * 8) % 20);
+      const sx = 24 + i * 28 + Math.round(Math.sin(tick * 0.09 + i * 2) * 3);
+      px(ctx, sx, sy, 1, 1, (i & 1) ? PAL.YELLOW : PAL.GREEN_TREE);
+    }
+    // Terracotta pot prop on NoBlock
+    px(ctx, 5 * 8 + 2, 6 * 8 + 3, 4, 4, PAL.ORANGE);
+    px(ctx, 5 * 8 + 2, 6 * 8 + 2, 4, 1, PAL.BROWN);
+    px(ctx, 5 * 8 + 3, 6 * 8 + 1, 2, 1, PAL.GREEN);
+  } else if (dir.id === 'festival') {
+    // Fluttering festival bunting string across row 2 walls
+    for (let x = 20; x < 140; x += 6) {
+      const drop = Math.round(Math.sin(x * 0.12 + tick * 0.12) * 1);
+      const col = (x % 18 === 0) ? PAL.PINK : (x % 12 === 0 ? PAL.YELLOW : PAL.SEA);
+      px(ctx, x, 22 + drop, 2, 2, col);
+    }
+  }
+
+  // 5. Spectators on bottom bleachers (matching Road Toads captures)
+  const spec = ['BIRD', 'DUCK', 'MOUSE', 'SNAKE', 'FROG'];
+  for (let i = 0; i < 5; i++) {
+    const bob = ((Math.floor(tick / 15) + i) & 1) ? 1 : 0;
+    drawChar(ctx, spec[i], 10 + (i & 1) * 8, 120 + i * 7, bob);
+    drawChar(ctx, spec[(i + 2) % 5], 134 + (i & 1) * 8, 120 + i * 7, 1 - bob);
+  }
+
+  // 6. Active 6 Toads in the biome
+  if (showToads) {
+    const hop = Math.abs(Math.sin(tick * 0.18)) * 2;
+    drawChar(ctx, 'FROG',  7 * 8,  7 * 8, hop);
+    drawChar(ctx, 'WOSH',  8 * 8,  4 * 8, 0);
+    drawChar(ctx, 'DUCK',  10 * 8, 7 * 8, 0);
+    drawChar(ctx, 'BIRD',  12 * 8, 9 * 8, hop * 0.7);
+    drawChar(ctx, 'SNAKE', 6 * 8,  10 * 8, 0);
+    drawChar(ctx, 'MOUSE', 13 * 8, 6 * 8, 0);
+  }
+}
+
+// State
+let animOn = true;
+let crtOn = true;
+let bloomOn = true;
+let toadsOn = true;
+let selectedIdx = 0;
+let tick = 0;
+
+// Build top 3 cards
+const cardsGrid = document.getElementById('cardsGrid');
+const sceneCanvases = [];
+
+DIRECTIONS.forEach((dir, idx) => {
+  const card = document.createElement('article');
+  card.className = 'card' + (idx === 0 ? ' selected' : '');
+  card.innerHTML = `
+    <div class="card-head">
+      <h2>${dir.name}</h2>
+      <span class="badge">${dir.badge}</span>
+    </div>
+    <p class="tagline">${dir.tagline}</p>
+    <div class="screen-wrap crt bloom" id="wrap-${dir.id}">
+      <canvas width="160" height="160" id="cv-${dir.id}"></canvas>
+    </div>
+    <ul class="notes">
+      ${dir.notes.map(n => `<li>${n}</li>`).join('')}
+    </ul>
+  `;
+  card.addEventListener('click', () => selectDirection(idx));
+  cardsGrid.appendChild(card);
+  sceneCanvases.push(card.querySelector('canvas'));
+});
+
+// Build inspector tabs
+const inspectTabs = document.getElementById('inspectTabs');
+DIRECTIONS.forEach((dir, idx) => {
+  const btn = document.createElement('button');
+  btn.className = 'tab-btn' + (idx === 0 ? ' active' : '');
+  btn.textContent = dir.name;
+  btn.addEventListener('click', () => selectDirection(idx));
+  inspectTabs.appendChild(btn);
+});
+
+const tilesGrid = document.getElementById('tilesGrid');
+const swatchList = document.getElementById('swatchList');
+const readabilityCanvas = document.getElementById('readabilityCanvas');
+const rctx = readabilityCanvas.getContext('2d');
+
+const TILE_LIST = [
+  ['floor', 'Floor'],
+  ['noblock', 'NoBlock'],
+  ['wall', 'Wall'],
+  ['block', 'Push Block'],
+  ['hazard', 'Hazard'],
+  ['bridge', 'Bridge'],
+];
+
+const tileCanvases = [];
+TILE_LIST.forEach(([key, label]) => {
+  const div = document.createElement('div');
+  div.className = 'tile-card';
+  div.innerHTML = `
+    <canvas width="8" height="8"></canvas>
+    <div class="tile-name">${label}</div>
+    <div class="tile-desc" id="tdesc-${key}"></div>
+  `;
+  tilesGrid.appendChild(div);
+  tileCanvases.push({ key, canvas: div.querySelector('canvas'), desc: div.querySelector('.tile-desc') });
+});
+
+function renderInspector() {
+  const dir = DIRECTIONS[selectedIdx];
+  // Tile zoom cards
+  tileCanvases.forEach(({ key, canvas, desc }) => {
+    const tctx = canvas.getContext('2d');
+    tctx.clearRect(0, 0, 8, 8);
+    drawTile(tctx, dir, key, 0, 0, 6, 4, tick);
+    desc.textContent = dir.tileNotes[key];
+  });
+
+  // 6-character readability test (Floor / NoBlock / Bridge)
+  rctx.clearRect(0, 0, 168, 56);
+  const chars = ['FROG', 'WOSH', 'DUCK', 'BIRD', 'SNAKE', 'MOUSE'];
+  const rows = ['floor', 'noblock', 'bridge'];
+  for (let r = 0; r < 3; r++) {
+    const y0 = r * 18 + 1;
+    for (let c = 0; c < 6; c++) {
+      const x0 = c * 28;
+      // 3x2 tiles background per character slot
+      for (let ty = 0; ty < 2; ty++) {
+        for (let tx = 0; tx < 3; tx++) {
+          drawTile(rctx, dir, rows[r], x0 + tx * 8, y0 + ty * 8, c * 3 + tx, r * 2 + ty, tick);
+        }
+      }
+      drawChar(rctx, chars[c], x0 + 8, y0 + 4, 0);
+    }
+  }
+
+  // Swatches
+  swatchList.innerHTML = '';
+  for (const [k, v] of Object.entries(dir.colors)) {
+    const row = document.createElement('div');
+    row.className = 'swatch-row';
+    row.innerHTML = `
+      <span class="swatch-chip" style="background:${css(v.c)}"></span>
+      <span class="swatch-key">${k}</span>
+      <span class="swatch-expr">${v.expr}</span>
+      <span class="swatch-hex">${hex(v.c)}</span>
+    `;
+    swatchList.appendChild(row);
+  }
+}
+
+function selectDirection(idx) {
+  selectedIdx = idx;
+  document.querySelectorAll('.card').forEach((el, i) => el.classList.toggle('selected', i === idx));
+  document.querySelectorAll('.tab-btn').forEach((el, i) => el.classList.toggle('active', i === idx));
+  renderInspector();
+}
+
+// Toggle buttons
+function bindToggle(id, label, getter, setter) {
+  const btn = document.getElementById(id);
+  btn.addEventListener('click', () => {
+    setter(!getter());
+    btn.classList.toggle('active', getter());
+    btn.textContent = `${label}: ${getter() ? 'ON' : 'OFF'}`;
+    document.querySelectorAll('.screen-wrap').forEach(w => {
+      w.classList.toggle('crt', crtOn);
+      w.classList.toggle('bloom', bloomOn);
+    });
+  });
+}
+bindToggle('btnAnim', 'Animation', () => animOn, v => animOn = v);
+bindToggle('btnCrt', 'CRT / Vignette', () => crtOn, v => crtOn = v);
+bindToggle('btnBloom', 'Bloom Glow', () => bloomOn, v => bloomOn = v);
+bindToggle('btnToads', '6 Toads', () => toadsOn, v => toadsOn = v);
+
+function frame() {
+  if (animOn) tick++;
+  DIRECTIONS.forEach((dir, i) => {
+    const ctx = sceneCanvases[i].getContext('2d');
+    drawScene(ctx, dir, tick, toadsOn);
+  });
+  // Update animated tile cards
+  const dir = DIRECTIONS[selectedIdx];
+  tileCanvases.forEach(({ key, canvas }) => {
+    const tctx = canvas.getContext('2d');
+    drawTile(tctx, dir, key, 0, 0, 6, 4, tick);
+  });
+  requestAnimationFrame(frame);
+}
+
+renderInspector();
+frame();
+</script>
+</body>
+</html>

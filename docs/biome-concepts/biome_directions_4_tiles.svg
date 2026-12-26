@@ -1,0 +1,189 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 640 365" width="640" height="365" shape-rendering="crispEdges">
+  <rect width="640" height="365" fill="#131722" />
+  <style>
+    .title { font: 700 14px ui-sans-serif, system-ui, sans-serif; fill: #eef1f7; }
+    .sub   { font: 600 11px ui-sans-serif, system-ui, sans-serif; fill: #ffec27; }
+    .lbl   { font: 500 10px ui-monospace, Menlo, Consolas, monospace; fill: #9aa5bc; text-anchor: middle; }
+  </style>
+
+  <text x="20" y="24" class="title">Road Toads — Round 4 Exterior Biome 8×8 Tile Reference (10× Crisp Pixel Scale)</text>
+
+  <!-- Column headers -->
+  <text x="80"  y="46" class="lbl">Floor</text>
+  <text x="176" y="46" class="lbl">NoBlock</text>
+  <text x="272" y="46" class="lbl">Wall</text>
+  <text x="368" y="46" class="lbl">Push Block</text>
+  <text x="464" y="46" class="lbl">Hazard</text>
+  <text x="560" y="46" class="lbl">Bridge</text>
+
+  <!-- ROW 1: 1. ROADWORKS RIOT -->
+  <text x="20" y="64" class="sub">1. Roadworks Riot — Council Resurfacing &amp; Molten-Tar Pit</text>
+  <g transform="translate(40,72)">
+    <!-- Floor (pale concrete-buff) -->
+    <g transform="translate(0,0) scale(10)">
+      <rect width="8" height="8" fill="#e5dccf"/>
+      <rect x="0" y="0" width="1" height="1" fill="#cabfb1"/>
+      <rect x="5" y="6" width="1" height="1" fill="#c0b2a5"/>
+    </g>
+    <!-- NoBlock (navy storm-drain grate) -->
+    <g transform="translate(96,0) scale(10)">
+      <rect width="8" height="8" fill="#363c52"/>
+      <rect x="1" y="2" width="6" height="1" fill="#070b15"/>
+      <rect x="1" y="5" width="6" height="1" fill="#070b15"/>
+      <rect x="0" y="0" width="1" height="1" fill="#c7b835"/>
+    </g>
+    <!-- Wall (Red/White Jersey barrier + blinking amber beacon) -->
+    <g transform="translate(192,0) scale(10)">
+      <rect width="8" height="6" fill="#fff1e8"/>
+      <rect y="6" width="8" height="2" fill="#414351"/>
+      <rect x="0" y="1" width="4" height="5" fill="#ff004d"/>
+      <rect x="0" y="5" width="8" height="1" fill="#9a9897"/>
+      <rect x="3" y="0" width="2" height="2" fill="#ffec27"/>
+      <rect x="3" y="0" width="1" height="1" fill="#fff1e8"/>
+    </g>
+    <!-- Push Block (Hi-vis yellow trench box) -->
+    <g transform="translate(288,0) scale(10)">
+      <rect width="8" height="8" fill="#2b2724"/>
+      <rect x="1" y="1" width="6" height="6" fill="#ffec27"/>
+      <rect x="1" y="1" width="6" height="1" fill="#fff091"/>
+      <rect x="2" y="3" width="2" height="2" fill="#2b2724"/>
+      <rect x="4" y="4" width="2" height="2" fill="#2b2724"/>
+      <rect x="1" y="6" width="1" height="1" fill="#ffa300"/>
+      <rect x="6" y="6" width="1" height="1" fill="#ffa300"/>
+    </g>
+    <!-- Hazard (Pitch-black molten tar + glowing orange bubble) -->
+    <g transform="translate(384,0) scale(10)">
+      <rect width="8" height="8" fill="#05070d"/>
+      <rect y="0" width="8" height="2" fill="#020305"/>
+      <rect x="1" y="3" width="3" height="1" fill="#230a17"/>
+      <rect x="4" y="6" width="3" height="1" fill="#230a17"/>
+      <rect x="2" y="4" width="2" height="2" fill="#ffa300"/>
+      <rect x="2" y="4" width="1" height="1" fill="#ffec27"/>
+    </g>
+    <!-- Bridge (Bolted steel road plate) -->
+    <g transform="translate(480,0) scale(10)">
+      <rect width="8" height="8" fill="#05070d"/>
+      <rect y="1" width="8" height="7" fill="#ffa300"/>
+      <rect x="1" y="1" width="6" height="6" fill="#4f4c50"/>
+      <rect x="1" y="2" width="6" height="1" fill="#ffd61b"/>
+      <rect x="2" y="4" width="4" height="1" fill="#ffd61b"/>
+      <rect x="1" y="1" width="1" height="1" fill="#ffec27"/>
+      <rect x="6" y="1" width="1" height="1" fill="#ffec27"/>
+      <rect x="1" y="6" width="1" height="1" fill="#ffec27"/>
+      <rect x="6" y="6" width="1" height="1" fill="#ffec27"/>
+    </g>
+  </g>
+
+  <!-- ROW 2: 2. ALLOTMENT MELTDOWN -->
+  <text x="20" y="170" class="sub">2. Allotment Meltdown — Backyard Garden &amp; Super-Fertilizer Bog</text>
+  <g transform="translate(40,178)">
+    <!-- Floor (Warm terracotta brick walk) -->
+    <g transform="translate(0,0) scale(10)">
+      <rect width="8" height="8" fill="#c87b5d"/>
+      <rect x="0" y="4" width="8" height="1" fill="#bf7456"/>
+      <rect x="2" y="0" width="1" height="4" fill="#c27557"/>
+    </g>
+    <!-- NoBlock (Dark tilled mulch bed + sprout) -->
+    <g transform="translate(96,0) scale(10)">
+      <rect width="8" height="8" fill="#4b2418"/>
+      <rect x="0" y="2" width="8" height="1" fill="#2b140d"/>
+      <rect x="0" y="6" width="8" height="1" fill="#2b140d"/>
+      <rect x="3" y="3" width="2" height="1" fill="#00e436"/>
+      <rect x="4" y="2" width="1" height="1" fill="#80ff80"/>
+    </g>
+    <!-- Wall (Stone garden wall + white picket + pink bloom) -->
+    <g transform="translate(192,0) scale(10)">
+      <rect width="8" height="6" fill="#c3cec1"/>
+      <rect y="6" width="8" height="2" fill="#3b3631"/>
+      <rect x="0" y="0" width="8" height="2" fill="#7fe589"/>
+      <rect x="1" y="0" width="2" height="3" fill="#fff1e8"/>
+      <rect x="5" y="0" width="2" height="3" fill="#fff1e8"/>
+      <rect x="3" y="3" width="1" height="3" fill="#3b3631"/>
+      <rect x="3" y="1" width="2" height="2" fill="#ff77a8"/>
+    </g>
+    <!-- Push Block (Sky-blue plastic seed crate) -->
+    <g transform="translate(288,0) scale(10)">
+      <rect width="8" height="8" fill="#1d2b53"/>
+      <rect x="1" y="1" width="6" height="6" fill="#29adff"/>
+      <rect x="1" y="1" width="6" height="1" fill="#a5d5f5"/>
+      <rect x="2" y="3" width="4" height="1" fill="#1d2b53"/>
+      <rect x="2" y="5" width="4" height="1" fill="#2472b2"/>
+      <rect x="3" y="2" width="2" height="1" fill="#00e436"/>
+    </g>
+    <!-- Hazard (Glowing emerald super-fertilizer bog) -->
+    <g transform="translate(384,0) scale(10)">
+      <rect width="8" height="8" fill="#0c9742"/>
+      <rect y="0" width="8" height="2" fill="#053f1c"/>
+      <rect x="2" y="3" width="4" height="2" fill="#00e436"/>
+      <rect x="1" y="6" width="3" height="1" fill="#00e436"/>
+      <rect x="4" y="4" width="2" height="2" fill="#ffec27"/>
+      <rect x="4" y="4" width="1" height="1" fill="#fff1e8"/>
+    </g>
+    <!-- Bridge (Sunken foam-ringed seed tray) -->
+    <g transform="translate(480,0) scale(10)">
+      <rect width="8" height="8" fill="#0c9742"/>
+      <rect y="1" width="8" height="7" fill="#80ff80"/>
+      <rect x="1" y="1" width="6" height="6" fill="#2472b2"/>
+      <rect x="1" y="2" width="6" height="1" fill="#7ac7f6"/>
+      <rect x="2" y="4" width="4" height="1" fill="#7ac7f6"/>
+      <rect x="2" y="6" width="4" height="1" fill="#7ac7f6"/>
+    </g>
+  </g>
+
+  <!-- ROW 3: 3. FESTIVAL MUD-PIT -->
+  <text x="20" y="276" class="sub">3. Festival Mud-Pit — Rain-Soaked Music Fest &amp; Duckboard Run</text>
+  <g transform="translate(40,284)">
+    <!-- Floor (Cool teal-slate festival trackway) -->
+    <g transform="translate(0,0) scale(10)">
+      <rect width="8" height="8" fill="#477d9c"/>
+      <rect x="2" y="2" width="1" height="1" fill="#5989a4"/>
+      <rect x="5" y="5" width="1" height="1" fill="#3d6b86"/>
+    </g>
+    <!-- NoBlock (Mud verge + crushed paper cup) -->
+    <g transform="translate(96,0) scale(10)">
+      <rect width="8" height="8" fill="#312d29"/>
+      <rect x="1" y="5" width="2" height="1" fill="#3c1d13"/>
+      <rect x="5" y="2" width="2" height="1" fill="#3c1d13"/>
+      <rect x="2" y="3" width="2" height="2" fill="#fff1e8"/>
+      <rect x="2" y="3" width="2" height="1" fill="#ff004d"/>
+    </g>
+    <!-- Wall (Purple/Yellow marquee canopy + string light) -->
+    <g transform="translate(192,0) scale(10)">
+      <rect width="4" height="6" fill="#7e2553"/>
+      <rect x="4" width="4" height="6" fill="#ffec27"/>
+      <rect y="6" width="8" height="2" fill="#391125"/>
+      <rect y="0" width="8" height="1" fill="#ffef88"/>
+      <rect x="1" y="5" width="2" height="1" fill="#391125"/>
+      <rect x="5" y="5" width="2" height="1" fill="#391125"/>
+      <rect x="3" y="6" width="2" height="1" fill="#fff1e8"/>
+    </g>
+    <!-- Push Block (Pink roadie flight-case) -->
+    <g transform="translate(288,0) scale(10)">
+      <rect width="8" height="8" fill="#7e2553"/>
+      <rect x="1" y="1" width="6" height="6" fill="#ff77a8"/>
+      <rect x="1" y="1" width="2" height="2" fill="#fff1e8"/>
+      <rect x="5" y="1" width="2" height="2" fill="#fff1e8"/>
+      <rect x="1" y="5" width="2" height="2" fill="#c2c3c7"/>
+      <rect x="5" y="5" width="2" height="2" fill="#c2c3c7"/>
+      <rect x="3" y="3" width="2" height="2" fill="#7e2553"/>
+    </g>
+    <!-- Hazard (Churning chocolate mud + stuck yellow welly boot) -->
+    <g transform="translate(384,0) scale(10)">
+      <rect width="8" height="8" fill="#5c2c1d"/>
+      <rect y="0" width="8" height="2" fill="#27120c"/>
+      <rect x="1" y="3" width="4" height="2" fill="#ab5236"/>
+      <rect x="3" y="2" width="2" height="4" fill="#ffec27"/>
+      <rect x="3" y="5" width="3" height="1" fill="#ff004d"/>
+    </g>
+    <!-- Bridge (Mud-splattered sunken flight-case) -->
+    <g transform="translate(480,0) scale(10)">
+      <rect width="8" height="8" fill="#5c2c1d"/>
+      <rect y="1" width="8" height="7" fill="#ffccaa"/>
+      <rect x="1" y="1" width="6" height="6" fill="#d96674"/>
+      <rect x="1" y="2" width="6" height="1" fill="#ded8d6"/>
+      <rect x="1" y="1" width="1" height="1" fill="#fff1e8"/>
+      <rect x="6" y="1" width="1" height="1" fill="#fff1e8"/>
+      <rect x="3" y="4" width="2" height="2" fill="#ab5236"/>
+    </g>
+  </g>
+</svg>

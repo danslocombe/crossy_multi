@@ -1,0 +1,186 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="660" height="390" viewBox="0 0 660 390" shape-rendering="crispEdges">
+  <rect width="660" height="390" fill="#141720" />
+  <style>
+    .title { font: 700 14px ui-sans-serif, system-ui, sans-serif; fill: #eef1f7; }
+    .sub   { font: 600 11px ui-sans-serif, system-ui, sans-serif; fill: #ffec27; }
+    .lbl   { font: 500 10px ui-sans-serif, system-ui, sans-serif; fill: #9aa5bc; text-anchor: middle; }
+  </style>
+
+  <text x="20" y="26" class="title">Road Toads — Round 3 Mundane-to-Ridiculous Tile Anatomy (8×8 px at 10×)</text>
+
+  <!-- Column headers -->
+  <text x="70"  y="50" class="lbl">Floor</text>
+  <text x="170" y="50" class="lbl">NoBlock</text>
+  <text x="270" y="50" class="lbl">Wall</text>
+  <text x="370" y="50" class="lbl">Pushable Block</text>
+  <text x="470" y="50" class="lbl">Hazard</text>
+  <text x="570" y="50" class="lbl">Bridge</text>
+
+  <!-- ROW 1: Deep-Fryer Diner -->
+  <text x="20" y="72" class="sub">1. Deep-Fryer Diner — Warm Quarry Tile · Rubber Mat · Stainless Counter · Teal Bus-Tub · Boiling Oil</text>
+  <g transform="translate(30,80) scale(10)">
+    <!-- Floor -->
+    <rect width="8" height="8" fill="#eac9b4"/>
+    <rect y="7" width="8" height="1" fill="#d6b8a6"/>
+    <rect x="7" width="1" height="8" fill="#d6b8a6"/>
+  </g>
+  <g transform="translate(130,80) scale(10)">
+    <!-- NoBlock -->
+    <rect width="8" height="8" fill="#37322e"/>
+    <rect width="8" height="1" fill="#4c4743"/>
+    <rect x="1" y="1" width="2" height="2" fill="#000000"/>
+    <rect x="5" y="1" width="2" height="2" fill="#000000"/>
+    <rect x="1" y="5" width="2" height="2" fill="#000000"/>
+    <rect x="5" y="5" width="2" height="2" fill="#000000"/>
+  </g>
+  <g transform="translate(230,80) scale(10)">
+    <!-- Wall -->
+    <rect width="8" height="6" fill="#cfcdce"/>
+    <rect width="8" height="1" fill="#fff1e8"/>
+    <rect x="1" y="2" width="4" height="1" fill="#fff1e8"/>
+    <rect x="7" width="1" height="6" fill="#a8a4a2"/>
+    <rect y="6" width="8" height="1" fill="#414351"/>
+    <rect x="2" y="6" width="1" height="1" fill="#ff004d"/>
+    <rect x="5" y="6" width="1" height="1" fill="#ffa300"/>
+    <rect y="7" width="8" height="1" fill="#000000"/>
+  </g>
+  <g transform="translate(330,80) scale(10)">
+    <!-- Block -->
+    <rect width="8" height="8" fill="#1d2b53"/>
+    <rect x="1" y="1" width="6" height="6" fill="#2690d9"/>
+    <rect x="1" y="1" width="6" height="1" fill="#9fd3f2"/>
+    <rect x="1" y="1" width="1" height="5" fill="#9fd3f2"/>
+    <rect x="3" y="2" width="2" height="1" fill="#fff1e8"/>
+    <rect x="2" y="3" width="4" height="2" fill="#22639d"/>
+    <rect x="2" y="6" width="4" height="1" fill="#236ea9"/>
+  </g>
+  <g transform="translate(430,80) scale(10)">
+    <!-- Hazard -->
+    <rect width="8" height="8" fill="#ffa300"/>
+    <rect y="4" width="8" height="2" fill="#dc8117"/>
+    <rect x="2" y="3" width="2" height="1" fill="#ffec27"/>
+    <rect x="4" y="5" width="3" height="1" fill="#ffe155"/>
+    <rect x="5" y="2" width="1" height="1" fill="#fff1e8"/>
+    <rect width="8" height="1" fill="#000000"/>
+    <rect y="1" width="8" height="1" fill="#2a2b35"/>
+  </g>
+  <g transform="translate(530,80) scale(10)">
+    <!-- Bridge -->
+    <rect width="8" height="8" fill="#ffa300"/>
+    <rect y="1" width="8" height="6" fill="#ffec27"/>
+    <rect x="1" y="1" width="6" height="6" fill="#8c6c39"/>
+    <rect x="1" y="2" width="6" height="1" fill="#d7d18f"/>
+    <rect x="1" y="4" width="6" height="1" fill="#d7d18f"/>
+    <rect x="2" y="1" width="1" height="6" fill="#d7d18f"/>
+    <rect x="5" y="1" width="1" height="6" fill="#d7d18f"/>
+  </g>
+
+  <!-- ROW 2: Spin-Cycle Laundromat -->
+  <text x="20" y="182" class="sub">2. Spin-Cycle Laundromat — Butter Linoleum · Navy Grate · White Washer · Red Basket · Magenta Suds</text>
+  <g transform="translate(30,190) scale(10)">
+    <!-- Floor -->
+    <rect width="8" height="8" fill="#fff0aa"/>
+    <rect x="2" y="2" width="1" height="1" fill="#fff7d3"/>
+    <rect x="5" y="5" width="1" height="1" fill="#fff7d3"/>
+  </g>
+  <g transform="translate(130,190) scale(10)">
+    <!-- NoBlock -->
+    <rect width="8" height="8" fill="#343a52"/>
+    <rect x="1" y="1" width="6" height="1" fill="#0d1325"/>
+    <rect x="1" y="3" width="6" height="1" fill="#0d1325"/>
+    <rect x="1" y="5" width="6" height="1" fill="#0d1325"/>
+    <rect x="1" y="7" width="6" height="1" fill="#0d1325"/>
+  </g>
+  <g transform="translate(230,190) scale(10)">
+    <!-- Wall -->
+    <rect width="8" height="6" fill="#eae1dc"/>
+    <rect width="8" height="1" fill="#fff1e8"/>
+    <rect x="1" y="1" width="5" height="1" fill="#888ea0"/>
+    <rect x="5" y="1" width="1" height="1" fill="#00e436"/>
+    <rect x="2" y="3" width="4" height="3" fill="#5f574f"/>
+    <rect x="3" y="4" width="2" height="2" fill="#29adff"/>
+    <rect x="3" y="4" width="1" height="1" fill="#fff1e8"/>
+    <rect y="6" width="8" height="1" fill="#3b3e51"/>
+    <rect y="7" width="8" height="1" fill="#000000"/>
+  </g>
+  <g transform="translate(330,190) scale(10)">
+    <!-- Block -->
+    <rect width="8" height="8" fill="#41132b"/>
+    <rect x="1" y="1" width="6" height="6" fill="#ff1a41"/>
+    <rect x="2" y="1" width="4" height="2" fill="#fff1e8"/>
+    <rect x="3" y="2" width="2" height="1" fill="#94cff4"/>
+    <rect x="2" y="4" width="1" height="2" fill="#41132b"/>
+    <rect x="4" y="4" width="1" height="2" fill="#41132b"/>
+    <rect x="6" y="4" width="1" height="2" fill="#41132b"/>
+  </g>
+  <g transform="translate(430,190) scale(10)">
+    <!-- Hazard -->
+    <rect width="8" height="8" fill="#7e2553"/>
+    <rect y="2" width="8" height="3" fill="#bc4c7c"/>
+    <rect x="2" y="3" width="3" height="2" fill="#ff77a8"/>
+    <rect x="1" y="2" width="2" height="2" fill="#fff1e8"/>
+    <rect x="2" y="3" width="1" height="1" fill="#ff77a8"/>
+    <rect x="5" y="5" width="1" height="1" fill="#fff1e8"/>
+    <rect width="8" height="1" fill="#000000"/>
+    <rect y="1" width="8" height="1" fill="#262835"/>
+  </g>
+  <g transform="translate(530,190) scale(10)">
+    <!-- Bridge -->
+    <rect width="8" height="8" fill="#7e2553"/>
+    <rect y="1" width="8" height="6" fill="#fff1e8"/>
+    <rect x="1" y="1" width="6" height="6" fill="#b81450"/>
+    <rect x="2" y="2" width="4" height="4" fill="#ffc3d0"/>
+  </g>
+
+  <!-- ROW 3: 9-to-5 Cubicle Farm -->
+  <text x="20" y="292" class="sub">3. 9-to-5 Cubicle Farm — Teal Carpet · Cable Mat · Putty Cubicle · URGENT Box · Sparking Trench</text>
+  <g transform="translate(30,300) scale(10)">
+    <!-- Floor -->
+    <rect width="8" height="8" fill="#438573"/>
+    <rect y="7" width="8" height="1" fill="#3c7767"/>
+    <rect x="3" y="3" width="2" height="1" fill="#3c7767"/>
+  </g>
+  <g transform="translate(130,300) scale(10)">
+    <!-- NoBlock -->
+    <rect width="8" height="8" fill="#332f2b"/>
+    <rect y="1" width="8" height="1" fill="#52504d"/>
+    <rect y="4" width="8" height="1" fill="#52504d"/>
+    <rect y="6" width="8" height="1" fill="#000000"/>
+    <rect x="6" y="2" width="2" height="1" fill="#c7b835"/>
+  </g>
+  <g transform="translate(230,300) scale(10)">
+    <!-- Wall -->
+    <rect width="8" height="6" fill="#ddc7ba"/>
+    <rect width="8" height="1" fill="#c2c3c7"/>
+    <rect x="7" width="1" height="6" fill="#beaa9f"/>
+    <rect x="2" y="2" width="2" height="2" fill="#ffec27"/>
+    <rect y="6" width="8" height="1" fill="#7a5546"/>
+    <rect y="7" width="8" height="1" fill="#000000"/>
+  </g>
+  <g transform="translate(330,300) scale(10)">
+    <!-- Block -->
+    <rect width="8" height="8" fill="#592b1c"/>
+    <rect x="1" y="1" width="6" height="2" fill="#fff1e8"/>
+    <rect x="2" y="2" width="2" height="1" fill="#ff004d"/>
+    <rect x="1" y="3" width="6" height="4" fill="#e1a281"/>
+    <rect x="3" y="4" width="2" height="1" fill="#592b1c"/>
+  </g>
+  <g transform="translate(430,300) scale(10)">
+    <!-- Hazard -->
+    <rect width="8" height="8" fill="#10182e"/>
+    <rect width="8" height="3" fill="#000000"/>
+    <rect y="4" width="8" height="1" fill="#e18713"/>
+    <rect x="1" y="5" width="6" height="1" fill="#2473b2"/>
+    <rect x="3" y="3" width="2" height="3" fill="#c71e4e"/>
+    <rect x="5" y="3" width="2" height="2" fill="#ffec27"/>
+    <rect x="5" y="4" width="1" height="1" fill="#fff1e8"/>
+  </g>
+  <g transform="translate(530,300) scale(10)">
+    <!-- Bridge -->
+    <rect width="8" height="8" fill="#10182e"/>
+    <rect y="1" width="8" height="6" fill="#29adff"/>
+    <rect x="1" y="1" width="6" height="6" fill="#b79881"/>
+    <rect x="1" y="3" width="6" height="2" fill="#c2c3c7"/>
+    <rect x="3" y="1" width="2" height="6" fill="#c2c3c7"/>
+  </g>
+</svg>

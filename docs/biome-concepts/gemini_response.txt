@@ -1,0 +1,107 @@
+### 1. Honest Critique of the Current `blocks` Screenshot
+
+Comparing `blocks` against `ice`, `rivers`, and `road`, Road Toads' existing biomes succeed because each one owns a **clean hue territory**, keeps walkable ground **calm and low-contrast**, gives impassable walls a **3/4 top-down extrusion** (bright top cap + dark bottom lip, like the hedges), and makes water hazards feel **recessed** (`bank_wall_px` dark top lip).
+
+Right now, `blocks` breaks several of those strengths:
+
+1. **`Floor` vs. `NoBlock` is unreadable at a glance.**
+   In `style.ini`, `stage_0/1` (`lerp(BEIGE, ..., 0.6)`) and `no_block_0/1` (`lerp(BEIGE, ..., 0.9)`) are nearly the same warm dusty tan/mauve. Under CRT curvature in fast couch multiplayer, you cannot tell where blocks can be pushed versus where they stop. Relying on sparse tiny rocks (`draw_stage_rock`) doesn't solve empty `NoBlock` tiles—and tiny dark rocks on walkable ground can momentarily read as mini-obstacles.
+2. **The wall tile reads as repeating "F"s / picket fences, not stone.**
+   `draw_stage_wall` draws a bright 1px top/left border around every single 8×8 tile plus a horizontal seam at `y=3` and two vertical lines at `x=3` and `x=5`. Repeating identically across columns makes it look like a grille or row of capital "F"s, and because it has no dark bottom extrusion (unlike the hedges on Ice/Path), it feels flat.
+3. **The lava looks like a 4×4 red/orange checkerboard.**
+   Two 4×4 `RED` squares on an `ORANGE` tile read like a jester flag rather than molten liquid—especially when only 1–2 tiles wide in the barrier wall. It also lacks the **recessed top bank lip** that makes `rivers` immediately feel deep and lethal.
+4. **The warm muddy-tan floor fights both the blocks and the characters.**
+   Warm beige-brown ground dulls the `ORANGE`/`RED` lava, competes with the warm `BROWN`/`ORANGE` pushable block, and reduces contrast for warm character skins (`DUCK`, `MOUSE`, `SAUSAGE`, `FROG_3`).
+5. **The pushable block has the right silhouette, but noisy internal pixels.**
+   Its 1px dark outline and bright top-left bevel make it the strongest piece on screen right now—keep that! Inside, though, the 4px horizontal line + two stray pixels (`(4,5)` and `(6,6)`) read slightly like a tiny face/mailbox slot rather than a heavy pushable monolith/crate, and it lacks a 3/4 front face.
+
+---
+
+### 2. Art Direction: "Basalt Forge" (Cool Ground, Hot Hazards, Warm Hero Blocks)
+
+Give the lava biome its own clean hue territory that complements the other biomes:
+- **Path**: pastel mint/lavender (`GRASS` / `PATH`)
+- **River**: vibrant periwinkle (`RIVER`)
+- **Road**: cool charcoal (`ROAD`)
+- **Ice**: cream-white + baby blue (`ICE`)
+- **Block/Lava Stage**: **cool volcanic slate-lilac & deep obsidian** so incandescent `RED`/`ORANGE`/`YELLOW` lava and warm golden-amber pushable blocks pop effortlessly—while every character skin stays readable.
+
+#### Concrete `style.ini` Palette Recommendations (Named Palette Lerps)
+```ini
+[RowColorsConfig]
+# Cool smooth basalt-lilac push court (calm, mid-high value)
+stage_0 = lerp(LILAC, GREY, 0.32)
+stage_1 = lerp(LILAC, GREY, 0.14)
+
+[BlockStageColorsConfig]
+# Darker, cooler-plum rough apron for NoBlock (clear value step down from Floor)
+no_block_0 = lerp(DARKGREY, PURPLE, 0.22)
+no_block_1 = lerp(DARKGREY, BLUE, 0.24)
+
+# Deep volcanic obsidian walls (darkest, heaviest)
+wall_base  = lerp(BLUE, DARKGREY, 0.50)
+wall_light = lerp(LILAC, DARKGREY, 0.35)
+wall_dark  = lerp(BLACK, BLUE, 0.30)
+
+# Warm forged-amber / sandstone-brass pushable blocks (pop hard off cool slate)
+block_base  = lerp(ORANGE, BROWN, 0.48)
+block_light = lerp(BEIGE, YELLOW, 0.35)
+block_dark  = lerp(BLACK, BROWN, 0.38)
+
+# Cooled charred-stone bridge (visually a sunk version of the block)
+bridge_base  = lerp(DARKGREY, BROWN, 0.35)
+bridge_light = lerp(GREY, BEIGE, 0.30)
+bridge_ember = ORANGE
+
+# Incandescent magma
+lava_0    = RED
+lava_1    = ORANGE
+lava_glow = YELLOW
+```
+*(Alternative if you prefer less purple: swap `stage_0/1` to neutral volcanic ash `lerp(GREY, BEIGE, 0.18)` / `lerp(GREY, DARKGREY, 0.22)` and make blocks brighter ivory-gold `lerp(BEIGE, ORANGE, 0.42)` with `WHITE` bevels—both variants are shown in the mockup.)*
+
+---
+
+### 3. Value Hierarchy & 8×8 Tile Shape Language
+
+Every surface needs a distinct **Value + Temperature + Texture** signature so it reads in 100ms at 160×160:
+
+1. **`Floor` (Pushable Court) — Light-Mid Cool, Smooth**
+   - **Rule**: Keep it **completely clean** (just the gentle 8×8 checkerboard).
+   - **Why**: Because `block_stage.rs` places `NoBlock` along the side walls, entry/exit rows, and under barrier walls—leaving `Floor` directly under the barrier `Lava`—making `Floor` the **lighter, smoother runway** automatically creates a visual funnel pointing straight into the lava gaps. No tutorial needed.
+2. **`NoBlock` (Walkable Bumper Apron) — Mid-Dark Cool, Rough/Pebbled + 1px Curb**
+   - **Value step**: Clearly darker than `Floor`, clearly lighter than `Wall`.
+   - **Built-in texture**: Instead of relying only on sparse rock props, bake 2 subtle low-contrast pebble/cobble marks directly into every `NoBlock` tile (a 2×1 dark shadow pixel + 1×1 soft highlight pixel, seeded deterministically by `(x, y)`). Keep the contrast low so feet feel welcome, but the surface reads as *too rough for heavy sliding blocks*.
+   - **Edge curb (huge readability win)**: On any `NoBlock` tile edge adjacent to `Floor`, draw a **1px dark curb/groove** (`lerp(BLACK, BLUE, 0.45)`). That single pixel frames the pushable arena like a sunken stone court.
+   - **Rocks (`draw_stage_rock`)**: Keep them rare and low-profile (2px tall max, tucked near walls) so they read as set dressing rather than blockers.
+3. **`Wall` (Solid Impassable Barrier) — Darkest Cool, 3/4 Extruded Masonry**
+   - **Match Road Toads' 3/4 projection** (just like the hedges and spectator stands):
+     - If the tile **below is not a `Wall`**: draw a **5px top cap** (`y=0..4`) with a 1px top highlight (`wall_light`) and a **single staggered vertical brick seam** (alternating `x=3` on even rows, `x=6` on odd rows—eliminating the repeating "F" pattern!), then a **3px dark extruded front face** (`y=5..6` in `wall_dark`, `y=7` in `BLACK` with 1 vertical mortar notch).
+     - If the tile **below is also a `Wall`**: fill all 8px as continuous staggered masonry top cap (only a subtle seam between rows, no bright box around every cell).
+4. **`Pushable Block` — Warm, High-Contrast 3/4 Monolith**
+   - Keep the **1px crisp dark outline** (`block_dark`) all around—it matches cars/characters as an interactive entity.
+   - Give it **3/4 weight**: a **4px raised top face** (`y=1..4`) with a bright 1px top & left bevel (`block_light`) and a centered **2×2 carved inset/rune** (`x=3..4, y=2..3`), plus a **2px darker front face** (`y=5..6` in `lerp(BROWN, BLACK, 0.22)`) with two 1×1 corner rivets at `(2,6)` and `(5,6)`.
+   - Reads immediately as heavy, tall, and pushable—and contrasts cleanly with both `Floor` and `Wall`.
+5. **`Lava` (Lethal Trench) — Recessed, Flowing Horizontal Magma + Bloom**
+   - **Recessed top lip**: When the tile above is not `Lava`, draw a **2px dark scorched bank lip** at the top (`y=0` `BLACK`, `y=1` `lerp(BLACK, PURPLE, 0.42)`), echoing `River`'s `bank_wall_px`. Instantly communicates "drop-off / pit".
+   - **Replace the 4×4 checker** with **slow horizontal undulating bands**: `RED` base, drifting 4–5px `ORANGE` magma streaks on alternating rows, and a 2×1 `YELLOW` hot core bubble (occasionally flashing 1px `WHITE`).
+   - **Reuse existing engine systems**: Emit `Lava` (and `Bridge` embers) into `Client::draw_bloom_prepass` (just like crowns/prizes) for a subtle warm halo in the CRT/screen pass, and consider reusing a gentle heat-shimmer strip from `road_air` or rising 1px ember particles on lava rows.
+6. **`Bridge` (Block Sunk in Lava) — Cooled Block Framed by Glowing Magma**
+   - Tell the mechanical story visually: draw a **6×6 charred/cooled version of the block** (`x=1..6, y=1..6`) sitting slightly recessed inside the tile, with **1px glowing `ORANGE`/`YELLOW` lava seams** hugging its left, right, and bottom edges (`x=0`, `x=7`, `y=7`).
+   - Top face has `bridge_light` along `y=1` and two small dark cooling cracks inside—so it reads unmistakably as *"safe stepping stone made from a sunken block"*, never confused with a wall or unbridged lava.
+
+---
+
+### 4. Animation & Juice Ideas (Cheap at 8×8)
+
+- **Lava**: Drift the horizontal `ORANGE` bands 1px every ~10–12 ticks (deterministic from `self.t + x*2`), and have 1–2px `YELLOW`/`WHITE` bubbles swell and pop on a slow staggered cycle per tile.
+- **Bridge**: Gently pulse the bottom/side 1px `bridge_ember` seam between `ORANGE` and `YELLOW` every ~16 ticks, and emit 2–3 tiny rising `ORANGE`→`DARKGREY` steam/spark pixels when a block first drops into lava.
+- **Block push feedback**: A 1–2px dust puff (`LILAC`/`GREY`) behind the sliding block on `Floor`, and a tiny 1px thud/bump spark if a player tries to push a block into a `NoBlock` curb (reinforcing the rule immediately!).
+
+---
+
+### 5. Mockup Artifacts
+
+I generated two concept mockups under `tmp/biome_mockups/` (no game code modified):
+- **`tmp/biome_mockups/lava_biome_concepts.html`** — Interactive concept board showing **Current Prototype** vs. **Direction A ("Basalt Forge")** vs. **Direction B ("Volcanic Ash & Brass")** side-by-side at native 160×160 (scaled 2× crisp), with live lava/ember animation, toggleable CRT scanlines, simulated lava bloom, character readability test (`FROG`, `WOSH`, `DUCK`, `BIRD`), 12× zoomed 8×8 tile anatomy cards, and palette swatches.
+- **`tmp/biome_mockups/tile_sheet.svg`** — Static crisp-pixel SVG breakdown of all six 8×8 tiles (`Floor`, `NoBlock`, `Wall`, `Block`, `Lava`, `Bridge`) for quick reference.

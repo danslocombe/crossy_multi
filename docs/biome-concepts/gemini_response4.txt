@@ -1,0 +1,120 @@
+Continuing Road Toads' guiding theme — **mundane everyday places elevated to an absurd, cheeky arcade extreme** — here are **3 genuinely distinct EXTERIOR push-block biome concepts**.
+
+Each one is an outdoor everyday situation blown up to toybox party-game ridiculousness, owns an unmistakable hue/value territory far apart from `Path` (pastel mint/lavender in `grass_walk/side.screen.png`), `River` (periwinkle-violet in `rivers/go.screen.png`), `Road` (cool charcoal in `road_hop/lane2_15.screen.png`), `Ice` (cream & baby-blue in `ice/go.screen.png` / `snow_walk/on_ice_20.screen.png`), `Lobby` (`lobby/go.screen.png`), and the current `blocks/go.screen.png`, and follows the exact same 160×160 spatial grammar: calm low-noise checkerboard floors for unoutlined toads, 3/4 walls with a 2px dark front face (like the hedges), sunken hazards with a recessed 2px dark top lip (like `bank_wall_px`), and 1px dark outlines on pushable blocks (like lobby crates & cars).
+
+---
+
+### Direction 1: **"Roadworks Riot"** *(Council Resurfacing & Molten-Tar Pit)*
+- **Mundane Thing Elevated to Ridiculousness:** A classic suburban council roadworks job escalated into a **steaming molten-tar moat**. Half the high street is dug up, cones are everywhere, and toads shove **hi-vis yellow steel trench-crates** across pale council paving slabs to bridge boiling pitch-black bitumen pits.
+- **Why It Fits Road Toads:** Direct outdoor comic cousin of `road_hop/lane2_15.screen.png` — you just survived bumper-to-bumper traffic and now you're scrambling through council resurfacing! Even reuses the existing `road_air` heat-shimmer feel over the tar.
+- **Distinct Palette Territory:** Pale **warm concrete-buff paving** (`Floor`) + **deep navy-slate storm-drain grates** (`NoBlock`) + **red-and-white striped plastic Jersey barriers** (`Wall`) + **pitch-black bubbling molten tar with glowing orange bitumen bubbles** (`Hazard`) + **hi-vis `YELLOW` bolted trench-crates** (`Block`).
+
+```ini
+[RowColorsConfig]
+stage_0      = lerp(BEIGE_TREE, GREY, 0.42) # Pale buff council paving A
+stage_1      = lerp(GREY, BEIGE, 0.36)      # Weathered concrete slab B
+
+[BlockStageColorsConfig]
+no_block_0   = lerp(BLUE, DARKGREY, 0.38)   # Deep navy storm-drain grate A
+no_block_1   = lerp(BLUE, BLACK, 0.28)      # Storm-drain grate B (strong value drop)
+wall_base    = WHITE                        # Striped Jersey barrier white band
+wall_accent  = RED                          # Striped Jersey barrier red band
+wall_dark    = lerp(DARKGREY, BLUE, 0.45)   # 2px dark 3/4 barrier base
+block_base   = YELLOW                       # Hi-vis safety-yellow steel trench box
+block_light  = lerp(YELLOW, WHITE, 0.55)    # Top bevel highlight
+block_dark   = lerp(DARKGREY, BLACK, 0.55)  # Crisp 1px dark outline & hazard stripe
+hazard_0     = lerp(BLACK, BLUE, 0.16)      # Pitch-black molten tar
+hazard_1     = lerp(BLACK, PURPLE, 0.28)    # Viscous bitumen swirl
+hazard_glow  = ORANGE                       # Popping hot tar bubbles (YELLOW core)
+bridge_base  = lerp(DARKGREY, BLUE, 0.25)   # Sunken steel road-plate
+bridge_light = lerp(YELLOW, ORANGE, 0.30)   # Hi-vis bolted trim
+bridge_edge  = ORANGE                       # Hot bitumen seam around plate
+```
+
+- **Tile & Sprite Treatment:**
+  - **`Floor` vs `NoBlock`**: Calm pale concrete paving slabs vs. deep navy slotted storm-drain grates with tiny yellow corner bolts (heavy steel boxes catch on the grate ribs while toads hop across).
+  - **`Wall`**: Chunky **red-and-white striped plastic Jersey road barriers** with a 2px dark base lip and blinking amber/yellow roadworks beacon lamps (`draw_bloom_prepass` emitters!).
+  - **`Pushable Block` → `Bridge`**: Punchy **hi-vis yellow steel trench box** with dark diagonal hazard pips; shoved into the tar, it drops 1px into a **bolted steel road-plate** ringed by a glowing orange tar seam.
+  - **`Hazard`**: Recessed 2px dark kerb lip over **pitch-black bubbling tar** with slow viscous swirls and popping orange/yellow bitumen bubbles.
+- **Props, Foliage & Juice:** Tiny 4×5 `ORANGE`/`WHITE` traffic cones on `NoBlock` corners, blinking amber beacons, rising translucent heat-steam wisps above the tar, and a sticky orange/black tar-splatter pop when a plate lands.
+- **Character Readability:** All 6 unoutlined skins (`FROG`, `WOSH`, `DUCK`, `BIRD`, `SNAKE`, `MOUSE`) separate cleanly against both pale buff concrete and deep navy storm grates.
+
+---
+
+### Direction 2: **"Allotment Meltdown"** *(Backyard Garden & Super-Fertilizer Bog)*
+- **Mundane Thing Elevated to Ridiculousness:** A sleepy suburban allotment / garden centre where someone spilled 50 sacks of experimental Miracle-Gro into the drainage ditches — turning them into **glowing, bubbling emerald-lime super-compost bogs**. Toads shove **sky-blue plastic garden seed-crates** across **warm terracotta brick walkways** to bridge the toxic-green fertilizer trenches.
+- **Why It Fits Road Toads:** Seamlessly extends the cozy garden-hedge toybox charm of `grass_walk/side.screen.png` and `lobby/go.screen.png` while owning a completely different warm terracotta + neon-emerald palette.
+- **Distinct Palette Territory:** Warm **terracotta garden-brick paving** (`Floor`) + **deep dark tilled cedar/mulch beds** (`NoBlock`) + **mossy stone walls topped with white picket rails & pink/yellow blooms** (`Wall`) + **bubbling neon-emerald super-fertilizer sludge** (`Hazard`) + **bright `SEA`-blue plastic seed-crates** (`Block`).
+
+```ini
+[RowColorsConfig]
+stage_0      = lerp(BROWN, BEIGE, 0.34)     # Warm terracotta garden brick A
+stage_1      = lerp(BROWN, LILAC, 0.34)     # Dusty rose-clay brick B
+
+[BlockStageColorsConfig]
+no_block_0   = lerp(BROWN, BLACK, 0.56)     # Dark tilled mulch soil bed A
+no_block_1   = lerp(DARKGREY, BLACK, 0.44)  # Mulch bed B
+wall_base    = lerp(GREY, GRASS, 0.32)      # Mossy garden stone wall
+wall_accent  = WHITE                        # White picket-fence top rails
+wall_dark    = lerp(DARKGREY, BLACK, 0.38)  # 2px dark stone front face
+block_base   = SEA                          # Bright sky-blue plastic seed-crate
+block_light  = lerp(SEA, WHITE, 0.58)       # Molded plastic rim highlight
+block_dark   = BLUE                         # Crisp 1px dark outline
+hazard_0     = lerp(GREEN, BLUE, 0.42)      # Deep emerald fertilizer sludge
+hazard_1     = GREEN                        # Swirling neon-lime compost
+hazard_glow  = YELLOW                       # Popping Miracle-Gro bubbles (WHITE core)
+bridge_base  = lerp(SEA, BLUE, 0.45)        # Submerged garden crate
+bridge_light = lerp(SEA, WHITE, 0.38)       # Wet plastic slats
+bridge_edge  = GREEN_TREE                   # Bubbling lime-foam collar
+```
+
+- **Tile & Sprite Treatment:**
+  - **`Floor` vs `NoBlock`**: Warm terracotta garden-brick path vs. deep dark furrowed potting-soil/mulch beds dotted with tiny 2px `GREEN` sprouts (crates sink/snag in soft mulch).
+  - **`Wall`**: **Mossy stone garden walls topped with crisp `WHITE` picket-fence posts** and occasional 2×2 `PINK`/`YELLOW` allotment blooms (mirroring the meadow flowers in `grass_walk`).
+  - **`Pushable Block` → `Bridge`**: **Sky-blue molded garden seed-crate** (`SEA`/`BLUE`) with a tiny green sprout peeking out — jewel-like complementary pop against warm terracotta; pushed into the bog, it sinks 1px into a **lime-foam-ringed stepping tray**.
+  - **`Hazard`**: Recessed 2px dark timber edge over **bubbling emerald-lime super-fertilizer** with popping `YELLOW`/`WHITE` bubbles (zero confusion with periwinkle `RIVER`).
+- **Props, Foliage & Juice:** Tiny 4×5 terracotta flowerpots on `NoBlock` corners, floating glowing `YELLOW`/`GREEN_TREE` fertilizer spores drifting upward (great for `draw_bloom_prepass`), and a fizzy lime-bubble burst on splashdown.
+- **Character Readability:** Dusty terracotta `Floor` gives huge complementary pop to `FROG` & `SNAKE`, value contrast to dark `MOUSE` and light `WOSH`, and clean hue separation from `DUCK` and `BIRD`.
+
+---
+
+### Direction 3: **"Festival Mud-Pit"** *(Rain-Soaked Music Fest & Duckboard Run)*
+- **Mundane Thing Elevated to Ridiculousness:** A cheerful British summer music festival ten minutes after a cloudburst — the field has turned into **bottomless churning chocolate mud-bogs** (complete with abandoned yellow wellington boots sticking out!), and toads scramble across **cool teal-slate interlocking event trackway**, shoving **hot-pink roadie flight-cases** into the mud to cross.
+- **Why It Fits Road Toads:** Pure cheeky outdoor weekend chaos — matches the playful carnival/party vibe of `lobby/go.screen.png`'s checkered flag and cheering bleacher spectators while claiming a rich, totally unused teal + chocolate + magenta-pink palette.
+- **Distinct Palette Territory:** Cool **teal-slate interlocking plastic festival trackway** (`Floor`) + **dark trampled mud-verge littered with paper cups** (`NoBlock`) + **purple-and-yellow striped festival marquee tents with bunting & string lights** (`Wall`) + **churning chocolate mud-bog with stuck yellow wellies** (`Hazard`) + **hot-`PINK` silver-cornered roadie flight-cases** (`Block`).
+
+```ini
+[RowColorsConfig]
+stage_0      = lerp(SEA, DARKGREY, 0.56)    # Cool teal-slate festival trackway A
+stage_1      = lerp(BLUE, SEA, 0.36)        # Interlocking trackway panel B
+
+[BlockStageColorsConfig]
+no_block_0   = lerp(DARKGREY, BLACK, 0.48)  # Dark trampled mud verge A
+no_block_1   = lerp(DARKGREY, BROWN, 0.38)  # Mud verge B
+wall_base    = PURPLE                       # Marquee tent canopy stripe A
+wall_accent  = YELLOW                       # Marquee tent canopy stripe B
+wall_dark    = lerp(PURPLE, BLACK, 0.55)    # 2px dark canopy valance shadow
+block_base   = PINK                         # Hot-pink roadie amp/flight-case
+block_light  = WHITE                        # Brushed-steel corner brackets
+block_dark   = PURPLE                       # Crisp 1px dark outline & latch
+hazard_0     = lerp(BROWN, BLACK, 0.46)     # Deep churning mud-bog
+hazard_1     = BROWN                        # Lighter chocolate mud swirls
+hazard_glow  = BEIGE                        # Popping mud-bubbles (plus YELLOW wellies!)
+bridge_base  = lerp(PINK, BROWN, 0.45)      # Mud-splattered sunken flight-case
+bridge_light = lerp(GREY, WHITE, 0.45)      # Metal roadie trim
+bridge_edge  = BEIGE                        # Squelched mud-splash collar
+```
+
+- **Tile & Sprite Treatment:**
+  - **`Floor` vs `NoBlock`**: Calm mid-value cool teal-slate event trackway (completely distinct from pastel-mint `Path`, periwinkle `River`, and charcoal `Road`) vs. dark trampled mud-verge dotted with tiny crushed `WHITE`/`RED` festival paper cups.
+  - **`Wall`**: **Purple-and-yellow striped festival marquee canopies** with scalloped 2px dark valances and warm pulsing `WHITE`/`YELLOW` string-light dots.
+  - **`Pushable Block` → `Bridge`**: **Hot-pink roadie flight-case** with crisp `WHITE` steel corner brackets and a dark central latch; shoved into the bog, it wedges in as a **mud-splattered stepping case**.
+  - **`Hazard`**: Recessed 2px dark timber edge over **churning chocolate mud** with popping `BEIGE` mud-bubbles and occasional tiny **stuck `YELLOW`/`RED` wellington boots** poking out!
+- **Props, Foliage & Juice:** Fluttering triangular `PINK`/`YELLOW`/`SEA` festival bunting strung across the top marquee walls, pulsing string-light glow dots (`draw_bloom_prepass`), and a gloopy brown/beige mud-plop splash when a flight-case drops in.
+- **Character Readability:** Desaturated cool teal-slate trackway gives crisp luminance & warm/cool separation for every skin (`DUCK`, `BIRD`, `WOSH`, `FROG`, `SNAKE`, and darker `MOUSE`).
+
+---
+
+### Mockup Artifacts Written
+- **`tmp/biome_mockups/lava_biome_directions_4.html`** — Interactive concept board comparing all 3 exterior directions side-by-side at native 160×160 (scaled 2× crisp) framed with Road Toads' real pastel meadow, hedges, flowers, swaying grass, and spectators; live animated hazards & props (bubbling molten tar + blinking beacons + steam wisps; bubbling emerald Miracle-Gro bog + rising spores; churning festival mud + stuck wellies + fluttering bunting & pulsing string lights); CRT/vignette, bloom, animation & 6-toad toggles; switchable 9× zoomed 8×8 tile anatomy cards; a 6-character unoutlined readability test (`Floor` / `NoBlock` / `Bridge`); and exact `style.ini` named-lerp palette swatches.
+- **`tmp/biome_mockups/biome_directions_4_tiles.svg`** — Static crisp-pixel SVG reference sheet comparing all 3 exterior directions' 6 core 8×8 tiles (`Floor`, `NoBlock`, `Wall`, `Push Block`, `Hazard`, `Bridge`) at 10× scale.

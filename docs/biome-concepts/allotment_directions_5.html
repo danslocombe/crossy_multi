@@ -1,0 +1,1249 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<title>Road Toads — English Village Allotment Biome Directions (Round 5)</title>
+<style>
+  :root {
+    --bg: #121417;
+    --panel: #1a1e24;
+    --panel2: #222831;
+    --border: #303846;
+    --text: #e8ecf2;
+    --muted: #9aa4b5;
+    --accent: #7ee081;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    padding: 20px 24px 48px;
+    background: var(--bg);
+    color: var(--text);
+    font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+    line-height: 1.45;
+  }
+  header {
+    max-width: 1220px;
+    margin: 0 auto 18px;
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: space-between;
+    align-items: flex-end;
+    gap: 12px;
+    border-bottom: 1px solid var(--border);
+    padding-bottom: 14px;
+  }
+  h1 {
+    margin: 0 0 4px;
+    font-size: 20px;
+    letter-spacing: 0.4px;
+    color: #fff1e8;
+  }
+  .sub {
+    color: var(--muted);
+    font-size: 12px;
+    max-width: 780px;
+  }
+  .controls {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+    align-items: center;
+  }
+  button {
+    background: var(--panel2);
+    color: var(--text);
+    border: 1px solid var(--border);
+    border-radius: 5px;
+    padding: 6px 11px;
+    font-family: inherit;
+    font-size: 12px;
+    cursor: pointer;
+    transition: background 0.12s, border-color 0.12s;
+  }
+  button:hover { background: #2c3440; border-color: #4d5a70; }
+  button.active {
+    background: #274133;
+    border-color: var(--accent);
+    color: #d8ffda;
+  }
+  main {
+    max-width: 1220px;
+    margin: 0 auto;
+    display: flex;
+    flex-direction: column;
+    gap: 22px;
+  }
+  .grid-3 {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(350px, 1fr));
+    gap: 18px;
+  }
+  .card {
+    background: var(--panel);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    padding: 14px;
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+  }
+  .card-head {
+    display: flex;
+    justify-content: space-between;
+    align-items: baseline;
+    gap: 8px;
+  }
+  .card-head h2 {
+    margin: 0;
+    font-size: 15px;
+    color: #fff1e8;
+  }
+  .tag {
+    font-size: 11px;
+    color: var(--muted);
+    background: var(--panel2);
+    border: 1px solid var(--border);
+    padding: 2px 7px;
+    border-radius: 4px;
+    white-space: nowrap;
+  }
+  .stage-wrap {
+    position: relative;
+    width: 320px;
+    height: 320px;
+    margin: 0 auto;
+    background: #000;
+    border-radius: 6px;
+    overflow: hidden;
+    border: 1px solid #2b323d;
+    box-shadow: 0 8px 24px rgba(0,0,0,0.45);
+  }
+  .stage-wrap.crt {
+    border-radius: 18px;
+  }
+  .stage-wrap canvas {
+    display: block;
+    width: 320px;
+    height: 320px;
+    image-rendering: pixelated;
+    image-rendering: crisp-edges;
+  }
+  .crt-overlay {
+    pointer-events: none;
+    position: absolute;
+    inset: 0;
+    display: none;
+    background:
+      repeating-linear-gradient(
+        to bottom,
+        rgba(0,0,0,0.16) 0px,
+        rgba(0,0,0,0.16) 1px,
+        rgba(255,255,255,0.0) 1px,
+        rgba(255,255,255,0.0) 3px
+      ),
+      radial-gradient(ellipse at center, rgba(0,0,0,0) 58%, rgba(0,0,0,0.52) 100%);
+    box-shadow: inset 0 0 24px rgba(0,0,0,0.65);
+  }
+  .stage-wrap.crt .crt-overlay { display: block; }
+  .desc {
+    font-size: 12px;
+    color: #cfd6e2;
+  }
+  .desc strong { color: #fff1e8; }
+  .meta-row {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 6px;
+    font-size: 11px;
+    color: var(--muted);
+    background: var(--panel2);
+    padding: 8px 10px;
+    border-radius: 6px;
+    border: 1px solid #2a313d;
+  }
+  .meta-row b { color: #e8ecf2; }
+
+  .section-box {
+    background: var(--panel);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    padding: 16px;
+  }
+  .section-head {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: space-between;
+    align-items: center;
+    gap: 10px;
+    margin-bottom: 12px;
+  }
+  .section-head h3 {
+    margin: 0;
+    font-size: 14px;
+    color: #fff1e8;
+  }
+  .tabs {
+    display: flex;
+    gap: 6px;
+    flex-wrap: wrap;
+  }
+  .anatomy-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(135px, 1fr));
+    gap: 12px;
+  }
+  .tile-card {
+    background: var(--panel2);
+    border: 1px solid var(--border);
+    border-radius: 6px;
+    padding: 10px;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 6px;
+    text-align: center;
+  }
+  .tile-card canvas {
+    width: 72px;
+    height: 72px;
+    image-rendering: pixelated;
+    image-rendering: crisp-edges;
+    border: 1px solid #3c4657;
+    background: #000;
+  }
+  .tile-name {
+    font-size: 12px;
+    font-weight: bold;
+    color: #fff1e8;
+  }
+  .tile-note {
+    font-size: 11px;
+    color: var(--muted);
+  }
+
+  .readability-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(340px, 1fr));
+    gap: 14px;
+  }
+  .read-card {
+    background: var(--panel2);
+    border: 1px solid var(--border);
+    border-radius: 6px;
+    padding: 10px 12px;
+  }
+  .read-card h4 {
+    margin: 0 0 8px;
+    font-size: 12px;
+    color: #fff1e8;
+  }
+  .read-card canvas {
+    width: 100%;
+    height: auto;
+    image-rendering: pixelated;
+    image-rendering: crisp-edges;
+    border: 1px solid #394252;
+    display: block;
+  }
+  .read-legend {
+    margin-top: 6px;
+    font-size: 11px;
+    color: var(--muted);
+  }
+
+  .swatch-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+    gap: 8px;
+  }
+  .swatch {
+    display: flex;
+    align-items: center;
+    gap: 9px;
+    background: var(--panel2);
+    border: 1px solid var(--border);
+    border-radius: 5px;
+    padding: 6px 8px;
+    font-size: 11px;
+  }
+  .chip {
+    width: 22px;
+    height: 22px;
+    border-radius: 4px;
+    border: 1px solid rgba(255,255,255,0.22);
+    flex-shrink: 0;
+  }
+  .swatch-info {
+    overflow: hidden;
+  }
+  .swatch-key {
+    color: #fff1e8;
+    font-weight: bold;
+  }
+  .swatch-expr {
+    color: var(--muted);
+    font-size: 10px;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+</style>
+</head>
+<body>
+
+<header>
+  <div>
+    <h1>Road Toads — English Village Allotment Biome Concepts (Round 5)</h1>
+    <div class="sub">
+      3 authentic English village allotment variations at native 160&times;160 (2&times; crisp), framed with Road Toads' real pastel meadow, hedges, swaying grass, flowers &amp; spectators. Grounded in real gardening chaos — runner-bean bamboo A-frames, neat veg patches, sheds, water butts, compost bins, chicken wire, netting &amp; committee signs. Exact <code>NAMED_COLORS</code> &amp; <code>lerp()</code> palette math.
+    </div>
+  </div>
+  <div class="controls">
+    <button id="btnAnim" class="active">Animate: ON</button>
+    <button id="btnToads" class="active">6 Toads: ON</button>
+    <button id="btnCrt" class="active">CRT Frame: ON</button>
+    <button id="btnBloom" class="active">Soft Glow: ON</button>
+  </div>
+</header>
+
+<main>
+  <!-- 3 SIDE-BY-SIDE 160x160 SCENES -->
+  <section class="grid-3">
+    <article class="card">
+      <div class="card-head">
+        <h2>1. Plot 14: Bonfire Clearing</h2>
+        <span class="tag">Terracotta &bull; Ember Pit</span>
+      </div>
+      <div class="stage-wrap crt" id="wrap-0">
+        <canvas id="scene-0" width="160" height="160"></canvas>
+        <div class="crt-overlay"></div>
+      </div>
+      <div class="desc">
+        <strong>November Clearing Day:</strong> Communal garden bonfire trench of smouldering twigs &amp; glowing embers cuts across weathered red-brick allotment paths. Shove <strong>galvanized zinc cold-frames</strong> over the ash ditch without crushing prize cabbages!
+      </div>
+      <div class="meta-row">
+        <div><b>Floor:</b> Sun-baked terracotta brick</div>
+        <div><b>NoBlock:</b> Dark dug veg loam</div>
+        <div><b>Hazard:</b> Smouldering ash &amp; embers</div>
+        <div><b>Block:</b> Galvanized zinc trough</div>
+      </div>
+    </article>
+
+    <article class="card">
+      <div class="card-head">
+        <h2>2. Water-Butt Burst</h2>
+        <span class="tag">York Stone &bull; Duckweed</span>
+      </div>
+      <div class="stage-wrap crt" id="wrap-1">
+        <canvas id="scene-1" width="160" height="160"></canvas>
+        <div class="crt-overlay"></div>
+      </div>
+      <div class="desc">
+        <strong>Three Days of English Drizzle:</strong> Overflowing rainwater butts flood the clay drainage ditches with murky duckweed &amp; rain ripples. Heave <strong>honey-oak slatted duckboards</strong> across Cotswold flagstones past strawberry beds &amp; wood-pigeons.
+      </div>
+      <div class="meta-row">
+        <div><b>Floor:</b> Weathered York flagstones</div>
+        <div><b>NoBlock:</b> Straw &amp; berry beds</div>
+        <div><b>Hazard:</b> Duckweed drainage ditch</div>
+        <div><b>Block:</b> Honey-oak duckboard</div>
+      </div>
+    </article>
+
+    <article class="card">
+      <div class="card-head">
+        <h2>3. Show-Day Compost Pit</h2>
+        <span class="tag">Slate Lane &bull; Wet Humus</span>
+      </div>
+      <div class="stage-wrap crt" id="wrap-2">
+        <canvas id="scene-2" width="160" height="160"></canvas>
+        <div class="crt-overlay"></div>
+      </div>
+      <div class="desc">
+        <strong>Village Produce Show Morning:</strong> Freshly-dug, steaming peat &amp; wet-compost trenches (complete with wriggling earthworms) block the flint-slate lane. Shove <strong>crimson show-produce crates</strong> past giant marrows, runner beans &amp; fete bunting.
+      </div>
+      <div class="meta-row">
+        <div><b>Floor:</b> Cool flint-slate lane</div>
+        <div><b>NoBlock:</b> Peat &amp; marrow beds</div>
+        <div><b>Hazard:</b> Steaming wet compost pit</div>
+        <div><b>Block:</b> Red show-produce crate</div>
+      </div>
+    </article>
+  </section>
+
+  <!-- 8x8 TILE ANATOMY ZOOM -->
+  <section class="section-box">
+    <div class="section-head">
+      <h3>8&times;8 Tile &amp; Prop Anatomy (9&times; Crisp Zoom)</h3>
+      <div class="tabs" id="anatomyTabs">
+        <button class="active" data-idx="0">1. Bonfire Clearing</button>
+        <button data-idx="1">2. Water-Butt Burst</button>
+        <button data-idx="2">3. Show-Day Compost Pit</button>
+      </div>
+    </div>
+    <div class="anatomy-grid" id="anatomyGrid"></div>
+  </section>
+
+  <!-- 6-CHARACTER UNOUTLINED READABILITY TEST -->
+  <section class="section-box">
+    <div class="section-head">
+      <h3>6-Character Unoutlined Readability Test (Floor &bull; NoBlock &bull; Bridge)</h3>
+      <div class="sub" style="font-size:11px;">FROG &bull; WOSH &bull; BIRD &bull; DUCK &bull; SNAKE &bull; MOUSE drawn unoutlined at native pixel proportions.</div>
+    </div>
+    <div class="readability-grid">
+      <div class="read-card">
+        <h4>1. Plot 14: Bonfire Clearing</h4>
+        <canvas id="read-0" width="144" height="36"></canvas>
+        <div class="read-legend">Left: Terracotta Brick Floor &bull; Mid: Dark Dug Soil NoBlock &bull; Right: Sunken Zinc Bridge</div>
+      </div>
+      <div class="read-card">
+        <h4>2. Water-Butt Burst</h4>
+        <canvas id="read-1" width="144" height="36"></canvas>
+        <div class="read-legend">Left: York-Stone Flagstone Floor &bull; Mid: Mulch &amp; Berry NoBlock &bull; Right: Wet Oak Duckboard</div>
+      </div>
+      <div class="read-card">
+        <h4>3. Show-Day Compost Pit</h4>
+        <canvas id="read-2" width="144" height="36"></canvas>
+        <div class="read-legend">Left: Flint-Slate Lane Floor &bull; Mid: Peat &amp; Marrow NoBlock &bull; Right: Sunken Show-Crate</div>
+      </div>
+    </div>
+  </section>
+
+  <!-- STYLE.INI PALETTE SWATCHES -->
+  <section class="section-box">
+    <div class="section-head">
+      <h3>Exact <code>style.ini</code> Named-Lerp Palette Swatches</h3>
+      <div class="tabs" id="swatchTabs">
+        <button class="active" data-idx="0">1. Bonfire Clearing</button>
+        <button data-idx="1">2. Water-Butt Burst</button>
+        <button data-idx="2">3. Show-Day Compost Pit</button>
+      </div>
+    </div>
+    <div class="swatch-grid" id="swatchGrid"></div>
+  </section>
+</main>
+
+<script>
+// Exact Road Toads NAMED_COLORS from windows/src/main.rs
+const NAMED = {
+  BLACK:      [0x00, 0x00, 0x00],
+  WHITE:      [0xff, 0xf1, 0xe8],
+  BLUE:       [0x1d, 0x2b, 0x53],
+  PURPLE:     [0x7e, 0x25, 0x53],
+  GREEN:      [0x00, 0xe4, 0x36],
+  GREEN_TREE: [0x80, 0xff, 0x80],
+  BROWN:      [0xab, 0x52, 0x36],
+  DARKGREY:   [0x5f, 0x57, 0x4f],
+  GREY:       [0xc2, 0xc3, 0xc7],
+  RED:        [0xff, 0x00, 0x4d],
+  ORANGE:     [0xff, 0xa3, 0x00],
+  YELLOW:     [0xff, 0xec, 0x27],
+  SEA:        [0x29, 0xad, 0xff],
+  LILAC:      [0x83, 0x76, 0x9c],
+  PINK:       [0xff, 0x77, 0xa8],
+  BEIGE:      [0xff, 0xcc, 0xaa],
+  BEIGE_TREE: [0xff, 0xee, 0xd5],
+  GRASS:      [0xc4, 0xe6, 0xb5],
+  PATH:       [0xd1, 0xbf, 0xdb],
+  RIVER:      [0x6c, 0x6c, 0xe2],
+  RIVER_DARK: [0x5b, 0x5b, 0xe7],
+  ROAD:       [0x64, 0x64, 0x69],
+  ICE:        [0xcb, 0xdb, 0xfc],
+  FROG:       [0x4a, 0xef, 0x5c],
+  BIRD:       [0xff, 0x40, 0x40],
+  SNAKE:      [0x80, 0xff, 0xff],
+  DUCK:       [0xd9, 0xa0, 0x66],
+  MOUSE:      [0x88, 0x48, 0x35],
+  WOSH:       [0xe3, 0xab, 0xd1],
+};
+
+function lerp(a, b, t) {
+  return [
+    Math.round(a[0] + (b[0] - a[0]) * t),
+    Math.round(a[1] + (b[1] - a[1]) * t),
+    Math.round(a[2] + (b[2] - a[2]) * t),
+  ];
+}
+function rgb(c) { return `rgb(${c[0]},${c[1]},${c[2]})`; }
+function rgba(c, a) { return `rgba(${c[0]},${c[1]},${c[2]},${a})`; }
+
+// Evaluate named/lerp expressions like style.ini
+function evalColor(expr) {
+  expr = expr.trim();
+  if (NAMED[expr]) return NAMED[expr];
+  if (expr.startsWith('lerp(') && expr.endsWith(')')) {
+    const inner = expr.slice(5, -1);
+    let depth = 0, parts = [], cur = '';
+    for (let ch of inner) {
+      if (ch === '(') depth++;
+      else if (ch === ')') depth--;
+      if (ch === ',' && depth === 0) { parts.push(cur.trim()); cur = ''; }
+      else cur += ch;
+    }
+    parts.push(cur.trim());
+    return lerp(evalColor(parts[0]), evalColor(parts[1]), parseFloat(parts[2]));
+  }
+  return [255, 0, 255];
+}
+
+// 3 English Village Allotment Directions
+const BIOMES = [
+  {
+    id: 0,
+    name: 'Plot 14: Bonfire Clearing',
+    paletteExprs: {
+      stage_0:      'lerp(BEIGE, BROWN, 0.34)',
+      stage_1:      'lerp(BEIGE, LILAC, 0.38)',
+      no_block_0:   'lerp(BROWN, BLACK, 0.56)',
+      no_block_1:   'lerp(DARKGREY, BLACK, 0.44)',
+      wall_base:    'lerp(BROWN, DARKGREY, 0.48)',
+      wall_light:   'lerp(BEIGE, BROWN, 0.52)',
+      wall_dark:    'lerp(BLACK, BROWN, 0.35)',
+      block_base:   'lerp(GREY, SEA, 0.28)',
+      block_light:  'WHITE',
+      block_dark:   'BLUE',
+      hazard_0:     'lerp(BLACK, DARKGREY, 0.28)',
+      hazard_1:     'lerp(DARKGREY, BROWN, 0.30)',
+      hazard_glow:  'ORANGE',
+      hazard_core:  'YELLOW',
+      bridge_base:  'lerp(DARKGREY, SEA, 0.26)',
+      bridge_light: 'lerp(GREY, WHITE, 0.42)',
+      bridge_edge:  'ORANGE',
+    },
+    tileNotes: {
+      floor:   'Sun-baked red-brick path (low-noise checker)',
+      noblock: 'Dark dug soil with cabbages & carrot tops',
+      wall:    'Creosoted raised bed + 2px dark front face',
+      block:   'Galvanized zinc cold-frame (1px dark outline)',
+      hazard:  'Recessed 2px lip + smouldering bonfire ash/embers',
+      bridge:  'Sunken zinc plate w/ glowing ember seam',
+      beans:   'Bamboo cane A-frame w/ scarlet runner-bean blooms',
+      veg:     'Allotment props: potting shed roof & Plot 14 sign',
+    }
+  },
+  {
+    id: 1,
+    name: 'Water-Butt Burst',
+    paletteExprs: {
+      stage_0:      'lerp(BEIGE_TREE, DARKGREY, 0.26)',
+      stage_1:      'lerp(BEIGE, DARKGREY, 0.34)',
+      no_block_0:   'lerp(BROWN, DARKGREY, 0.42)',
+      no_block_1:   'lerp(BROWN, BLACK, 0.42)',
+      wall_base:    'lerp(GREEN, DARKGREY, 0.58)',
+      wall_light:   'lerp(BEIGE, BROWN, 0.45)',
+      wall_dark:    'lerp(BLACK, DARKGREY, 0.38)',
+      block_base:   'lerp(ORANGE, BROWN, 0.42)',
+      block_light:  'BEIGE',
+      block_dark:   'lerp(BLACK, BROWN, 0.35)',
+      hazard_0:     'lerp(BLUE, GREEN, 0.30)',
+      hazard_1:     'lerp(BLACK, GREEN, 0.36)',
+      hazard_glow:  'GRASS',
+      hazard_core:  'BEIGE_TREE',
+      bridge_base:  'lerp(BROWN, DARKGREY, 0.25)',
+      bridge_light: 'lerp(BEIGE, BROWN, 0.36)',
+      bridge_edge:  'GRASS',
+    },
+    tileNotes: {
+      floor:   'Weathered Cotswold / York-stone flagstones',
+      noblock: 'Mulched straw beds w/ red strawberries & marrows',
+      wall:    'Chicken-wire fence & timber posts + 2px base',
+      block:   'Honey-oak slatted duckboard crate (1px outline)',
+      hazard:  'Recessed clay bank + murky duckweed ditch',
+      bridge:  'Wet oak duckboard w/ duckweed edge',
+      beans:   'Bamboo bean wigwam w/ scarlet flowers & pods',
+      veg:     'Overflowing green water butt & perched pigeon',
+    }
+  },
+  {
+    id: 2,
+    name: 'Show-Day Compost Pit',
+    paletteExprs: {
+      stage_0:      'lerp(LILAC, GREY, 0.46)',
+      stage_1:      'lerp(BLUE, GREY, 0.56)',
+      no_block_0:   'lerp(DARKGREY, BROWN, 0.44)',
+      no_block_1:   'lerp(BLACK, BROWN, 0.52)',
+      wall_base:    'lerp(BEIGE_TREE, GREY, 0.35)',
+      wall_light:   'WHITE',
+      wall_dark:    'lerp(DARKGREY, BLUE, 0.45)',
+      block_base:   'lerp(RED, ORANGE, 0.22)',
+      block_light:  'BEIGE',
+      block_dark:   'PURPLE',
+      hazard_0:     'lerp(BROWN, BLACK, 0.56)',
+      hazard_1:     'lerp(BROWN, DARKGREY, 0.25)',
+      hazard_glow:  'PINK',
+      hazard_core:  'BEIGE_TREE',
+      bridge_base:  'lerp(RED, BROWN, 0.48)',
+      bridge_light: 'lerp(BEIGE, GREY, 0.30)',
+      bridge_edge:  'lerp(BROWN, BEIGE, 0.35)',
+    },
+    tileNotes: {
+      floor:   'Cool blue-slate & flint allotment village lane',
+      noblock: 'Rich peat beds w/ giant marrows, leeks & rhubarb',
+      wall:    'Whitewashed timber/stone bed + fete bunting',
+      block:   'Crimson wooden show-produce crate (1px outline)',
+      hazard:  'Recessed plank lip + steaming wet compost pit',
+      bridge:  'Sunken produce crate w/ squelched peat rim',
+      beans:   'Trellis runner-bean frame w/ hanging pods',
+      veg:     'Prize marrow, garden wheelbarrow & fete sign',
+    }
+  }
+];
+
+for (const b of BIOMES) {
+  b.c = {};
+  for (const [k, expr] of Object.entries(b.paletteExprs)) {
+    b.c[k] = evalColor(expr);
+  }
+}
+
+// Helper: crisp pixel rect
+function px(ctx, x, y, w, h, col) {
+  ctx.fillStyle = Array.isArray(col) ? rgb(col) : col;
+  ctx.fillRect(Math.floor(x), Math.floor(y), Math.floor(w), Math.floor(h));
+}
+
+// Draw unoutlined Road Toads characters (~7x6 px)
+function drawToad(ctx, x, y, skin, flip = false) {
+  const c = NAMED[skin];
+  const shadow = rgba(NAMED.BLACK, 0.24);
+  if (skin === 'FROG') {
+    px(ctx, x+1, y+6, 6, 1, shadow);
+    px(ctx, x+1, y+2, 6, 4, c);
+    px(ctx, x+2, y+1, 2, 2, NAMED.WHITE);
+    px(ctx, x+5, y+1, 2, 2, NAMED.WHITE);
+    px(ctx, x+2, y+1, 1, 1, NAMED.BLACK);
+    px(ctx, x+5, y+1, 1, 1, NAMED.BLACK);
+    px(ctx, x+0, y+4, 1, 2, c);
+    px(ctx, x+7, y+4, 1, 2, c);
+  } else if (skin === 'WOSH') {
+    px(ctx, x+1, y+6, 6, 1, shadow);
+    px(ctx, x+2, y+3, 4, 3, c);
+    px(ctx, x+1, y+5, 6, 1, c);
+    px(ctx, x+3, y+0, 2, 3, c);
+    px(ctx, x+4, y+1, 1, 1, NAMED.BLACK);
+  } else if (skin === 'BIRD') {
+    px(ctx, x+1, y+6, 5, 1, shadow);
+    px(ctx, x+1, y+2, 5, 4, c);
+    px(ctx, x+2, y+1, 3, 1, c);
+    px(ctx, x+4, y+2, 2, 1, NAMED.WHITE);
+    px(ctx, x+5, y+2, 1, 1, NAMED.BLACK);
+    px(ctx, x+6, y+3, 2, 1, NAMED.YELLOW);
+  } else if (skin === 'DUCK') {
+    px(ctx, x+1, y+6, 5, 1, shadow);
+    px(ctx, x+1, y+3, 5, 3, c);
+    px(ctx, x+3, y+1, 3, 2, c);
+    px(ctx, x+4, y+1, 1, 1, NAMED.BLACK);
+    px(ctx, x+6, y+2, 2, 1, NAMED.ORANGE);
+  } else if (skin === 'SNAKE') {
+    px(ctx, x+1, y+6, 6, 1, shadow);
+    px(ctx, x+1, y+5, 5, 1, c);
+    px(ctx, x+1, y+3, 2, 2, c);
+    px(ctx, x+1, y+2, 4, 2, c);
+    px(ctx, x+3, y+2, 1, 1, NAMED.WHITE);
+    px(ctx, x+4, y+2, 1, 1, NAMED.BLACK);
+  } else if (skin === 'MOUSE') {
+    px(ctx, x+1, y+6, 5, 1, shadow);
+    px(ctx, x+2, y+2, 4, 4, c);
+    px(ctx, x+1, y+1, 2, 2, c);
+    px(ctx, x+5, y+1, 2, 2, c);
+    px(ctx, x+3, y+3, 1, 1, NAMED.BLACK);
+    px(ctx, x+5, y+3, 1, 1, NAMED.BLACK);
+    px(ctx, x+6, y+5, 2, 1, NAMED.PINK);
+  }
+}
+
+// Draw individual 8x8 tiles for a biome
+function drawFloorTile(ctx, b, tx, ty, x, y) {
+  const col = ((tx + ty) & 1) === 0 ? b.c.stage_0 : b.c.stage_1;
+  px(ctx, x, y, 8, 8, col);
+  // Very subtle mortar / flagstone / slate hint (low frequency!)
+  if (b.id === 0) {
+    // subtle terracotta brick seam
+    px(ctx, x, y+4, 8, 1, rgba(NAMED.BROWN, 0.12));
+    px(ctx, x+((ty&1)?4:2), y, 1, 4, rgba(NAMED.BROWN, 0.10));
+  } else if (b.id === 1) {
+    // subtle York-stone corner notch
+    px(ctx, x, y, 8, 1, rgba(NAMED.WHITE, 0.10));
+    px(ctx, x, y+7, 8, 1, rgba(NAMED.DARKGREY, 0.10));
+  } else {
+    // subtle slate flag bevel
+    px(ctx, x+1, y+1, 6, 1, rgba(NAMED.WHITE, 0.08));
+  }
+}
+
+function drawNoBlockTile(ctx, b, tx, ty, x, y, seed = 0) {
+  const col = ((tx + ty) & 1) === 0 ? b.c.no_block_0 : b.c.no_block_1;
+  px(ctx, x, y, 8, 8, col);
+  // Soil furrows
+  px(ctx, x, y+2, 8, 1, rgba(NAMED.BLACK, 0.18));
+  px(ctx, x, y+6, 8, 1, rgba(NAMED.BLACK, 0.18));
+  const h = (tx * 31 + ty * 17 + seed * 13) & 7;
+  if (b.id === 0) {
+    // Neat veg sprouts: cabbages, carrot tops, leeks
+    if (h === 0 || h === 3) {
+      // Cabbage
+      px(ctx, x+2, y+2, 4, 3, lerp(NAMED.GREEN, NAMED.DARKGREY, 0.32));
+      px(ctx, x+3, y+2, 2, 2, NAMED.GRASS);
+    } else if (h === 1 || h === 5) {
+      // Carrot tops
+      px(ctx, x+2, y+2, 1, 2, NAMED.GREEN);
+      px(ctx, x+3, y+3, 1, 1, NAMED.ORANGE);
+      px(ctx, x+5, y+4, 1, 2, NAMED.GREEN);
+      px(ctx, x+6, y+5, 1, 1, NAMED.ORANGE);
+    } else if (h === 2) {
+      // Rhubarb stalk
+      px(ctx, x+3, y+4, 1, 2, NAMED.RED);
+      px(ctx, x+2, y+2, 3, 2, lerp(NAMED.GREEN, NAMED.DARKGREY, 0.25));
+    }
+  } else if (b.id === 1) {
+    // Straw mulch + strawberries + brassica netting hint
+    px(ctx, x+1, y+1, 2, 1, rgba(NAMED.BEIGE, 0.22));
+    px(ctx, x+5, y+5, 2, 1, rgba(NAMED.BEIGE, 0.22));
+    if (h === 0 || h === 4) {
+      // Strawberry plant
+      px(ctx, x+2, y+2, 4, 3, lerp(NAMED.GREEN, NAMED.DARKGREY, 0.35));
+      px(ctx, x+2, y+4, 1, 1, NAMED.RED);
+      px(ctx, x+5, y+3, 1, 1, NAMED.RED);
+    } else if (h === 2) {
+      // Golden marrow
+      px(ctx, x+2, y+3, 4, 2, lerp(NAMED.YELLOW, NAMED.GREEN, 0.38));
+      px(ctx, x+3, y+3, 2, 1, NAMED.YELLOW);
+    } else if (h === 6) {
+      // Leeks
+      px(ctx, x+2, y+2, 1, 3, NAMED.GRASS);
+      px(ctx, x+2, y+5, 1, 1, NAMED.WHITE);
+      px(ctx, x+5, y+2, 1, 3, NAMED.GRASS);
+      px(ctx, x+5, y+5, 1, 1, NAMED.WHITE);
+    }
+  } else {
+    // Peat beds: giant show marrows, leeks, onions, rhubarb
+    if (h === 0 || h === 3) {
+      // Giant prize marrow
+      px(ctx, x+1, y+3, 6, 3, lerp(NAMED.GREEN, NAMED.YELLOW, 0.30));
+      px(ctx, x+2, y+3, 4, 1, NAMED.GRASS);
+      px(ctx, x+3, y+4, 2, 1, lerp(NAMED.GREEN, NAMED.DARKGREY, 0.35));
+    } else if (h === 1 || h === 5) {
+      // Show onions / leeks
+      px(ctx, x+2, y+4, 2, 2, NAMED.BEIGE);
+      px(ctx, x+2, y+2, 1, 2, NAMED.GREEN);
+      px(ctx, x+5, y+4, 2, 2, NAMED.BEIGE);
+      px(ctx, x+6, y+2, 1, 2, NAMED.GREEN);
+    } else if (h === 2) {
+      // Red rhubarb clump
+      px(ctx, x+2, y+2, 4, 2, lerp(NAMED.GREEN, NAMED.DARKGREY, 0.25));
+      px(ctx, x+3, y+4, 1, 2, NAMED.RED);
+      px(ctx, x+5, y+4, 1, 2, NAMED.PINK);
+    }
+  }
+}
+
+function drawWallTile(ctx, b, tx, ty, x, y, tick = 0) {
+  // 3/4 wall: top 6px face + 2px dark front face (matches Road Toads hedges/blocks!)
+  if (b.id === 0) {
+    // Creosoted wooden raised-bed / slatted compost bay wall
+    px(ctx, x, y, 8, 6, b.c.wall_base);
+    px(ctx, x, y, 8, 1, b.c.wall_light);
+    px(ctx, x, y+3, 8, 1, b.c.wall_dark);
+    px(ctx, x+((tx&1)?3:6), y, 1, 6, b.c.wall_dark);
+    // 2px dark front face
+    px(ctx, x, y+6, 8, 2, b.c.wall_dark);
+    px(ctx, x+1, y+6, 6, 1, rgba(NAMED.BLACK, 0.35));
+  } else if (b.id === 1) {
+    // Allotment hedge + chicken-wire fence posts
+    px(ctx, x, y, 8, 6, b.c.wall_base);
+    // chicken wire crosshatch
+    for (let i = 0; i < 8; i += 2) {
+      px(ctx, x+i, y+1, 1, 1, rgba(NAMED.GREY, 0.45));
+      px(ctx, x+((i+1)&7), y+3, 1, 1, rgba(NAMED.GREY, 0.45));
+    }
+    // Timber fence post
+    px(ctx, x, y, 2, 6, b.c.wall_light);
+    px(ctx, x, y, 2, 1, NAMED.BEIGE);
+    // 2px dark front face
+    px(ctx, x, y+6, 8, 2, b.c.wall_dark);
+  } else {
+    // Whitewashed village stone/timber raised-bed border
+    px(ctx, x, y, 8, 6, b.c.wall_base);
+    px(ctx, x, y, 8, 1, b.c.wall_light);
+    px(ctx, x+3, y+1, 1, 5, rgba(NAMED.DARKGREY, 0.32));
+    px(ctx, x, y+3, 8, 1, rgba(NAMED.DARKGREY, 0.25));
+    // 2px dark front face
+    px(ctx, x, y+6, 8, 2, b.c.wall_dark);
+  }
+}
+
+function drawRunnerBeanFrame(ctx, b, x, y, tick = 0) {
+  // Bamboo cane A-frame / wigwam growing runner beans with scarlet flowers & pods!
+  const sway = Math.round(Math.sin(tick * 0.08 + x * 0.2) * 0.6);
+  // Criss-cross bamboo canes
+  const cane = NAMED.BEIGE;
+  const caneDark = lerp(NAMED.BROWN, NAMED.BEIGE, 0.4);
+  px(ctx, x+1, y+1, 1, 6, caneDark);
+  px(ctx, x+6, y+1, 1, 6, caneDark);
+  px(ctx, x+2, y+0, 4, 1, cane);
+  px(ctx, x+3, y+1, 2, 1, cane);
+  // Climbing green bean leaves
+  const leaf = lerp(NAMED.GREEN, NAMED.DARKGREY, 0.28);
+  const leafHi = NAMED.GRASS;
+  px(ctx, x+1+sway, y+2, 3, 2, leaf);
+  px(ctx, x+4+sway, y+1, 3, 3, leaf);
+  px(ctx, x+2+sway, y+4, 4, 2, leaf);
+  px(ctx, x+2+sway, y+2, 1, 1, leafHi);
+  px(ctx, x+5+sway, y+2, 1, 1, leafHi);
+  // Scarlet runner-bean flowers!
+  px(ctx, x+2+sway, y+1, 1, 1, NAMED.RED);
+  px(ctx, x+5+sway, y+3, 1, 1, NAMED.RED);
+  // Hanging green bean pod
+  px(ctx, x+4+sway, y+4, 1, 2, NAMED.GREEN_TREE);
+}
+
+function drawBlockTile(ctx, b, x, y) {
+  // 1px dark outline (matches lobby crates & cars)
+  px(ctx, x, y, 8, 8, b.c.block_dark);
+  px(ctx, x+1, y+1, 6, 6, b.c.block_base);
+  if (b.id === 0) {
+    // Galvanized zinc cold-frame / trough
+    px(ctx, x+1, y+1, 6, 1, b.c.block_light);
+    px(ctx, x+1, y+3, 6, 1, rgba(NAMED.WHITE, 0.45));
+    px(ctx, x+1, y+5, 6, 1, rgba(NAMED.BLUE, 0.35));
+    // Corner rivets
+    px(ctx, x+2, y+2, 1, 1, NAMED.DARKGREY);
+    px(ctx, x+5, y+2, 1, 1, NAMED.DARKGREY);
+  } else if (b.id === 1) {
+    // Honey-oak slatted duckboard crate
+    px(ctx, x+1, y+1, 6, 1, b.c.block_light);
+    px(ctx, x+1, y+3, 6, 1, b.c.block_dark);
+    px(ctx, x+1, y+5, 6, 1, b.c.block_dark);
+    px(ctx, x+2, y+1, 1, 6, b.c.block_light);
+    px(ctx, x+5, y+1, 1, 6, b.c.block_light);
+  } else {
+    // Crimson wooden show-produce crate w/ stencil slat & green veg peeking
+    px(ctx, x+1, y+1, 6, 1, b.c.block_light);
+    px(ctx, x+1, y+3, 6, 2, b.c.block_light);
+    px(ctx, x+2, y+3, 4, 1, b.c.block_base);
+    // Tiny green leaf peeking out of show crate
+    px(ctx, x+2, y+1, 2, 1, NAMED.GREEN);
+    px(ctx, x+5, y+1, 1, 1, NAMED.YELLOW);
+  }
+}
+
+function drawHazardTile(ctx, b, tx, ty, x, y, tick = 0, hasTopLip = true) {
+  px(ctx, x, y, 8, 8, b.c.hazard_0);
+  const phase = (tick * 0.09) + tx * 1.3 + ty * 2.1;
+  if (b.id === 0) {
+    // Smouldering bonfire ash & glowing embers
+    px(ctx, x+1, y+3, 3, 2, b.c.hazard_1);
+    px(ctx, x+4, y+5, 3, 2, b.c.hazard_1);
+    // Charred twig
+    px(ctx, x+2, y+4, 4, 1, NAMED.BLACK);
+    // Pulsing hot ember coals
+    const pulse = Math.sin(phase);
+    if (pulse > -0.2) {
+      px(ctx, x+2, y+5, 2, 1, b.c.hazard_glow);
+      if (pulse > 0.45) px(ctx, x+2, y+5, 1, 1, b.c.hazard_core);
+    }
+    if (Math.cos(phase * 1.2) > 0.1) {
+      px(ctx, x+5, y+3, 2, 1, NAMED.RED);
+      if (Math.cos(phase * 1.2) > 0.6) px(ctx, x+6, y+3, 1, 1, b.c.hazard_glow);
+    }
+  } else if (b.id === 1) {
+    // Murky olive-teal duckweed drainage ditch
+    px(ctx, x, y+3, 8, 3, b.c.hazard_1);
+    const drift = Math.floor(Math.sin(phase * 0.5) * 1.2);
+    // Floating duckweed flecks
+    px(ctx, x+((2+drift+8)&7), y+3, 2, 1, b.c.hazard_glow);
+    px(ctx, x+((5-drift+8)&7), y+6, 2, 1, lerp(NAMED.GREEN, NAMED.GRASS, 0.4));
+    // Raindrop ripple ring
+    if (Math.sin(phase * 1.4) > 0.55) {
+      px(ctx, x+3, y+4, 3, 1, rgba(b.c.hazard_core, 0.65));
+      px(ctx, x+4, y+3, 1, 3, rgba(b.c.hazard_core, 0.45));
+    }
+  } else {
+    // Deep steaming wet compost & humus pit
+    px(ctx, x+1, y+2, 3, 2, b.c.hazard_1);
+    px(ctx, x+4, y+5, 3, 2, b.c.hazard_1);
+    px(ctx, x+2, y+6, 2, 1, NAMED.BLACK);
+    // Tiny wriggling pink earthworm or warm humus gleam
+    if (((tx + ty) & 1) === 0 && Math.sin(phase) > 0.15) {
+      const wx = x + 3 + Math.round(Math.sin(phase * 2));
+      px(ctx, wx, y+4, 2, 1, b.c.hazard_glow);
+    } else if (Math.cos(phase) > 0.4) {
+      px(ctx, x+5, y+3, 1, 1, rgba(b.c.hazard_core, 0.5));
+    }
+  }
+  // Recessed 2px dark top lip (matches bank_wall_px in rivers/go.screen.png!)
+  if (hasTopLip) {
+    px(ctx, x, y, 8, 2, lerp(NAMED.BLACK, b.c.wall_dark, 0.45));
+    px(ctx, x, y, 8, 1, rgba(NAMED.BLACK, 0.55));
+  }
+}
+
+function drawBridgeTile(ctx, b, x, y, tick = 0) {
+  // Hazard showing around 1px sunken bridge
+  px(ctx, x, y, 8, 8, b.c.hazard_0);
+  px(ctx, x, y+1, 8, 7, b.c.bridge_edge);
+  px(ctx, x+1, y+1, 6, 6, b.c.bridge_base);
+  px(ctx, x+1, y+2, 6, 1, b.c.bridge_light);
+  px(ctx, x+1, y+5, 6, 1, b.c.bridge_light);
+  // Subtle edge detail
+  if (b.id === 0) {
+    // ember glow flickers at rim
+    if (Math.sin(tick * 0.15 + x) > 0.2) px(ctx, x+7, y+3, 1, 2, NAMED.YELLOW);
+  } else if (b.id === 1) {
+    px(ctx, x+2, y+1, 1, 6, rgba(NAMED.BLACK, 0.25));
+    px(ctx, x+5, y+1, 1, 6, rgba(NAMED.BLACK, 0.25));
+  } else {
+    px(ctx, x+2, y+3, 4, 1, rgba(NAMED.BLACK, 0.22));
+  }
+}
+
+// Draw bonus allotment corner props (8x8)
+function drawAllotmentProp(ctx, b, x, y, tick = 0) {
+  if (b.id === 0) {
+    // Potting shed roof corner + hand-painted "14" committee sign
+    px(ctx, x, y, 8, 5, lerp(NAMED.GREEN, NAMED.DARKGREY, 0.55));
+    px(ctx, x, y, 8, 1, lerp(NAMED.GRASS, NAMED.DARKGREY, 0.35));
+    px(ctx, x+1, y+2, 6, 4, NAMED.BEIGE_TREE);
+    px(ctx, x+2, y+3, 1, 2, NAMED.BLACK);
+    px(ctx, x+4, y+3, 2, 1, NAMED.BLACK);
+    px(ctx, x+5, y+4, 1, 1, NAMED.BLACK);
+    px(ctx, x+3, y+6, 2, 2, NAMED.BROWN);
+  } else if (b.id === 1) {
+    // Overflowing green rainwater butt + perched wood-pigeon
+    px(ctx, x+1, y+2, 5, 6, lerp(NAMED.GREEN, NAMED.BLUE, 0.55));
+    px(ctx, x+1, y+2, 5, 1, NAMED.SEA);
+    px(ctx, x+2, y+3, 1, 4, rgba(NAMED.SEA, 0.7));
+    // dripping water
+    const dropY = y + 3 + (Math.floor(tick * 0.2) % 5);
+    px(ctx, x+6, dropY, 1, 1, NAMED.SEA);
+    // Tiny grey wood-pigeon on rim
+    const bob = (Math.floor(tick * 0.1) & 1);
+    px(ctx, x+3, y+bob, 3, 2, NAMED.GREY);
+    px(ctx, x+5, y+bob, 1, 1, NAMED.WHITE);
+  } else {
+    // Wheelbarrow + prize marrow / committee sign
+    px(ctx, x+1, y+3, 5, 3, lerp(NAMED.GREEN, NAMED.DARKGREY, 0.35));
+    px(ctx, x+2, y+2, 3, 2, lerp(NAMED.YELLOW, NAMED.GREEN, 0.35));
+    px(ctx, x+0, y+4, 1, 1, NAMED.BROWN);
+    px(ctx, x+6, y+5, 2, 2, NAMED.BLACK);
+    px(ctx, x+6, y+5, 1, 1, NAMED.GREY);
+  }
+}
+
+// Draw Road Toads real framing meadow, hedges & spectators (bottom rows)
+function drawMeadowFrame(ctx, tick = 0) {
+  // Rows 11..19: pastel mint/lavender path + side hedges + spectators (matches blocks/go.screen.png)
+  for (let ty = 11; ty < 20; ty++) {
+    for (let tx = 0; tx < 20; tx++) {
+      const x = tx * 8, y = ty * 8;
+      // Side hedges on rows 11..13
+      const isHedge = (ty === 11 && (tx < 3 || tx >= 17)) ||
+                      (ty === 12 && (tx < 2 || tx >= 18)) ||
+                      (ty === 13 && (tx < 1 || tx >= 19));
+      if (isHedge) {
+        px(ctx, x, y, 8, 6, lerp(NAMED.GREEN, NAMED.DARKGREY, 0.25));
+        px(ctx, x+1, y+1, 2, 1, NAMED.GREEN);
+        px(ctx, x+5, y+3, 2, 1, NAMED.GREEN);
+        px(ctx, x, y+6, 8, 2, NAMED.BLACK);
+      } else {
+        const col = ((tx + ty) & 1) === 0 ? NAMED.GRASS : NAMED.PATH;
+        px(ctx, x, y, 8, 8, col);
+      }
+    }
+  }
+  // Swaying meadow grass tufts & pink/white flowers
+  const sway = Math.round(Math.sin(tick * 0.07));
+  const tufts = [[5,11],[9,11],[12,12],[7,13],[15,12]];
+  for (const [tx, ty] of tufts) {
+    const x = tx*8+2, y = ty*8+3;
+    px(ctx, x, y+2, 1, 2, lerp(NAMED.GREEN, NAMED.DARKGREY, 0.4));
+    px(ctx, x+sway, y, 1, 2, lerp(NAMED.GREEN, NAMED.GRASS, 0.3));
+    px(ctx, x+2, y+1, 1, 3, lerp(NAMED.GREEN, NAMED.DARKGREY, 0.35));
+  }
+  // Tiny pink flowers
+  const flowers = [[8,12],[13,13],[6,14]];
+  for (const [tx, ty] of flowers) {
+    const x = tx*8+3, y = ty*8+3;
+    px(ctx, x, y, 3, 1, NAMED.PINK);
+    px(ctx, x+1, y-1, 1, 3, NAMED.PINK);
+    px(ctx, x+1, y, 1, 1, NAMED.WHITE);
+  }
+  // Bleacher spectators on left & right (rows 15..19)
+  for (let ty = 15; ty < 20; ty++) {
+    px(ctx, 0, ty*8, 32, 8, lerp(NAMED.DARKGREY, NAMED.LILAC, 0.32));
+    px(ctx, 128, ty*8, 32, 8, lerp(NAMED.DARKGREY, NAMED.LILAC, 0.32));
+    // Checkered border strip
+    px(ctx, 32, ty*8, 8, 8, ((ty & 1) ? NAMED.GRASS : NAMED.PATH));
+    px(ctx, 120, ty*8, 8, 8, ((ty & 1) ? NAMED.PATH : NAMED.GRASS));
+    px(ctx, 32, ty*8, 2, 2, NAMED.BLACK);
+    px(ctx, 126, ty*8, 2, 2, NAMED.BLACK);
+  }
+  const specs = [
+    [2,15,'BIRD'],[12,15,'DUCK'],[22,16,'SNAKE'],[4,17,'MOUSE'],[16,18,'FROG'],
+    [134,15,'MOUSE'],[146,16,'BIRD'],[136,17,'DUCK'],[148,18,'FROG'],[138,19,'SNAKE']
+  ];
+  for (const [sx, sy, sk] of specs) {
+    const hop = (Math.sin(tick * 0.14 + sx) > 0.78) ? -1 : 0;
+    drawToad(ctx, sx, sy*8 + hop, sk);
+  }
+}
+
+// Render full 160x160 allotment stage scene
+function renderScene(canvas, b, tick, showToads, showBloom) {
+  const ctx = canvas.getContext('2d');
+  ctx.imageSmoothingEnabled = false;
+
+  // Stage layout: rows 0..10 (11 rows = 88px tall, 20 cols = 160px wide)
+  // Row 0: Top wall + runner-bean frames + shed/sign
+  // Row 1..2: Hazard trench (with 2 bridge slots!)
+  // Row 3..9: Main push-block allotment arena (Floor + NoBlock veg beds + Walls + Pushable Blocks)
+  // Row 10: Entry floor row transitioning seamlessly to pastel meadow (rows 11..19)
+
+  // Map legend:
+  // W = wall, B = runner-bean wall, P = allotment prop wall
+  // H = hazard, R = bridge
+  // . = floor, N = noblock veg patch, K = pushable block on floor
+  const layout = [
+    'WWBWWPWWBBWWPWWBWWWW', // row 0: top wall + bean frames + props
+    'WW.HHHHHHHHHHHHHH.WW', // row 1: hazard trench top
+    'WW.HHHHRHHHHRHHHH.WW', // row 2: hazard trench bottom + 2 bridges
+    'WW...NN....NN.....WW', // row 3: floor + veg beds
+    'WB..K..WW....K..N.BW', // row 4: blocks + interior wall
+    'WW.N...WW...N.....WW', // row 5: veg beds
+    'WW.....K.....NN...WW', // row 6: central push block
+    'WB.NN....WW.....K.BW', // row 7: veg beds + wall + block
+    'WW.......WW..NN...WW', // row 8: floor
+    'WW..N...........N.WW', // row 9: entry row
+    'WW................WW', // row 10: apron into meadow
+  ];
+
+  // 1. Draw stage rows 0..10
+  for (let ty = 0; ty < layout.length; ty++) {
+    for (let tx = 0; tx < 20; tx++) {
+      const ch = layout[ty][tx];
+      const x = tx * 8, y = ty * 8;
+      if (ch === 'W') {
+        drawWallTile(ctx, b, tx, ty, x, y, tick);
+      } else if (ch === 'B') {
+        drawWallTile(ctx, b, tx, ty, x, y, tick);
+        drawRunnerBeanFrame(ctx, b, x, y, tick);
+      } else if (ch === 'P') {
+        drawWallTile(ctx, b, tx, ty, x, y, tick);
+        drawAllotmentProp(ctx, b, x, y, tick);
+      } else if (ch === 'H') {
+        const hasTopLip = (ty === 0 || (layout[ty-1][tx] !== 'H' && layout[ty-1][tx] !== 'R'));
+        drawHazardTile(ctx, b, tx, ty, x, y, tick, hasTopLip);
+      } else if (ch === 'R') {
+        drawBridgeTile(ctx, b, x, y, tick);
+      } else if (ch === 'N') {
+        drawNoBlockTile(ctx, b, tx, ty, x, y, b.id + 1);
+      } else if (ch === 'K') {
+        drawFloorTile(ctx, b, tx, ty, x, y);
+        drawBlockTile(ctx, b, x, y);
+      } else {
+        drawFloorTile(ctx, b, tx, ty, x, y);
+      }
+    }
+  }
+
+  // Show-Day bunting strung along top row of Biome 2!
+  if (b.id === 2) {
+    const buntCols = [NAMED.RED, NAMED.YELLOW, NAMED.WHITE, NAMED.SEA];
+    for (let bx = 20; bx < 140; bx += 6) {
+      const sag = Math.round(Math.sin((bx - 20) / 120 * Math.PI) * 2 + Math.sin(tick * 0.1 + bx) * 0.4);
+      px(ctx, bx, 6 + sag, 3, 2, buntCols[(bx / 6) & 3]);
+      px(ctx, bx+1, 8 + sag, 1, 1, buntCols[(bx / 6) & 3]);
+    }
+  }
+
+  // 2. Meadow transition & spectators (rows 11..19)
+  drawMeadowFrame(ctx, tick);
+
+  // 3. Animated ambient particles / steam / smoke / rain
+  if (b.id === 0) {
+    // Rising translucent grey bonfire smoke wisps
+    for (let i = 0; i < 6; i++) {
+      const sx = 34 + i * 19 + Math.round(Math.sin(tick * 0.06 + i * 2) * 2);
+      const sy = 16 - ((Math.floor(tick * 0.18 + i * 7)) % 14);
+      px(ctx, sx, sy, 2, 2, rgba(NAMED.GREY, 0.35));
+      if (showBloom) {
+        // Soft warm ember glow
+        px(ctx, 32 + i * 19, 13, 4, 3, rgba(NAMED.ORANGE, 0.16));
+      }
+    }
+  } else if (b.id === 1) {
+    // Gentle English drizzle streaks + water butt drips
+    for (let i = 0; i < 7; i++) {
+      const rx = (i * 23 + Math.floor(tick * 0.7)) % 140 + 10;
+      const ry = (i * 19 + Math.floor(tick * 1.4)) % 84;
+      px(ctx, rx, ry, 1, 2, rgba(NAMED.BEIGE_TREE, 0.25));
+    }
+  } else {
+    // Warm organic compost steam wisps rising from trench
+    for (let i = 0; i < 5; i++) {
+      const sx = 36 + i * 22 + Math.round(Math.sin(tick * 0.05 + i) * 1.5);
+      const sy = 18 - ((Math.floor(tick * 0.14 + i * 5)) % 12);
+      px(ctx, sx, sy, 2, 1, rgba(NAMED.BEIGE_TREE, 0.30));
+    }
+  }
+
+  // 4. Optional 6-toad overlay across Floor, NoBlock, Bridge & Meadow
+  if (showToads) {
+    drawToad(ctx, 7*8, 2*8, 'FROG');    // on Bridge
+    drawToad(ctx, 5*8, 3*8, 'WOSH');    // on NoBlock veg patch
+    drawToad(ctx, 11*8, 4*8, 'BIRD');   // on Floor
+    drawToad(ctx, 6*8, 6*8, 'DUCK');    // next to Pushable Block
+    drawToad(ctx, 13*8, 7*8, 'SNAKE');  // on Floor
+    drawToad(ctx, 9*8, 9*8, 'MOUSE');   // on Floor near entry
+    // Meadow starter toads
+    drawToad(ctx, 9*8, 16*8, 'FROG');
+    drawToad(ctx, 10*8, 16*8, 'WOSH');
+  }
+}
+
+// Render 9x zoomed 8x8 tile anatomy cards
+let currentAnatomy = 0;
+function renderAnatomy(idx, tick = 0) {
+  const b = BIOMES[idx];
+  const grid = document.getElementById('anatomyGrid');
+  grid.innerHTML = '';
+  const items = [
+    { key: 'floor',   title: 'Floor',        fn: (c) => drawFloorTile(c, b, 0, 0, 0, 0) },
+    { key: 'noblock', title: 'NoBlock Veg',  fn: (c) => drawNoBlockTile(c, b, 0, 0, 0, 0, b.id + 1) },
+    { key: 'wall',    title: 'Wall (3/4)',   fn: (c) => drawWallTile(c, b, 0, 0, 0, 0, tick) },
+    { key: 'block',   title: 'Push Block',   fn: (c) => { drawFloorTile(c, b, 0, 0, 0, 0); drawBlockTile(c, b, 0, 0); } },
+    { key: 'hazard',  title: 'Hazard',       fn: (c) => drawHazardTile(c, b, 1, 1, 0, 0, tick, true) },
+    { key: 'bridge',  title: 'Bridge',       fn: (c) => drawBridgeTile(c, b, 0, 0, tick) },
+    { key: 'beans',   title: 'Runner Beans', fn: (c) => { drawWallTile(c, b, 0, 0, 0, 0, tick); drawRunnerBeanFrame(c, b, 0, 0, tick); } },
+    { key: 'veg',     title: 'Allotment Prop', fn: (c) => { drawWallTile(c, b, 0, 0, 0, 0, tick); drawAllotmentProp(c, b, 0, 0, tick); } },
+  ];
+  for (const it of items) {
+    const card = document.createElement('div');
+    card.className = 'tile-card';
+    const cv = document.createElement('canvas');
+    cv.width = 8; cv.height = 8;
+    const cx = cv.getContext('2d');
+    cx.imageSmoothingEnabled = false;
+    it.fn(cx);
+    card.appendChild(cv);
+    const t = document.createElement('div');
+    t.className = 'tile-name';
+    t.textContent = it.title;
+    card.appendChild(t);
+    const n = document.createElement('div');
+    n.className = 'tile-note';
+    n.textContent = b.tileNotes[it.key];
+    card.appendChild(n);
+    grid.appendChild(card);
+  }
+}
+
+// Render 6-character readability strips
+function renderReadability() {
+  const skins = ['FROG', 'WOSH', 'BIRD', 'DUCK', 'SNAKE', 'MOUSE'];
+  for (let i = 0; i < 3; i++) {
+    const b = BIOMES[i];
+    const cv = document.getElementById(`read-${i}`);
+    const ctx = cv.getContext('2d');
+    ctx.imageSmoothingEnabled = false;
+    // 18 cols x 4.5 rows (144x36): 6 cols Floor | 6 cols NoBlock | 6 cols Bridge
+    for (let ty = 0; ty < 5; ty++) {
+      for (let tx = 0; tx < 18; tx++) {
+        const x = tx * 8, y = ty * 8;
+        if (tx < 6) drawFloorTile(ctx, b, tx, ty, x, y);
+        else if (tx < 12) drawNoBlockTile(ctx, b, tx, ty, x, y, i + 1);
+        else drawBridgeTile(ctx, b, x, y, 0);
+      }
+    }
+    // Dividers
+    px(ctx, 48, 0, 1, 36, rgba(NAMED.BLACK, 0.55));
+    px(ctx, 96, 0, 1, 36, rgba(NAMED.BLACK, 0.55));
+    // Draw all 6 unoutlined skins in each zone (2 rows of 3)
+    for (let z = 0; z < 3; z++) {
+      for (let s = 0; s < 6; s++) {
+        const sx = z * 48 + (s % 3) * 14 + 5;
+        const sy = Math.floor(s / 3) * 15 + 4;
+        drawToad(ctx, sx, sy, skins[s]);
+      }
+    }
+  }
+}
+
+// Render style.ini swatches
+function renderSwatches(idx) {
+  const b = BIOMES[idx];
+  const grid = document.getElementById('swatchGrid');
+  grid.innerHTML = '';
+  for (const [k, expr] of Object.entries(b.paletteExprs)) {
+    const el = document.createElement('div');
+    el.className = 'swatch';
+    const chip = document.createElement('div');
+    chip.className = 'chip';
+    chip.style.background = rgb(b.c[k]);
+    el.appendChild(chip);
+    const info = document.createElement('div');
+    info.className = 'swatch-info';
+    info.innerHTML = `<div class="swatch-key">${k}</div><div class="swatch-expr" title="${expr}">${expr}</div>`;
+    el.appendChild(info);
+    grid.appendChild(el);
+  }
+}
+
+// Interactive toggles & animation loop
+let animOn = true, toadsOn = true, crtOn = true, bloomOn = true, tick = 0;
+
+document.getElementById('btnAnim').onclick = (e) => {
+  animOn = !animOn;
+  e.target.classList.toggle('active', animOn);
+  e.target.textContent = `Animate: ${animOn ? 'ON' : 'OFF'}`;
+};
+document.getElementById('btnToads').onclick = (e) => {
+  toadsOn = !toadsOn;
+  e.target.classList.toggle('active', toadsOn);
+  e.target.textContent = `6 Toads: ${toadsOn ? 'ON' : 'OFF'}`;
+};
+document.getElementById('btnCrt').onclick = (e) => {
+  crtOn = !crtOn;
+  e.target.classList.toggle('active', crtOn);
+  e.target.textContent = `CRT Frame: ${crtOn ? 'ON' : 'OFF'}`;
+  for (let i = 0; i < 3; i++) {
+    document.getElementById(`wrap-${i}`).classList.toggle('crt', crtOn);
+  }
+};
+document.getElementById('btnBloom').onclick = (e) => {
+  bloomOn = !bloomOn;
+  e.target.classList.toggle('active', bloomOn);
+  e.target.textContent = `Soft Glow: ${bloomOn ? 'ON' : 'OFF'}`;
+};
+
+document.querySelectorAll('#anatomyTabs button').forEach(btn => {
+  btn.onclick = () => {
+    document.querySelectorAll('#anatomyTabs button').forEach(b => b.classList.remove('active'));
+    btn.classList.add('active');
+    currentAnatomy = parseInt(btn.dataset.idx, 10);
+    renderAnatomy(currentAnatomy, tick);
+  };
+});
+document.querySelectorAll('#swatchTabs button').forEach(btn => {
+  btn.onclick = () => {
+    document.querySelectorAll('#swatchTabs button').forEach(b => b.classList.remove('active'));
+    btn.classList.add('active');
+    renderSwatches(parseInt(btn.dataset.idx, 10));
+  };
+});
+
+renderAnatomy(0, 0);
+renderReadability();
+renderSwatches(0);
+
+function loop() {
+  if (animOn) tick++;
+  for (let i = 0; i < 3; i++) {
+    renderScene(document.getElementById(`scene-${i}`), BIOMES[i], tick, toadsOn, bloomOn);
+  }
+  requestAnimationFrame(loop);
+}
+loop();
+</script>
+</body>
+</html>
