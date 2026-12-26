@@ -164,3 +164,14 @@ After the ground/fire read is solid:
 - Teaching bots about block stages or generator frequency/threat tuning.
 - Rollback harness new scenarios (state/network format unchanged).
 - Steam/publish-specific work.
+
+## Effects progress
+
+First effects slice landed:
+- `FireMote` now has rising **embers**, drifting **soot** and rising pale **smoke puffs**, all spawned off
+  visible fire cells (`ParticlesConfig` in `effects.ini`).
+- **Bloom:** fire cells (unbridged) and embers draw warm additive glow in `Client::draw_bloom_prepass`
+  (`BloomConfig.fire_glow_*` in `rendering.ini`).
+- **Extinguish burst:** `BlockBridged` in `reactions.rs` spawns a deterministic puff of pale smoke,
+  sparks and soot at the bridged tile (`entities::create_extinguish`, `extinguish_*` config).
+- Still next: road-air-style smoke/heat fluid field, fuller runner-bean planters and bunting.

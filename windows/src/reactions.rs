@@ -127,6 +127,7 @@ pub fn react(client: &mut Client) {
         dust: &mut client.scene.world.entities.dust,
         bubbles: &mut client.scene.world.entities.bubbles,
         corpses: &mut client.scene.world.entities.corpses,
+        fire_motes: &mut client.scene.world.entities.fire_motes,
         visual_effects: &mut client.ui.visual_effects,
         big_text: &mut client.ui.big_text_controller,
     };
@@ -195,8 +196,11 @@ fn react_to_event(frame: &Frame, event: &Event, effects: &mut Effects) {
         Event::BlockPushed { .. } => {
             audio::play("push");
         }
-        Event::BlockBridged { .. } => {
+        Event::BlockBridged { at, .. } => {
             audio::play("push");
+            let center = tile_centre(*at);
+            let rand = FroggyRand::from_hash((at.x * 100000 + at.y, frame.next.frame_id, "extinguish"));
+            crate::entities::create_extinguish(rand, effects.fire_motes, center);
         }
         Event::Death { player, cause } => react_to_death(frame, *player, *cause, effects),
         Event::Joined { player } => react_to_join(frame, *player, effects),
@@ -246,6 +250,7 @@ struct Effects<'a> {
     dust: &'a mut EntityContainer<crate::entities::Dust>,
     bubbles: &'a mut EntityContainer<crate::entities::Bubble>,
     corpses: &'a mut EntityContainer<crate::entities::Corpse>,
+    fire_motes: &'a mut EntityContainer<crate::entities::FireMote>,
     visual_effects: &'a mut crate::client::VisualEffects,
     big_text: &'a mut crate::bigtext::BigTextController,
 }

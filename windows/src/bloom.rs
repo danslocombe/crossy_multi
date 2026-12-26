@@ -33,6 +33,10 @@ pub struct BloomConfig {
     pub prize_glow_opacity: f32,
     pub prize_glow_radius: f32,
     pub prize_glow_color: crate::config_types::ConfigColor,
+    // The fire biome's fire trench / embers: a warm circle behind each burning cell (no glow over a bridged cell).
+    pub fire_glow_opacity: f32,
+    pub fire_glow_radius: f32,
+    pub fire_glow_color: crate::config_types::ConfigColor,
 }
 
 pub static mut g_bloom_config: MaybeUninit<BloomConfig> = MaybeUninit::uninit();

@@ -52,6 +52,19 @@ pub struct ParticlesConfig {
     pub fire_mote_sway_freq: f32,
     pub fire_ember_lifetime: i32,
     pub fire_soot_lifetime: i32,
+    // Smoke puffs drifting up from fire cells.
+    pub fire_smoke_spawn_chance: f32,
+    pub fire_smoke_rise: f32,
+    pub fire_smoke_lifetime: i32,
+    // Extinguish burst when a block is pushed onto a flame.
+    pub extinguish_smoke_count: i32,
+    pub extinguish_ember_count: i32,
+    pub extinguish_soot_count: i32,
+    pub extinguish_offset: FroggyGenArgs,
+    pub extinguish_drift: f32,
+    pub extinguish_smoke_lifetime: i32,
+    pub extinguish_ember_lifetime: i32,
+    pub extinguish_soot_lifetime: i32,
 
     // A winner's crowns appear one at a time, crown_stagger_frames apart, and last crown_lifetime frames.
     pub crown_stagger_frames: i32,
@@ -250,6 +263,16 @@ impl PropController {
             mote.t_max = cfg.fire_soot_lifetime;
             mote.drift = (cell_rand.gen_unit("soot_drift") - 0.5) * cfg.fire_mote_drift;
             mote.seed = cell_rand.gen_unit("soot_seed") * std::f32::consts::TAU;
+        }
+
+        if cell_rand.gen_unit("fire_smoke") < cfg.fire_smoke_spawn_chance {
+            let px = x as f32 * 8.0 + cell_rand.gen_unit("smoke_x") * 8.0;
+            let py = row_y as f32 * 8.0 + cell_rand.gen_unit("smoke_y") * 6.0;
+            let mote = entities.fire_motes.create(Pos::Absolute(V2::new(px, py)));
+            mote.kind = FireMoteKind::Smoke;
+            mote.t_max = cfg.fire_smoke_lifetime;
+            mote.drift = (cell_rand.gen_unit("smoke_drift") - 0.5) * cfg.fire_mote_drift;
+            mote.seed = cell_rand.gen_unit("smoke_seed") * std::f32::consts::TAU;
         }
     }
 
@@ -1020,10 +1043,47 @@ impl Snowflake {
     }
 }
 
+// The extinguish burst when a block lands on a flame: a puff of pale smoke, a spray of sparks and a scatter of
+// soot from the bridged tile.
+pub fn create_extinguish(rand: FroggyRand, fire_motes: &mut EntityContainer<FireMote>, center: V2) {
+    let cfg = particles_config();
+    for i in 0..cfg.extinguish_smoke_count {
+        let rand = rand.subrand(("ext_smoke", i));
+        let off = rand.gen_args("off", cfg.extinguish_offset);
+        let dir = rand.gen_unit("dir") * std::f32::consts::TAU;
+        let motor = fire_motes.create(Pos::Absolute(center + V2::norm_from_angle(dir) * off));
+        motor.kind = FireMoteKind::Smoke;
+        motor.t_max = cfg.extinguish_smoke_lifetime;
+        motor.drift = (rand.gen_unit("drift") - 0.5) * cfg.extinguish_drift;
+        motor.seed = rand.gen_unit("seed") * std::f32::consts::TAU;
+    }
+    for i in 0..cfg.extinguish_ember_count {
+        let rand = rand.subrand(("ext_ember", i));
+        let off = rand.gen_args("off", cfg.extinguish_offset);
+        let dir = rand.gen_unit("dir") * std::f32::consts::TAU;
+        let motor = fire_motes.create(Pos::Absolute(center + V2::norm_from_angle(dir) * off));
+        motor.kind = FireMoteKind::Ember;
+        motor.t_max = cfg.extinguish_ember_lifetime;
+        motor.drift = (rand.gen_unit("drift") - 0.5) * cfg.extinguish_drift;
+        motor.seed = rand.gen_unit("seed") * std::f32::consts::TAU;
+    }
+    for i in 0..cfg.extinguish_soot_count {
+        let rand = rand.subrand(("ext_soot", i));
+        let off = rand.gen_args("off", cfg.extinguish_offset);
+        let dir = rand.gen_unit("dir") * std::f32::consts::TAU;
+        let motor = fire_motes.create(Pos::Absolute(center + V2::norm_from_angle(dir) * off));
+        motor.kind = FireMoteKind::Soot;
+        motor.t_max = cfg.extinguish_soot_lifetime;
+        motor.drift = (rand.gen_unit("drift") - 0.5) * cfg.extinguish_drift;
+        motor.seed = rand.gen_unit("seed") * std::f32::consts::TAU;
+    }
+}
+
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub enum FireMoteKind {
     Ember,
     Soot,
+    Smoke,
 }
 
 pub struct FireMote {
@@ -1487,6 +1547,7 @@ impl IsEntity for FireMote {
         match self.kind {
             FireMoteKind::Ember => self.pos.y -= cfg.fire_ember_rise,
             FireMoteKind::Soot => self.pos.y += cfg.fire_soot_fall,
+            FireMoteKind::Smoke => self.pos.y -= cfg.fire_smoke_rise,
         }
         self.pos.x += self.drift + ((self.t as f32 * cfg.fire_mote_sway_freq + self.seed).sin()) * cfg.fire_mote_sway;
     }
@@ -1495,17 +1556,23 @@ impl IsEntity for FireMote {
         unsafe {
             let t = self.t as f32 / self.t_max.max(1) as f32;
             let alpha = (1.0 - t).clamp(0.0, 1.0);
-            let (col, w, h) = match self.kind {
+            match self.kind {
                 FireMoteKind::Ember => {
                     let col = if self.seed > std::f32::consts::PI { crate::YELLOW } else { crate::ORANGE };
-                    (crate::sprites::with_opacity(col, alpha), 2, 2)
+                    raylib_sys::DrawRectangle(self.pos.x.round() as i32, self.pos.y.round() as i32, 2, 2, crate::sprites::with_opacity(col, alpha));
                 }
                 FireMoteKind::Soot => {
                     let col = if self.seed > std::f32::consts::PI { crate::DARKGREY } else { crate::BLACK };
-                    (crate::sprites::with_opacity(col, alpha * 0.75), 2, 1)
+                    raylib_sys::DrawRectangle(self.pos.x.round() as i32, self.pos.y.round() as i32, 2, 1, crate::sprites::with_opacity(col, alpha * 0.75));
                 }
-            };
-            raylib_sys::DrawRectangle(self.pos.x.round() as i32, self.pos.y.round() as i32, w, h, col);
+                FireMoteKind::Smoke => {
+                    let size = 2 + (t * 2.0).round() as i32;
+                    let px = self.pos.x.round() as i32 - size / 2;
+                    let py = self.pos.y.round() as i32 - size / 2;
+                    let col = crate::lerp_color_rgba(crate::GREY, crate::WHITE, 0.35);
+                    raylib_sys::DrawRectangle(px, py, size, size, crate::sprites::with_opacity(col, alpha * 0.30));
+                }
+            }
         }
     }
 

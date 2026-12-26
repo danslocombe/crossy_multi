@@ -876,6 +876,46 @@ impl Client {
                 }
             }
 
+            if cfg.fire_glow_opacity > 0.0 {
+                use crossy_multi_core::blocks::BlockMoveState;
+                use crossy_multi_core::map::block_stage::BlockStageCell;
+                let view = self.view();
+                let screen_y = self.session.camera.y as i32 / 8;
+                let color = sprites::with_opacity(*cfg.fire_glow_color, cfg.fire_glow_opacity);
+                let rows = self.session.game.map().get_row_view(view.get_round_id(), screen_y);
+                for row in &rows {
+                    if let RowType::BlockStage(descr) = &row.row.row_type {
+                        for x in 0..20 {
+                            if descr.cells.cell(x) != BlockStageCell::Lava {
+                                continue;
+                            }
+                            let mut bridged = false;
+                            for region in view.blocks.regions.iter() {
+                                let Some(region) = region else {
+                                    continue;
+                                };
+                                for slot in 0..region.block_count as usize {
+                                    let block = region.blocks[slot];
+                                    if block.pos.x == x && block.pos.y == row.y && block.move_state == BlockMoveState::Bridge {
+                                        bridged = true;
+                                    }
+                                }
+                            }
+                            if bridged {
+                                continue;
+                            }
+                            let p = V2::new(x as f32 * 8.0 + 4.0, row.y as f32 * 8.0 + 4.0);
+                            raylib_sys::DrawCircleV(to_vector2(p), cfg.fire_glow_radius, color);
+                        }
+                    }
+                }
+                for mote in self.scene.world.entities.fire_motes.inner.iter() {
+                    if mote.kind == crate::entities::FireMoteKind::Ember {
+                        raylib_sys::DrawCircleV(to_vector2(mote.pos), 1.0, color);
+                    }
+                }
+            }
+
             raylib_sys::EndBlendMode();
             raylib_sys::EndMode2D();
         }
