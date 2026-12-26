@@ -1,0 +1,159 @@
+Here is a full art-direction breakdown of why the current fire biome first pass reads as visually noisy at 160×160, and a concrete plan to strip it back to Road Toads’ calm, instant-read arcade grammar.
+
+---
+
+### 1. Why the Current Frame Feels Cluttered (Ranked by Readability Damage)
+
+Look at the transition in `go.pixel.png` / `go.screen.png` between the pastel meadow below and the allotment above: the meadow is **90% flat colour + 10% muted accents**, while the allotment is **~80% high-frequency texture**.
+
+1. **Rank 1 — The Wall Tile (`draw_wall_tile`) is a High-Contrast Plaid Grid (Worst Offender)**
+   - Every single 8×8 wall tile draws a bright 2px vertical tan fence post (`wall_light`), a 2px dark bottom bar (`wall_dark`), AND 3 bright chicken-wire dots (`wire`) inside the green square.
+   - Tiled across the 3-column side margins and interior wall strips, this creates a **blinding vertical+horizontal prison-bar grid with polka dots**.
+   - **Why it hurts most:** Walls are the *lowest-priority* background frame. Right now they have higher spatial frequency and sharper internal contrast than the players, blocks, and fire combined. Compare them directly with the calm, flat green hedges immediately below them in `go.pixel.png`.
+
+2. **Rank 2 — Vegetable Crop Props (`draw_veg_prop`) at 62% Density (`fire_biome_veg_chance = 0.62`)**
+   - Nearly two-thirds of every dark brown `NoBlock` bed tile has a bright, saturated micro-sprite stamped in the centre.
+   - Pure `WHITE` leeks, `BEIGE` onions, `YELLOW` marrow stripes, `RED` strawberries/rhubarb, and bright neon `veg_green`/`veg_light` cabbages on near-black soil (`lerp(BROWN, BLACK, 0.46)`) create **~20 competing focal points** that have the exact same value/saturation range as unoutlined players (`FROG`, `WOSH`, `DUCK`, `BIRD`).
+   - Worse, the tiny vertical white leek stems read at 160×160 like little eyes or teeth sticking out of the soil. A toad walking onto a bed tile will vanish into visual soup.
+
+3. **Rank 3 — Inverted, Striped Fire Tiles (`draw_fire_tile`)**
+   - In `go.pixel.png` (top-left of the path), the fire tiles currently read like **red-and-yellow striped shop awnings** rather than a recessed burning trench.
+   - Cause: `lava_1` (`ORANGE`) fills the background, then darker `lava_0` (`RED`) is drawn as 8 separate 1px vertical bars from the bottom, and `lava_glow` (`YELLOW`) sits above them. Because the brightest colour is near the top and darker red teeth hang down at the bottom, the heat gradient is upside-down and creates 1px vertical stripes.
+
+4. **Rank 4 — Flagstone Seams & Highlights (`draw_path_tile`) + Soil Furrows (`draw_bed_tile`)**
+   - Road Toads’ other biomes (`grass`, `road`, `river`, `ice`) use **pure flat 8×8 checker squares** with zero per-tile borders.
+   - Adding a 1px dark bottom seam, a 1px staggered vertical seam, AND a 3×1 highlight to every path tile—on top of a fairly strong checker contrast between `fire_biome_0` and `fire_biome_1`—boxes in every single 8×8 tile and makes the floor vibrate under the CRT shader (`go.screen.png`).
+   - Likewise, two dark horizontal `soil_furrow` lines per bed tile add horizontal striping beneath the veg props.
+
+5. **Rank 5 — Value Cliff + Tall Overlapping Runner Beans (`draw_runner_beans_prop`)**
+   - Bright pale flagstones (`BEIGE_TREE`) directly touching near-black soil (`BROWN`/`BLACK` 0.46) create harsh, choppy edges wherever beds jut into the path.
+   - The 12px-tall runner-bean frames (`y = py - 4`) use bright `BEIGE` canes + `RED` dots + bright green leaves over the already-busy walls, bleeding into the row above and tangling with wall posts.
+
+*(Note what **is** working: the single teal iron crate (`draw_block`) on the right reads cleanly—crisp 1px `BLUE` outline, cool hue, simple silhouette. It just needs the environment around it to shut up so it can own the frame.)*
+
+---
+
+### 2. What to Simplify or Remove to Match Road Toads’ Calm Biomes
+
+Compare against the other biomes in Road Toads:
+- **Meadow (`grass`)**: Flat 2-tone checker, `foliage_chance = 0.15`, muted low-contrast tufts, solid flat hedges with only a 2px bottom shadow.
+- **Road**: Flat dark charcoal checker, clean 1px edge/centre lines, crisp outlined cars.
+- **River / Ice**: Flat calm water/ice planes, 2px dark top bank lip (`bank_wall_px`), detail reserved for motion and edges.
+
+To match that discipline in the fire biome:
+- **REMOVE** per-tile chicken-wire dots and per-tile timber fence posts from `draw_wall_tile`.
+- **REMOVE** per-tile mortar seams and bevel highlights from `draw_path_tile` (let the flat 8×8 checker carry the floor, just like every other biome).
+- **REMOVE** bright `WHITE`, `YELLOW`, and `RED` colours from `draw_veg_prop` (keep crops muted, earth-toned, and low-contrast so they behave like meadow foliage, not collectible items or players).
+- **REMOVE** the 62% crop density—drop it to **`0.14–0.18`** (matching `foliage_chance = 0.15`).
+- **SIMPLIFY** `draw_bed_tile` to a flat 2-tone checker (or at most a single very subtle 1px furrow with <15% contrast) so beds read as calm tilled earth, not striped barcodes.
+- **SIMPLIFY** `draw_runner_beans_prop` to an **8×8 or 8×10** muted accent only on **wall tiles that have another wall above them** (or very sparse at `0.03–0.04`), so they never overhang onto fire or playable tiles.
+
+---
+
+### 3. Concrete Cleaner Design & Visual Hierarchy at 160×160
+
+Target **contrast budget** (from loudest to quietest):
+
+1. **Players (Unoutlined Toads)** — Vivid, saturated, clean silhouettes (`FROG`, `BIRD`, `DUCK`, `WOSH`, `SNAKE`, `MOUSE`). Everything below them must stay desaturated and mid-value so every skin pops effortlessly.
+2. **Fire Trench (Lethal Hazard)** — The *only* saturated warm glow on the board (`RED` / `ORANGE` / `YELLOW` + bloom). Sunken 2px dark top lip, dark charred rim, cohesive undulating flame silhouette (not 1px vertical stripes).
+3. **Pushable Blocks & Sunken Bridges** — Crisp 1px `BLUE` outline, cool allotment-teal iron (`SEA`/`DARKGREY`). Immediately distinct from warm stone floor, dark brown soil, and orange-red fire.
+4. **Flagstone Path (`Floor`) vs. Vegetable Beds (`NoBlock`)** — Both **flat, calm 8×8 checkerboards**, separated clearly by **value + hue** (warm light-mid Cotswold stone vs. medium-dark warm earth), with **zero** per-tile grid seams.
+5. **Hedgerow Walls (`Wall`)** — Quiet, cohesive dark-green mass (like the standard game hedges, just shifted warmer/earthier), with a 2px dark front face **only on the bottom edge of a wall mass** (or very subtle row separation), and an occasional timber post only every 3–4 tiles—never every tile.
+6. **English Allotment Identity (Sparse Accents)** — Carried by *occasional* storytelling touches rather than wallpaper texture:
+   - Sparse, muted low-contrast leafy tufts/cabbages/marrows on ~15% of bed tiles.
+   - Occasional bamboo bean poles on walls (3–4% of wall tiles).
+   - Optional subtle village bunting along the top/bottom transition or off-play margins (like the flies arena), rather than noisy per-tile props on the playfield.
+
+---
+
+### 4. Specific Actionable Changes
+
+#### A. Palette Tuning (`windows/config/style.ini`)
+Keep the Runaway Compost Flare identity, but **tighten checker contrast**, **lift the soil slightly** so it isn't a harsh black hole, and **calm the wall/veg colours**:
+
+```ini
+[RowColorsConfig]
+# Slightly tighter checker contrast so the flagstone path reads as one calm surface
+fire_biome_0 = lerp(BEIGE_TREE, DARKGREY, 0.24)
+fire_biome_1 = lerp(BEIGE_TREE, DARKGREY, 0.34)
+
+[FireBiomeColorsConfig]
+# Vegetable beds: clearly darker than stone path, but warm earth (not near-black), tighter checker
+no_block_0   = lerp(BROWN, DARKGREY, 0.36)
+no_block_1   = lerp(BROWN, BLACK, 0.30)
+soil_furrow  = lerp(BROWN, BLACK, 0.42)
+# Muted leafy greens so crops sit in the background like meadow foliage
+veg_green    = lerp(GREEN, DARKGREY, 0.48)
+veg_light    = lerp(GREEN_TREE, BEIGE, 0.30)
+
+# Quiet hedgerow: cohesive earthy green, warm subtle timber accent, softer dark face
+wall_base    = lerp(GREEN, DARKGREY, 0.58)
+wall_light   = lerp(BROWN, BEIGE, 0.35)
+wall_dark    = lerp(BLACK, GREEN, 0.25)
+
+# Pushable crate: already reads great! Keep crisp cool teal + BLUE outline
+block_base   = lerp(SEA, DARKGREY, 0.42)
+block_light  = lerp(GRASS, WHITE, 0.40)
+block_dark   = BLUE
+
+# Sunken bridge plate: darker than active block so pushed bridges recede into the floor
+bridge_base  = lerp(DARKGREY, SEA, 0.35)
+bridge_light = lerp(GREY, SEA, 0.30)
+bridge_ember = ORANGE
+
+# Fire trench: deep char + saturated fire (the ONLY loud warm colours on screen)
+char_bed     = lerp(BLACK, BROWN, 0.45)
+lava_0       = RED
+lava_1       = ORANGE
+lava_glow    = YELLOW
+```
+
+#### B. Tile Drawing Simplifications (`windows/src/fire_biome.rs`)
+- **`draw_path_tile`**:
+  - **Delete the 1px dark seams and 3×1 highlight completely**—let the `RowColorsConfig` checkerboard draw the path cleanly.
+  - If you want *any* stone texture at all, limit it to a single faint 2×1 subtle tint (`lerp(base, wall_dark, 0.08)`) on only ~1 in 4 tiles (e.g. `(col * 7 + row * 13) % 4 == 0`), never every tile.
+- **`draw_bed_tile`**:
+  - Draw the flat `no_block_0` / `no_block_1` checker.
+  - Keep **at most one** very low-contrast horizontal furrow (`y + 4`, 6px wide inset 1px, or full 8px at `lerp(base, soil_furrow, 0.35)`) and drop the second furrow + clod highlight. This instantly distinguishes soft tilled soil from hard stone path without creating stripes.
+- **`draw_wall_tile`**:
+  - Draw a clean, calm hedgerow matching the standard game hedge silhouette: 6px `wall_base` top + 2px `wall_dark` front face (and if you have neighbor info, only draw the 2px `wall_dark` face when the tile *below* is not a wall, so stacked side-margin walls merge into a quiet solid hedge mass!).
+  - **Delete the 3 chicken-wire pixels entirely.**
+  - **Delete the per-tile fence post.** If you want allotment fencing, draw a subtle 1px timber post (`wall_light`, muted) only when `(col + row * 2) % 4 == 0` on the bottom edge of a hedge, or omit posts altogether and let sparse bamboo bean poles carry the allotment wood accent.
+- **`draw_fire_tile`** (Clean Silhouette + Proper Heat Gradient):
+  - Keep the 2px recessed dark top lip when `top_of_fire` is true (this matches `bank_wall_px` in rivers and immediately reads as a sunken trench).
+  - Flip the heat order so it reads as **fire, not an awning**:
+    1. Fill the recessed trench (`y = start_y..8`) with `char_bed` (dark charred base/edges).
+    2. Draw a cohesive `RED` (`lava_0`) outer flame bed across `y = start_y + 1..8`, with a gentle 1px undulating top edge (using 2px-wide flame lobes rather than noisy 1px spikes).
+    3. Inside that, draw a smaller `ORANGE` (`lava_1`) mid-flame band (`y = start_y + 2..7`).
+    4. Near the **lower-centre core** (not the top!), draw 1–2 small flickering `YELLOW` (`lava_glow`) hot spots (2×2 or 3×1 px).
+    5. Optionally leave 1px of `char_bed` at the very bottom edge (`y + 7`) only on the bottom row of a trench so the fire sits cleanly *inside* the pit.
+  - This gives a readable dark-rimmed glowing pit that will look awesome once you layer bloom, smoke, and rising embers on top.
+- **`draw_block` & `draw_bridge`**:
+  - **`draw_block`** is already strong. Optionally drop the inner left-edge highlight (`px+1, py+2, 1, 4`) so only the top lid bevel (`px+1, py+1, 6, 1`) catches light—even cleaner at 8×8.
+  - **`draw_bridge`** is good; consider dimming the outer `seam` slightly (`lerp(char_bed, bridge_ember, pulse * 0.65)`) so a safe, extinguished bridge doesn't scream as loudly as live lethal fire.
+
+#### C. Prop Densities & Muted Crop Sprites (`windows/config/entities.ini` & `windows/src/fire_biome.rs`)
+- In `entities.ini`:
+  - `fire_biome_veg_chance = 0.16` (down from `0.62` — ~4× calmer, matching meadow `foliage_chance = 0.15`).
+  - `fire_biome_bean_chance = 0.04` (down from `0.07`).
+- In `draw_veg_prop`:
+  - Replace all `WHITE`, `BEIGE`, `YELLOW`, and `RED` pixels with muted earth/leaf tones (`veg_green`, `veg_light`, `lerp(BROWN, BEIGE, 0.35)`, `lerp(RED, BROWN, 0.55)`).
+  - Keep crop footprints compact (4×3 or 4×4 px, softly nestled in the soil) and **remove the tall 2-stick white leeks and onions** (those were the worst eye-catchers). Stick to 3–4 quiet, low-profile allotment shapes: a muted cabbage rosette, a low dark-green marrow, a subtle leafy tuft with 1 muted berry dot, and a small sprouting shoot.
+- In `draw_runner_beans_prop`:
+  - Keep it inside 8×8 (`y = py`, not `py - 4`) so it never bleeds over fire or floor tiles above it, tone down the bamboo canes to `lerp(BEIGE, BROWN, 0.45)`, and use at most 1 muted red blossom pixel.
+
+---
+
+### 5. Ordered Implementation List (Quick Wins First)
+
+Do these in order and check `blocks/go.pixel.png` + `blocks/go.screen.png` after step 3—the transformation will be immediate:
+
+1. **Drop prop density (`windows/config/entities.ini`)**: Set `fire_biome_veg_chance = 0.16` and `fire_biome_bean_chance = 0.04`. *(Instant 50% clutter reduction in 2 lines.)*
+2. **Strip `draw_wall_tile` (`windows/src/fire_biome.rs`)**: Remove the 3 chicken-wire dots and the per-tile 2px beige fence post; keep a clean 6px `wall_base` + 2px `wall_dark` hedge (with subtle parity tinting only). *(Eliminates the #1 noise source.)*
+3. **Flatten `draw_path_tile` & simplify `draw_bed_tile` (`windows/src/fire_biome.rs`)**: Remove the per-tile path seams/highlights; reduce bed tiles to flat checker + 1 subtle furrow. *(Restores Road Toads’ calm ground plane.)*
+4. **Retune `style.ini` (`windows/config/style.ini`)**: Apply the tightened checker values, lifted warm earth `no_block_0/1`, and muted `veg_green`/`veg_light` palette lerps above.
+5. **Mute `draw_veg_prop` & contain `draw_runner_beans_prop` (`windows/src/fire_biome.rs`)**: Remove `WHITE`/`YELLOW`/`RED` pops from veg props (especially leeks/onions) and keep bean frames within 8×8 with toned-down canes.
+6. **Rebuild `draw_fire_tile` heat hierarchy (`windows/src/fire_biome.rs`)**: Fix the inverted awning look by layering `char_bed` → `RED` outer lobes → `ORANGE` mid-flame → lower-centre `YELLOW` hot core beneath the 2px recessed top lip.
+7. **Merge stacked wall faces (optional polish)**: If `draw_wall_tile` receives `bottom_of_wall: bool` (just like `draw_fire_tile` receives `top_of_fire`), only draw the 2px `wall_dark` front face on the bottom row of a hedge bank—making the left/right margins read as sleek, solid 3/4 hedges.
+
+Once this calm basis is locked in, the playfield will have plenty of breathing room for the fun juice pass—`road_air` drifting smoke bands, subtle heat shimmer over the trench, rising yellow/orange ember motes, fire bloom, and a crisp ash + spark extinguish puff when an iron crate drops onto a flame.

@@ -1097,7 +1097,7 @@ impl IsEntity for Prop {
             8
         }
         else if self.sprite == "fire_beans" {
-            12
+            8
         }
         else {
             crate::sprites::get_sprite(self.sprite)[0].height as i32

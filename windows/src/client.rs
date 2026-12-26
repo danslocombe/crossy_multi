@@ -1286,17 +1286,26 @@ DISCONNECTED",
                         let px = x * 8;
                         match descr.cells.cell(x) {
                             BlockStageCell::Wall => {
-                                crate::fire_biome::draw_wall_tile(px, px_y, x, y, stage_colors);
+                                let below_wall = match self.session.game.map().block_stage_cell(round_id, crossy_multi_core::CoordPos::new(x, y + 1)) {
+                                    Some(BlockStageCell::Wall) => true,
+                                    _ => false,
+                                };
+                                crate::fire_biome::draw_wall_tile(px, px_y, x, y, !below_wall, stage_colors);
                             }
                             BlockStageCell::NoBlock => {
                                 crate::fire_biome::draw_bed_tile(px, px_y, x, y, stage_colors);
                             }
                             BlockStageCell::Lava => {
-                                let top_of_fire = match self.session.game.map().block_stage_cell(round_id, crossy_multi_core::CoordPos::new(x, y - 1)) {
+                                let map = self.session.game.map();
+                                let top_of_fire = match map.block_stage_cell(round_id, crossy_multi_core::CoordPos::new(x, y - 1)) {
                                     Some(BlockStageCell::Lava) => false,
                                     _ => true,
                                 };
-                                crate::fire_biome::draw_fire_tile(px, px_y, x, y, self.t, top_of_fire, stage_colors);
+                                let bottom_of_fire = match map.block_stage_cell(round_id, crossy_multi_core::CoordPos::new(x, y + 1)) {
+                                    Some(BlockStageCell::Lava) => false,
+                                    _ => true,
+                                };
+                                crate::fire_biome::draw_fire_tile(px, px_y, x, y, self.t, top_of_fire, bottom_of_fire, stage_colors);
                             }
                             BlockStageCell::Floor => {
                                 let base = if (x + y) % 2 == 0 { col_0 } else { col_1 };

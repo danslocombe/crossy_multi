@@ -45,3 +45,12 @@ board `allotment_fire_directions_6.html`, tile sheet `allotment_fire_directions_
    weathered allotment-teal iron crates; Cotswold stone + straw-mulched beds + bunting.
 
 Chosen direction: **Identity 3, Runaway Compost Flare** (round 6). Build-out plan: `docs/fire-biome.md`.
+
+## Round 7: cleanliness review
+
+Reviewed an implementation capture of the Identity 3 fire biome against the calm other
+biomes; the breakdown is in `gemini_response7.txt` / `gemini_prompt7.txt`. It drove a cleanup:
+flat flagstone checker with almost no seams, flat tilled beds with one soft furrow, solid
+hedgerow walls (no per-tile post/wire pattern), sparse muted crop/runner-bean props (16% / 4%),
+muted crop colours, and a cleaner layered fire tile (char bed -> red lobes -> orange band ->
+lower-centre yellow core). The fire biome basis is now in `windows/src/fire_biome.rs`.

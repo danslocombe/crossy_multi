@@ -127,3 +127,8 @@ Started the build-out from `docs/fire-biome.md` (chosen Identity 3, Runaway Comp
   in `EntityManager` and pruned in `Client::tick`.
 - Still to do: bunting/runner-bean planters second step, optional road-air-style smoke/heat fluid
   field, bloom prepass fire glow, visual tuning against captures.
+
+Cleaner basis after review (`gemini_response7.txt`): flat path/bed checkerboards, solid quiet
+hedgerows with merged bottom faces, sparse muted crop/runner-bean props, and a layered fire tile
+with proper heat hierarchy. Effects pass (smoke/heat field, bloom, extinguish puff on pushing a
+crate onto a flame) is next.
