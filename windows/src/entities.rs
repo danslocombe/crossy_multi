@@ -82,9 +82,6 @@ pub fn particles_config() -> &'static ParticlesConfig {
 pub struct PropsConfig {
     // Chance per tile of a foliage prop on path and lobby rows.
     pub foliage_chance: f32,
-    // Fire biome: chance per NoBlock bed tile of a vegetable prop, and per Wall tile of a runner-bean frame.
-    pub fire_biome_veg_chance: f32,
-    pub fire_biome_bean_chance: f32,
     // The flies arena: chance per tile of a foliage prop in its room, and on the grass round its walls.
     pub arena_foliage_chance: f32,
     pub arena_border_foliage_chance: f32,
@@ -433,44 +430,6 @@ impl PropController {
                             let image_count = sprites::get_sprite("foliage").len();
                             foliage.image_index = (rand.gen_unit((x, self.gen_to, "ii")) * image_count as f32).floor() as i32;
                             foliage.dynamic_depth = Some(-100.0);
-                        }
-                    }
-                },
-                // Fire biome: vegetable crops on NoBlock beds, and runner-bean cane frames on wall tiles.
-                RowType::BlockStage(descr) => {
-                    use crossy_multi_core::map::block_stage::BlockStageCell;
-                    let props = props_config();
-                    for x in 0..20 {
-                        match descr.cells.cell(x) {
-                            BlockStageCell::NoBlock => {
-                                if rand.gen_unit((x, self.gen_to, "fire_biome_veg")) < props.fire_biome_veg_chance {
-                                    let prop_id = entities.create_entity(Entity {
-                                        id: 0,
-                                        entity_type: EntityType::Prop,
-                                        pos: Pos::new_coord(x, self.gen_to),
-                                    });
-                                    let veg = entities.props.get_mut(prop_id).unwrap();
-                                    veg.sprite = "fire_veg";
-                                    veg.image_index = rand.gen_usize_range((x, self.gen_to, "fire_veg_ii"), 0, crate::fire_biome::FIRE_BIOME_VEG_FRAMES - 1) as i32;
-                                    veg.flipped = rand.gen_unit((x, self.gen_to, "fire_veg_flip")) < 0.5;
-                                    veg.dynamic_depth = Some(-100.0);
-                                }
-                            }
-                            BlockStageCell::Wall => {
-                                if rand.gen_unit((x, self.gen_to, "fire_biome_bean")) < props.fire_biome_bean_chance {
-                                    let prop_id = entities.create_entity(Entity {
-                                        id: 0,
-                                        entity_type: EntityType::Prop,
-                                        pos: Pos::new_coord(x, self.gen_to),
-                                    });
-                                    let beans = entities.props.get_mut(prop_id).unwrap();
-                                    beans.sprite = "fire_beans";
-                                    beans.image_index = rand.gen_usize_range((x, self.gen_to, "fire_bean_ii"), 0, crate::fire_biome::FIRE_BIOME_BEAN_FRAMES - 1) as i32;
-                                    beans.flipped = rand.gen_unit((x, self.gen_to, "fire_bean_flip")) < 0.5;
-                                    beans.dynamic_depth = Some(-1.0);
-                                }
-                            }
-                            _ => {}
                         }
                     }
                 },
@@ -1153,15 +1112,7 @@ impl IsEntity for Prop {
 
     fn alive(&self, camera_y_max: f32) -> bool {
         // @Perf
-        let h = if self.sprite == "fire_veg" {
-            8
-        }
-        else if self.sprite == "fire_beans" {
-            8
-        }
-        else {
-            crate::sprites::get_sprite(self.sprite)[0].height as i32
-        };
+        let h = crate::sprites::get_sprite(self.sprite)[0].height as i32;
         self.pos.y as f32 * 8.0 < h as f32 + camera_y_max
     }
 
@@ -1178,20 +1129,6 @@ impl IsEntity for Prop {
     }
 
     fn draw(&self) {
-        if self.sprite == "fire_veg" || self.sprite == "fire_beans" {
-            unsafe {
-                let cfg = crate::fire_biome::fire_biome_colors_config();
-                let px = (self.pos.x as f32 * 8.0 + self.draw_offset.x) as i32;
-                let py = (self.pos.y as f32 * 8.0 + self.draw_offset.y) as i32;
-                if self.sprite == "fire_veg" {
-                    crate::fire_biome::draw_veg_prop(px, py, self.image_index, self.flipped, cfg);
-                }
-                else {
-                    crate::fire_biome::draw_runner_beans_prop(px, py, self.image_index, self.flipped, cfg);
-                }
-            }
-            return;
-        }
         crate::sprites::draw_with_flip(
             &self.sprite,
             self.image_index as usize,

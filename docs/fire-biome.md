@@ -175,3 +175,16 @@ First effects slice landed:
 - **Extinguish burst:** `BlockBridged` in `reactions.rs` spawns a deterministic puff of pale smoke,
   sparks and soot at the bridged tile (`entities::create_extinguish`, `extinguish_*` config).
 - Still next: road-air-style smoke/heat fluid field, fuller runner-bean planters and bunting.
+
+## Foliage steady state
+
+Replaced the static `fire_veg` / `fire_beans` props with `FireBiomeFoliage` (`windows/src/fire_biome.rs`),
+built on the same `GrassStalk` / `RopeWorld` setup as the grass and riverbed weeds:
+
+- Leafy vegetable clumps grow on a seeded subset of `NoBlock` bed tiles (`FireBiomeFoliageConfig` in
+  `effects.ini`): 3-5 rope stalks per clump, muted green-to-tip gradient, swaying in the rolling breeze
+  and brushed/dragged by passing players, shoved on landing.
+- Runner-bean frames grow only along the side-wall columns: a cane stalk plus 2-3 fanning vines with
+  small muted red flower and green pod pixels.
+- Rows are created when visible and dropped offscreen like `GrassField`; drawn behind entities (after
+  ground, before players). Static prop paths for fire biome were removed from `entities.rs` / `entities.ini`.

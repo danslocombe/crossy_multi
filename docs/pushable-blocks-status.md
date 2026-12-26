@@ -134,3 +134,5 @@ with proper heat hierarchy. Effects pass (smoke/heat field, bloom, extinguish pu
 crate onto a flame) is next.
 
 Block/bridge art changed from the teal iron crate to a plump hessian compost sack with a green sprout label; the bridge is the flattened smothered compost/sack crossing.
+
+Fire biome steady-state foliage added: rope-based leafy veg clumps on beds and runner-bean vines on side hedges (`FireBiomeFoliage`).

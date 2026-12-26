@@ -57,6 +57,7 @@ pub fn init_config_watcher() {
         register_config!(registrations, ColorGradeConfig, crate::screen_shader::g_color_grade_config);
         register_config!(registrations, RowColorsConfig, crate::client::g_row_colors_config);
         register_config!(registrations, FireBiomeColorsConfig, crate::fire_biome::g_fire_biome_colors_config);
+        register_config!(registrations, FireBiomeFoliageConfig, crate::fire_biome::g_fire_biome_foliage_config);
         register_config!(registrations, RoadMarkingsConfig, crate::client::g_road_markings_config);
         register_config!(registrations, ReflectionConfig, crate::reflection::g_reflection_config);
         register_config!(registrations, CameraConfig, crate::client::g_camera_config);

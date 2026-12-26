@@ -722,6 +722,7 @@ impl Client {
         {
             let _b = crate::timed_block!("GrassTick");
             self.scene.world.grass.tick(self.session.game.map(), view.get_round_id(), self.session.camera.y as i32 / 8, &self.scene.world.entities.players.inner, &self.scene.world.entities.cars.inner);
+            self.scene.world.fire_biome_foliage.tick(self.session.game.map(), view.get_round_id(), self.session.camera.y as i32 / 8, &self.scene.world.entities.players.inner);
         }
         {
             let _b = crate::timed_block!("WearTick");
@@ -824,6 +825,7 @@ impl Client {
         self.draw_background(screen_y, ground, edge_cols, mirror);
         self.scene.world.wear.draw();
         self.scene.world.grass.draw_back();
+        self.scene.world.fire_biome_foliage.draw();
     }}
 
     // The ground into the road air's target, before the main pass, which draws it back bent by the hot air over the

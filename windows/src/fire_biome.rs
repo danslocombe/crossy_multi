@@ -9,10 +9,18 @@
 // Everything here reads-only; animation comes from the tick passed in from the client.
 
 use fields_iter::FieldsInspect;
+use froggy_rand::{FroggyGenArgs, FroggyRand};
 use raylib_sys::Color;
 use std::mem::MaybeUninit;
 
+use crossy_multi_core::map::{Map, RowType};
+use crossy_multi_core::map::block_stage::BlockStageCell;
+use crossy_multi_core::math::V2;
+
 use crate::config_types::ConfigColor;
+use crate::grass::GrassStalk;
+use crate::player_local::PlayerLocal;
+use crate::rope::RopeWorld;
 use crate::{lerp_color_rgba, BEIGE, BROWN, DARKGREY, GREEN_TREE, RED};
 
 #[derive(Debug, Default, FieldsInspect)]
@@ -50,16 +58,6 @@ pub static mut g_fire_biome_colors_config: MaybeUninit<FireBiomeColorsConfig> = 
 
 pub fn fire_biome_colors_config() -> &'static FireBiomeColorsConfig {
     unsafe { g_fire_biome_colors_config.assume_init_ref() }
-}
-
-pub const FIRE_BIOME_VEG_FRAMES: usize = 4;
-pub const FIRE_BIOME_BEAN_FRAMES: usize = 2;
-
-unsafe fn rect(px: i32, py: i32, flipped: bool, x: i32, y: i32, w: i32, h: i32, col: Color) {
-    unsafe {
-        let rx = if flipped { 8 - x - w } else { x };
-        raylib_sys::DrawRectangle(px + rx, py + y, w, h, col);
-    }
 }
 
 // Pale hard flagstone path: the flat checkerboard already carries the surface (RowColorsConfig.fire_biome_0/1),
@@ -207,67 +205,344 @@ pub unsafe fn draw_bridge(px: i32, py: i32, tick: i32, cfg: &FireBiomeColorsConf
     }
 }
 
-// A quiet crop on a vegetable bed tile: 4 low-profile muted variants (cabbage rosette, marrow, leafy berry
-// tuft, sprouting shoot), all low contrast so they sit behind unoutlined toads like meadow foliage.
-pub unsafe fn draw_veg_prop(px: i32, py: i32, variant: i32, flipped: bool, cfg: &FireBiomeColorsConfig) {
-    unsafe {
-        let v = variant.rem_euclid(FIRE_BIOME_VEG_FRAMES as i32);
-        let green = *cfg.veg_green;
-        let light = *cfg.veg_light;
-        let berry = lerp_color_rgba(RED, BROWN, 0.55);
-        let bulb = lerp_color_rgba(BEIGE, BROWN, 0.5);
-        match v {
-            0 => {
-                // Cabbage rosette.
-                rect(px, py, flipped, 2, 2, 4, 4, green);
-                rect(px, py, flipped, 3, 3, 2, 2, light);
+
+// Foliage for the fire biome (effects.ini [FireBiomeFoliageConfig]): rope stalks for leafy vegetables in the beds and
+// runner-bean vines on cane frames along the walls, swaying in the breeze and brushed by players like GrassField.
+#[derive(Debug, Default, FieldsInspect)]
+pub struct FireBiomeFoliageConfig {
+    pub enabled: bool,
+
+    // Leafy vegetable clumps on NoBlock bed tiles.
+    pub veg_chance: f32,
+    pub veg_stalks: FroggyGenArgs,
+    pub veg_length: FroggyGenArgs,
+    pub veg_spread: f32,
+    pub veg_jitter: f32,
+    pub veg_root_x: FroggyGenArgs,
+    pub veg_root_y: FroggyGenArgs,
+    pub veg_color_b_chance: f32,
+
+    // Runner beans climbing cane frames on Wall tiles.
+    pub bean_chance: f32,
+    pub bean_stalks: FroggyGenArgs,
+    pub bean_length: FroggyGenArgs,
+    pub bean_spread: f32,
+    pub bean_jitter: f32,
+
+    // Standing/sway (same model as GrassConfig).
+    pub stand: f32,
+    pub stand_falloff: f32,
+    pub drag: f32,
+    pub breeze_amp: f32,
+    pub breeze_period: f32,
+    pub breeze_wavelength: f32,
+    pub segment_len: f32,
+
+    // Players part/push the bed plants and shove them when landing.
+    pub player_offset: V2,
+    pub player_radius: f32,
+    pub player_push: f32,
+    pub player_sweep: f32,
+    pub land_radius: f32,
+    pub land_push: f32,
+}
+
+pub static mut g_fire_biome_foliage_config: MaybeUninit<FireBiomeFoliageConfig> = MaybeUninit::uninit();
+
+pub fn fire_biome_foliage_config() -> &'static FireBiomeFoliageConfig {
+    unsafe { g_fire_biome_foliage_config.assume_init_ref() }
+}
+
+struct SeenPlayer {
+    entity_id: i32,
+    moving: bool,
+    pos: V2,
+}
+
+enum FoliageKind {
+    Veg { color_b: bool },
+    BeanCane,
+    BeanVine { seed: i32 },
+}
+
+struct FoliageStalk {
+    stalk: GrassStalk,
+    kind: FoliageKind,
+}
+
+struct FireFoliageRow {
+    row: i32,
+    rope_world: RopeWorld,
+    stalks: Vec<FoliageStalk>,
+}
+
+pub struct FireBiomeFoliage {
+    rows: Vec<FireFoliageRow>,
+    seen_players: Vec<SeenPlayer>,
+    t: i32,
+}
+
+impl FireBiomeFoliage {
+    pub fn new() -> Self {
+        Self {
+            rows: Vec::new(),
+            seen_players: Vec::new(),
+            t: 0,
+        }
+    }
+
+    pub fn tick(&mut self, map: &Map, round_id: u8, screen_y: i32, players: &[PlayerLocal]) {
+        let cfg = fire_biome_foliage_config();
+        self.t += 1;
+        if !cfg.enabled {
+            self.rows.clear();
+            self.seen_players.clear();
+            return;
+        }
+
+        self.populate(map, round_id, screen_y);
+
+        let mut feet = Vec::new();
+        let mut landings = Vec::new();
+        let mut seen = Vec::with_capacity(players.len());
+        for player in players.iter() {
+            let mut was_moving = player.moving;
+            let mut prev_pos = player.pos;
+            for prev in self.seen_players.iter() {
+                if prev.entity_id == player.entity_id {
+                    was_moving = prev.moving;
+                    prev_pos = prev.pos;
+                }
             }
-            1 => {
-                // Low marrow nestled in the soil.
-                rect(px, py, flipped, 1, 3, 6, 3, lerp_color_rgba(green, DARKGREY, 0.25));
-                rect(px, py, flipped, 2, 4, 3, 1, light);
+            seen.push(SeenPlayer { entity_id: player.entity_id, moving: player.moving, pos: player.pos });
+            if !player.is_drawn() || player.water_drop > 0.0 {
+                continue;
             }
-            2 => {
-                // Leafy berry tuft with one muted berry dot.
-                rect(px, py, flipped, 1, 2, 5, 3, green);
-                rect(px, py, flipped, 2, 5, 3, 1, lerp_color_rgba(green, DARKGREY, 0.25));
-                rect(px, py, flipped, 4, 4, 1, 1, berry);
+            let foot = player.pos * 8.0 + cfg.player_offset;
+            let mut moved = (player.pos - prev_pos) * 8.0;
+            if moved.mag() > 4.0 {
+                moved = V2::default();
             }
-            _ => {
-                // Small sprouting shoot.
-                rect(px, py, flipped, 3, 3, 2, 3, green);
-                rect(px, py, flipped, 2, 2, 1, 1, light);
-                rect(px, py, flipped, 5, 2, 1, 1, light);
-                rect(px, py, flipped, 3, 5, 2, 1, bulb);
+            feet.push((foot, moved));
+            if was_moving && !player.moving {
+                landings.push(foot);
+            }
+        }
+        self.seen_players = seen;
+
+        let breeze_phase = if cfg.breeze_period > 0.0 { self.t as f32 / cfg.breeze_period * std::f32::consts::TAU } else { 0.0 };
+        let breeze_k = if cfg.breeze_wavelength > 0.0 { std::f32::consts::TAU / cfg.breeze_wavelength } else { 0.0 };
+
+        for row in self.rows.iter_mut() {
+            let rope_world = &mut row.rope_world;
+            for foliage in row.stalks.iter() {
+                foliage.stalk.stand(rope_world, foliage.stalk.rest_dir, cfg.stand, cfg.stand_falloff);
+                let root = foliage.stalk.root(rope_world);
+                let breeze = (breeze_phase - root.x * breeze_k).sin() * cfg.breeze_amp;
+                let n = foliage.stalk.child_ids.len() as f32;
+                for (i, &id) in foliage.stalk.child_ids.iter().enumerate() {
+                    let node = &mut rope_world.nodes[id];
+                    let reach = (i + 1) as f32 / n;
+                    node.pos.x += breeze * reach;
+                    for &(foot, moved) in feet.iter() {
+                        push_away(&mut node.pos, foot, cfg.player_radius, cfg.player_push * reach);
+                        if cfg.player_radius > 0.0 {
+                            let d = node.pos.dist(foot);
+                            if d < cfg.player_radius {
+                                node.pos += moved * (cfg.player_sweep * (1.0 - d / cfg.player_radius) * reach);
+                            }
+                        }
+                    }
+                    for landing in landings.iter() {
+                        push_away(&mut node.pos, *landing, cfg.land_radius, cfg.land_push * reach);
+                    }
+                    node.damp(cfg.drag.clamp(0.0, 1.0));
+                }
+            }
+            rope_world.tick(1.0);
+        }
+    }
+
+    fn populate(&mut self, map: &Map, round_id: u8, screen_y: i32) {
+        let first = screen_y - 1;
+        let last = (screen_y + 21).min(19);
+
+        let mut kept = Vec::with_capacity(self.rows.len());
+        for row in self.rows.drain(..) {
+            if row.row >= first && row.row <= last {
+                kept.push(row);
+            }
+        }
+        self.rows = kept;
+
+        for row in first..=last {
+            let mut have = false;
+            for existing in self.rows.iter() {
+                if existing.row == row {
+                    have = true;
+                    break;
+                }
+            }
+            if have {
+                continue;
+            }
+            match &map.get_row(round_id, row).row_type {
+                RowType::BlockStage(descr) => {
+                    let rand = FroggyRand::from_hash((map.get_seed(), round_id, row, "fire_biome_foliage"));
+                    let row_foliage = grow_foliage_row(row, descr.cells, rand);
+                    if !row_foliage.stalks.is_empty() {
+                        self.rows.push(row_foliage);
+                    }
+                }
+                _ => {}
+            }
+        }
+    }
+
+    // All fire biome foliage behind the entities (on the ground after the tiles, before the players).
+    pub unsafe fn draw(&self) {
+        unsafe {
+            let cfg = fire_biome_foliage_config();
+            if !cfg.enabled {
+                return;
+            }
+            let colors = fire_biome_colors_config();
+            let veg_green = *colors.veg_green;
+            let veg_light = *colors.veg_light;
+            let cane_base = lerp_color_rgba(BEIGE, BROWN, 0.45);
+            let cane_tip = lerp_color_rgba(BEIGE, BROWN, 0.25);
+            let flower = lerp_color_rgba(RED, BROWN, 0.35);
+            let pod = lerp_color_rgba(GREEN_TREE, veg_green, 0.55);
+
+            for row in self.rows.iter() {
+                for foliage in row.stalks.iter() {
+                    match foliage.kind {
+                        FoliageKind::Veg { color_b } => {
+                            let (base, tip) = if color_b {
+                                (lerp_color_rgba(veg_green, DARKGREY, 0.28), lerp_color_rgba(veg_light, GREEN_TREE, 0.35))
+                            }
+                            else {
+                                (veg_green, veg_light)
+                            };
+                            foliage.stalk.draw(&row.rope_world, base, tip);
+                        }
+                        FoliageKind::BeanCane => {
+                            foliage.stalk.draw(&row.rope_world, cane_base, cane_tip);
+                        }
+                        FoliageKind::BeanVine { seed } => {
+                            foliage.stalk.draw(&row.rope_world, veg_green, veg_light);
+                            for (i, &id) in foliage.stalk.child_ids.iter().enumerate() {
+                                let pos = row.rope_world.nodes[id].pos;
+                                let px = pos.x.floor() as i32;
+                                let py = pos.y.floor() as i32;
+                                let k = i as i32 + seed;
+                                if k.rem_euclid(4) == 0 {
+                                    raylib_sys::DrawRectangle(px, py, 2, 1, flower);
+                                }
+                                else if k.rem_euclid(5) == 2 {
+                                    raylib_sys::DrawRectangle(px, py, 1, 2, pod);
+                                }
+                            }
+                        }
+                    }
+                }
             }
         }
     }
 }
 
-// Runner beans climbing a bamboo cane frame: contained inside its 8x8 wall tile, muted canes and one red blossom
-// pixel so it stays an accent, not noise.
-pub unsafe fn draw_runner_beans_prop(px: i32, py: i32, variant: i32, flipped: bool, cfg: &FireBiomeColorsConfig) {
-    unsafe {
-        let cane = lerp_color_rgba(BEIGE, BROWN, 0.45);
-        let leaf = *cfg.veg_green;
-        let light = *cfg.veg_light;
-        let blossom = lerp_color_rgba(RED, BROWN, 0.35);
-        let pod = lerp_color_rgba(GREEN_TREE, *cfg.veg_green, 0.55);
-        let v = variant.rem_euclid(FIRE_BIOME_BEAN_FRAMES as i32);
-        if v == 0 {
-            rect(px, py, flipped, 1, 5, 1, 3, cane);
-            rect(px, py, flipped, 6, 5, 1, 3, cane);
-            rect(px, py, flipped, 3, 1, 2, 2, cane);
-        }
-        else {
-            rect(px, py, flipped, 2, 4, 1, 4, cane);
-            rect(px, py, flipped, 5, 4, 1, 4, cane);
-            rect(px, py, flipped, 3, 1, 2, 2, cane);
-        }
-        rect(px, py, flipped, 2, 2, 4, 2, leaf);
-        rect(px, py, flipped, 2, 4, 3, 2, leaf);
-        rect(px, py, flipped, 3, 2, 1, 1, light);
-        rect(px, py, flipped, 4, 3, 1, 1, blossom);
-        rect(px, py, flipped, 5, 5, 1, 2, pod);
+fn push_away(pos: &mut V2, from: V2, radius: f32, push: f32) {
+    if radius <= 0.0 {
+        return;
     }
+    let away = *pos - from;
+    let d = away.mag();
+    if d < radius && d > 0.01 {
+        *pos += away.norm() * (push * (1.0 - d / radius));
+    }
+}
+
+fn grow_foliage_row(row: i32, cells: crossy_multi_core::map::block_stage::BlockStageCells, rand: FroggyRand) -> FireFoliageRow {
+    let cfg = fire_biome_foliage_config();
+    let mut out = FireFoliageRow {
+        row,
+        rope_world: RopeWorld::default(),
+        stalks: Vec::new(),
+    };
+
+    for x in 0..20 {
+        let cell_rand = rand.subrand(x);
+        match cells.cell(x) {
+            BlockStageCell::NoBlock => {
+                if cell_rand.gen_unit("veg") >= cfg.veg_chance {
+                    continue;
+                }
+                let root = V2::new(
+                    x as f32 * 8.0 + cell_rand.gen_args("root_x", cfg.veg_root_x).floor() + 0.5,
+                    row as f32 * 8.0 + cell_rand.gen_args("root_y", cfg.veg_root_y).floor() + 0.5,
+                );
+                let color_b = cell_rand.gen_unit("color_b") < cfg.veg_color_b_chance;
+                let stalks = cell_rand.gen_args("stalks", cfg.veg_stalks).round().max(1.0) as i32;
+                for s in 0..stalks {
+                    let rand = cell_rand.subrand(("veg_stalk", s));
+                    let across = if stalks > 1 { s as f32 / (stalks - 1) as f32 * 2.0 - 1.0 } else { 0.0 };
+                    let angle = across * cfg.veg_spread + (rand.gen_unit("jitter") * 2.0 - 1.0) * cfg.veg_jitter;
+                    let dir = V2::new(angle.sin(), -angle.cos());
+                    let length = rand.gen_args("length", cfg.veg_length);
+                    if length < 1.0 {
+                        continue;
+                    }
+                    let segments = (length / cfg.segment_len.max(0.5)).round().max(1.0);
+                    let segment_len = length / segments;
+                    out.stalks.push(FoliageStalk {
+                        stalk: GrassStalk::create(&mut out.rope_world, root, dir, segments as usize, segment_len),
+                        kind: FoliageKind::Veg { color_b },
+                    });
+                }
+            }
+            BlockStageCell::Wall => {
+                // Runner-bean frames only along the side hedges, not on the top/bottom wall runs.
+                if x > 2 && x < 17 {
+                    continue;
+                }
+                if cell_rand.gen_unit("beans") >= cfg.bean_chance {
+                    continue;
+                }
+                let root = V2::new(
+                    x as f32 * 8.0 + 4.0 + (cell_rand.gen_unit("bean_root_x") * 2.0 - 1.0),
+                    row as f32 * 8.0 + 7.0,
+                );
+                let cane_length = cell_rand.gen_args("bean_cane_len", cfg.bean_length);
+                if cane_length < 1.0 {
+                    continue;
+                }
+                let cane_angle = (cell_rand.gen_unit("cane_angle") * 2.0 - 1.0) * cfg.bean_jitter * 0.5;
+                let cane_dir = V2::new(cane_angle.sin(), -cane_angle.cos());
+                let cane_segments = (cane_length / cfg.segment_len.max(0.5)).round().max(1.0);
+                let cane_segment_len = cane_length / cane_segments;
+                out.stalks.push(FoliageStalk {
+                    stalk: GrassStalk::create(&mut out.rope_world, root, cane_dir, cane_segments as usize, cane_segment_len),
+                    kind: FoliageKind::BeanCane,
+                });
+
+                let vines = cell_rand.gen_args("bean_stalks", cfg.bean_stalks).round().max(1.0) as i32;
+                for s in 0..vines {
+                    let rand = cell_rand.subrand(("bean_stalk", s));
+                    let across = if vines > 1 { s as f32 / (vines - 1) as f32 * 2.0 - 1.0 } else { 0.0 };
+                    let angle = across * cfg.bean_spread + (rand.gen_unit("jitter") * 2.0 - 1.0) * cfg.bean_jitter;
+                    let dir = V2::new(angle.sin(), -angle.cos());
+                    let length = cane_length * (0.75 + rand.gen_unit("length") * 0.25);
+                    let segments = (length / cfg.segment_len.max(0.5)).round().max(1.0);
+                    let segment_len = length / segments;
+                    let seed = (rand.gen_unit("seed") * 1000.0) as i32;
+                    out.stalks.push(FoliageStalk {
+                        stalk: GrassStalk::create(&mut out.rope_world, root, dir, segments as usize, segment_len),
+                        kind: FoliageKind::BeanVine { seed },
+                    });
+                }
+            }
+            _ => {}
+        }
+    }
+    out
 }
