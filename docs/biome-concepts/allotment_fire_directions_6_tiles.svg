@@ -1,0 +1,250 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="760" height="430" viewBox="0 0 760 430" shape-rendering="crispEdges">
+  <rect width="760" height="430" fill="#111317"/>
+  <text x="20" y="28" fill="#fff1e8" font-family="ui-monospace, Consolas, monospace" font-size="15" font-weight="bold">Road Toads — Fire in the English Village Allotment: 8×8 Tile Sheet (10× Crisp Scale)</text>
+  <text x="20" y="46" fill="#98a3b6" font-family="ui-monospace, Consolas, monospace" font-size="11">All 3 visual identities use bright animated fire + high-contrast 1px-outlined push blocks for zero-explanation readability.</text>
+
+  <!-- Column headers -->
+  <g font-family="ui-monospace, Consolas, monospace" font-size="11" fill="#d7deea" text-anchor="middle">
+    <text x="180" y="72">Floor</text>
+    <text x="270" y="72">NoBlock Veg</text>
+    <text x="360" y="72">Wall (3/4)</text>
+    <text x="450" y="72">Push Block</text>
+    <text x="540" y="72">Fire Hazard</text>
+    <text x="630" y="72">Bridge</text>
+    <text x="710" y="72">Beans</text>
+  </g>
+
+  <!-- ==================== ROW 1: BLIGHT-BURN TRENCH ==================== -->
+  <g transform="translate(0, 82)">
+    <text x="20" y="34" fill="#fff1e8" font-family="ui-monospace, Consolas, monospace" font-size="12" font-weight="bold">1. Blight-Burn</text>
+    <text x="20" y="50" fill="#ffd599" font-family="ui-monospace, Consolas, monospace" font-size="10">Autumn Brick</text>
+    <text x="20" y="64" fill="#98a3b6" font-family="ui-monospace, Consolas, monospace" font-size="10">&amp; Zinc Trough</text>
+
+    <!-- Floor (8x8 * 10 = 80x80) -->
+    <g transform="translate(140, 0) scale(10)">
+      <rect width="8" height="8" fill="#e2a383"/>
+      <rect x="0" y="7" width="8" height="1" fill="#c78a6f"/>
+      <rect x="3" y="0" width="1" height="4" fill="#c78a6f"/>
+      <rect x="6" y="4" width="1" height="3" fill="#c78a6f"/>
+    </g>
+    <!-- NoBlock Veg -->
+    <g transform="translate(230, 0) scale(10)">
+      <rect width="8" height="8" fill="#4b2418"/>
+      <rect x="0" y="3" width="8" height="1" fill="#31170f"/>
+      <rect x="0" y="7" width="8" height="1" fill="#31170f"/>
+      <rect x="2" y="1" width="4" height="4" fill="#0d9143"/>
+      <rect x="3" y="2" width="2" height="2" fill="#c4e6b5"/>
+    </g>
+    <!-- Wall -->
+    <g transform="translate(320, 0) scale(10)">
+      <rect width="8" height="6" fill="#885442"/>
+      <rect x="0" y="6" width="8" height="2" fill="#3c1d13"/>
+      <rect x="0" y="0" width="8" height="1" fill="#d58f70"/>
+      <rect x="0" y="3" width="8" height="1" fill="#3c1d13"/>
+      <rect x="3" y="1" width="1" height="2" fill="#3c1d13"/>
+      <rect x="6" y="4" width="1" height="2" fill="#3c1d13"/>
+    </g>
+    <!-- Push Block (Silver-blue Zinc) -->
+    <g transform="translate(410, 0) scale(10)">
+      <rect width="8" height="8" fill="#1d2b53"/>
+      <rect x="1" y="1" width="6" height="6" fill="#97bdd7"/>
+      <rect x="1" y="1" width="6" height="1" fill="#fff1e8"/>
+      <rect x="2" y="2" width="1" height="4" fill="#fff1e8"/>
+      <rect x="5" y="2" width="1" height="4" fill="#fff1e8"/>
+      <rect x="1" y="6" width="6" height="1" fill="#6b8ba6"/>
+    </g>
+    <!-- Fire Hazard -->
+    <g transform="translate(500, 0) scale(10)">
+      <rect width="8" height="8" fill="#1a1816"/>
+      <rect x="0" y="0" width="8" height="2" fill="#3c1d13"/>
+      <rect x="0" y="3" width="8" height="5" fill="#ff004d"/>
+      <rect x="1" y="3" width="2" height="5" fill="#ffa300"/>
+      <rect x="4" y="2" width="3" height="6" fill="#ffa300"/>
+      <rect x="2" y="4" width="1" height="3" fill="#ffec27"/>
+      <rect x="5" y="3" width="2" height="4" fill="#ffec27"/>
+      <rect x="0" y="7" width="3" height="1" fill="#1a1816"/>
+    </g>
+    <!-- Sunken Bridge -->
+    <g transform="translate(590, 0) scale(10)">
+      <rect width="8" height="8" fill="#ffa300"/>
+      <rect x="1" y="1" width="6" height="6" fill="#1d2b53"/>
+      <rect x="1" y="1" width="6" height="5" fill="#506f80"/>
+      <rect x="2" y="1" width="1" height="4" fill="#dbd6d5"/>
+      <rect x="5" y="1" width="1" height="4" fill="#dbd6d5"/>
+    </g>
+    <!-- Runner Beans -->
+    <g transform="translate(680, 0) scale(8)">
+      <rect width="8" height="8" fill="#885442"/>
+      <rect x="0" y="6" width="8" height="2" fill="#3c1d13"/>
+      <rect x="1" y="4" width="1" height="4" fill="#ffccaa"/>
+      <rect x="2" y="2" width="1" height="3" fill="#ffccaa"/>
+      <rect x="6" y="4" width="1" height="4" fill="#ffccaa"/>
+      <rect x="5" y="2" width="1" height="3" fill="#ffccaa"/>
+      <rect x="3" y="0" width="2" height="2" fill="#ffccaa"/>
+      <rect x="1" y="1" width="6" height="3" fill="#3cb136"/>
+      <rect x="2" y="4" width="4" height="2" fill="#3cb136"/>
+      <rect x="2" y="1" width="1" height="1" fill="#ff004d"/>
+      <rect x="5" y="2" width="1" height="1" fill="#ff004d"/>
+      <rect x="3" y="4" width="1" height="2" fill="#80ff80"/>
+      <rect x="5" y="5" width="1" height="2" fill="#80ff80"/>
+    </g>
+  </g>
+
+  <!-- ==================== ROW 2: FROST-NIGHT SMUDGE ==================== -->
+  <g transform="translate(0, 196)">
+    <text x="20" y="34" fill="#fff1e8" font-family="ui-monospace, Consolas, monospace" font-size="12" font-weight="bold">2. Frost-Night</text>
+    <text x="20" y="50" fill="#ffd599" font-family="ui-monospace, Consolas, monospace" font-size="10">Blue-Hour Slate</text>
+    <text x="20" y="64" fill="#98a3b6" font-family="ui-monospace, Consolas, monospace" font-size="10">&amp; Paraffin Fire</text>
+
+    <!-- Floor -->
+    <g transform="translate(140, 0) scale(10)">
+      <rect width="8" height="8" fill="#9f98af"/>
+      <rect x="1" y="1" width="2" height="1" fill="#bdb9cc"/>
+      <rect x="0" y="7" width="7" height="1" fill="#7a8093"/>
+      <rect x="7" y="0" width="1" height="8" fill="#7a8093"/>
+    </g>
+    <!-- NoBlock Veg -->
+    <g transform="translate(230, 0) scale(10)">
+      <rect width="8" height="8" fill="#0f162b"/>
+      <rect x="0" y="3" width="8" height="1" fill="#080c18"/>
+      <rect x="0" y="7" width="8" height="1" fill="#080c18"/>
+      <rect x="2" y="4" width="1" height="2" fill="#fff1e8"/>
+      <rect x="5" y="4" width="1" height="2" fill="#fff1e8"/>
+      <rect x="2" y="1" width="1" height="3" fill="#10ce82"/>
+      <rect x="5" y="1" width="1" height="3" fill="#10ce82"/>
+      <rect x="1" y="1" width="1" height="1" fill="#10ce82"/>
+      <rect x="6" y="1" width="1" height="1" fill="#10ce82"/>
+    </g>
+    <!-- Wall -->
+    <g transform="translate(320, 0) scale(10)">
+      <rect width="8" height="6" fill="#d7d3d3"/>
+      <rect x="0" y="6" width="8" height="2" fill="#131c36"/>
+      <rect x="0" y="0" width="8" height="2" fill="#fff1e8"/>
+      <rect x="1" y="3" width="6" height="2" fill="#a8aab3"/>
+      <rect x="7" y="0" width="1" height="6" fill="#131c36"/>
+    </g>
+    <!-- Push Block (Honey-ochre Crate) -->
+    <g transform="translate(410, 0) scale(10)">
+      <rect width="8" height="8" fill="#1d2b53"/>
+      <rect x="1" y="1" width="6" height="6" fill="#df8415"/>
+      <rect x="1" y="1" width="6" height="1" fill="#ffeed5"/>
+      <rect x="1" y="1" width="1" height="6" fill="#ffeed5"/>
+      <rect x="1" y="3" width="6" height="1" fill="#875a31"/>
+      <rect x="1" y="5" width="6" height="1" fill="#875a31"/>
+      <rect x="3" y="2" width="2" height="1" fill="#ffeed5"/>
+    </g>
+    <!-- Fire Hazard -->
+    <g transform="translate(500, 0) scale(10)">
+      <rect width="8" height="8" fill="#070b15"/>
+      <rect x="0" y="0" width="8" height="2" fill="#131c36"/>
+      <rect x="0" y="3" width="8" height="5" fill="#ff004d"/>
+      <rect x="1" y="2" width="6" height="6" fill="#ffa300"/>
+      <rect x="2" y="3" width="2" height="4" fill="#ffec27"/>
+      <rect x="5" y="4" width="2" height="3" fill="#ffec27"/>
+      <rect x="0" y="7" width="2" height="1" fill="#070b15"/>
+      <rect x="6" y="7" width="2" height="1" fill="#070b15"/>
+    </g>
+    <!-- Sunken Bridge -->
+    <g transform="translate(590, 0) scale(10)">
+      <rect width="8" height="8" fill="#ffec27"/>
+      <rect x="1" y="1" width="6" height="6" fill="#1d2b53"/>
+      <rect x="1" y="1" width="6" height="5" fill="#97533d"/>
+      <rect x="1" y="1" width="6" height="1" fill="#e5a685"/>
+      <rect x="1" y="3" width="6" height="1" fill="#e5a685"/>
+    </g>
+    <!-- Runner Beans -->
+    <g transform="translate(680, 0) scale(8)">
+      <rect width="8" height="8" fill="#d7d3d3"/>
+      <rect x="0" y="6" width="8" height="2" fill="#131c36"/>
+      <rect x="1" y="4" width="1" height="4" fill="#ffeed5"/>
+      <rect x="2" y="2" width="1" height="3" fill="#ffeed5"/>
+      <rect x="6" y="4" width="1" height="4" fill="#ffeed5"/>
+      <rect x="5" y="2" width="1" height="3" fill="#ffeed5"/>
+      <rect x="3" y="0" width="2" height="2" fill="#ffeed5"/>
+      <rect x="1" y="1" width="6" height="3" fill="#10ce86"/>
+      <rect x="2" y="4" width="4" height="2" fill="#10ce86"/>
+      <rect x="2" y="1" width="1" height="1" fill="#ff004d"/>
+      <rect x="5" y="2" width="1" height="1" fill="#ff004d"/>
+      <rect x="3" y="4" width="1" height="2" fill="#80ff80"/>
+    </g>
+  </g>
+
+  <!-- ==================== ROW 3: RUNAWAY COMPOST FLARE ==================== -->
+  <g transform="translate(0, 310)">
+    <text x="20" y="34" fill="#fff1e8" font-family="ui-monospace, Consolas, monospace" font-size="12" font-weight="bold">3. Compost Flare</text>
+    <text x="20" y="50" fill="#ffd599" font-family="ui-monospace, Consolas, monospace" font-size="10">Dry Cotswold</text>
+    <text x="20" y="64" fill="#98a3b6" font-family="ui-monospace, Consolas, monospace" font-size="10">&amp; Teal Iron Crate</text>
+
+    <!-- Floor -->
+    <g transform="translate(140, 0) scale(10)">
+      <rect width="8" height="8" fill="#d9cab5"/>
+      <rect x="0" y="7" width="8" height="1" fill="#b8aa97"/>
+      <rect x="7" y="1" width="1" height="6" fill="#b8aa97"/>
+      <rect x="2" y="1" width="3" height="1" fill="#eee4d6"/>
+    </g>
+    <!-- NoBlock Veg -->
+    <g transform="translate(230, 0) scale(10)">
+      <rect width="8" height="8" fill="#8a5441"/>
+      <rect x="0" y="3" width="8" height="1" fill="#5a362a"/>
+      <rect x="0" y="7" width="8" height="1" fill="#5a362a"/>
+      <rect x="1" y="6" width="2" height="1" fill="#ffd489"/>
+      <rect x="1" y="2" width="6" height="3" fill="#13c83b"/>
+      <rect x="2" y="3" width="4" height="1" fill="#ffec27"/>
+    </g>
+    <!-- Wall -->
+    <g transform="translate(320, 0) scale(10)">
+      <rect width="8" height="6" fill="#359544"/>
+      <rect x="0" y="6" width="8" height="2" fill="#211e1c"/>
+      <rect x="1" y="1" width="6" height="4" fill="#28ab41"/>
+      <rect x="1" y="2" width="1" height="1" fill="#c2c3c7"/>
+      <rect x="3" y="4" width="1" height="1" fill="#c2c3c7"/>
+      <rect x="5" y="2" width="1" height="1" fill="#c2c3c7"/>
+      <rect x="0" y="0" width="2" height="6" fill="#da9676"/>
+      <rect x="1" y="1" width="1" height="5" fill="#ab5236"/>
+    </g>
+    <!-- Push Block (Weathered Teal Iron Crate) -->
+    <g transform="translate(410, 0) scale(10)">
+      <rect width="8" height="8" fill="#1d2b53"/>
+      <rect x="1" y="1" width="6" height="6" fill="#4384ab"/>
+      <rect x="2" y="1" width="4" height="1" fill="#deebcc"/>
+      <rect x="1" y="2" width="1" height="4" fill="#deebcc"/>
+      <rect x="3" y="3" width="2" height="1" fill="#1d2b53"/>
+      <rect x="1" y="6" width="6" height="1" fill="#2f5c78"/>
+    </g>
+    <!-- Fire Hazard -->
+    <g transform="translate(500, 0) scale(10)">
+      <rect width="8" height="8" fill="#371a11"/>
+      <rect x="0" y="0" width="8" height="2" fill="#211e1c"/>
+      <rect x="0" y="3" width="8" height="5" fill="#ffa300"/>
+      <rect x="0" y="4" width="2" height="4" fill="#ff004d"/>
+      <rect x="3" y="2" width="3" height="6" fill="#ff004d"/>
+      <rect x="1" y="4" width="2" height="3" fill="#ffec27"/>
+      <rect x="4" y="3" width="2" height="4" fill="#ffec27"/>
+      <rect x="5" y="7" width="3" height="1" fill="#371a11"/>
+    </g>
+    <!-- Sunken Bridge -->
+    <g transform="translate(590, 0) scale(10)">
+      <rect width="8" height="8" fill="#ffa300"/>
+      <rect x="1" y="1" width="6" height="6" fill="#1d2b53"/>
+      <rect x="1" y="1" width="6" height="5" fill="#4e7387"/>
+      <rect x="2" y="1" width="4" height="1" fill="#c3d0c1"/>
+      <rect x="2" y="4" width="4" height="1" fill="#c3d0c1"/>
+    </g>
+    <!-- Runner Beans -->
+    <g transform="translate(680, 0) scale(8)">
+      <rect width="8" height="8" fill="#359544"/>
+      <rect x="0" y="6" width="8" height="2" fill="#211e1c"/>
+      <rect x="1" y="4" width="1" height="4" fill="#ffccaa"/>
+      <rect x="2" y="2" width="1" height="3" fill="#ffccaa"/>
+      <rect x="6" y="4" width="1" height="4" fill="#ffccaa"/>
+      <rect x="5" y="2" width="1" height="3" fill="#ffccaa"/>
+      <rect x="3" y="0" width="2" height="2" fill="#ffccaa"/>
+      <rect x="1" y="1" width="6" height="3" fill="#13c83b"/>
+      <rect x="2" y="4" width="4" height="2" fill="#13c83b"/>
+      <rect x="2" y="1" width="1" height="1" fill="#ff004d"/>
+      <rect x="5" y="2" width="1" height="1" fill="#ff004d"/>
+      <rect x="3" y="4" width="1" height="2" fill="#80ff80"/>
+      <rect x="5" y="5" width="1" height="2" fill="#80ff80"/>
+    </g>
+  </g>
+</svg>

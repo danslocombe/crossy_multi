@@ -1,0 +1,1475 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<title>Road Toads — Fire in the English Village Allotment (3 Visual Identities)</title>
+<style>
+  :root {
+    --bg: #111317;
+    --panel: #191d24;
+    --panel2: #222832;
+    --border: #2f3847;
+    --text: #e9edf4;
+    --muted: #98a3b6;
+    --accent: #ffa300;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    padding: 20px 24px 52px;
+    background: var(--bg);
+    color: var(--text);
+    font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+    line-height: 1.45;
+  }
+  header {
+    max-width: 1240px;
+    margin: 0 auto 18px;
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: space-between;
+    align-items: flex-end;
+    gap: 12px;
+    border-bottom: 1px solid var(--border);
+    padding-bottom: 14px;
+  }
+  h1 {
+    margin: 0 0 4px;
+    font-size: 20px;
+    letter-spacing: 0.3px;
+    color: #fff1e8;
+  }
+  .sub {
+    color: var(--muted);
+    font-size: 12px;
+    max-width: 780px;
+  }
+  .controls {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 7px;
+    align-items: center;
+  }
+  button {
+    background: var(--panel2);
+    color: var(--text);
+    border: 1px solid var(--border);
+    border-radius: 5px;
+    padding: 6px 10px;
+    font-family: inherit;
+    font-size: 12px;
+    cursor: pointer;
+    transition: background 0.12s, border-color 0.12s;
+  }
+  button:hover { background: #2c3442; border-color: #4f5e76; }
+  button.active {
+    background: #3a2a18;
+    border-color: var(--accent);
+    color: #ffecbe;
+  }
+  main {
+    max-width: 1240px;
+    margin: 0 auto;
+    display: flex;
+    flex-direction: column;
+    gap: 22px;
+  }
+  .grid-3 {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(355px, 1fr));
+    gap: 18px;
+  }
+  .card {
+    background: var(--panel);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    padding: 14px;
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+  }
+  .card-head {
+    display: flex;
+    justify-content: space-between;
+    align-items: baseline;
+    gap: 8px;
+  }
+  .card-head h2 {
+    margin: 0;
+    font-size: 15px;
+    color: #fff1e8;
+  }
+  .tag {
+    font-size: 11px;
+    color: #ffd599;
+    background: #2b2219;
+    border: 1px solid #594025;
+    padding: 2px 7px;
+    border-radius: 4px;
+    white-space: nowrap;
+  }
+  .stage-wrap {
+    position: relative;
+    width: 320px;
+    height: 320px;
+    margin: 0 auto;
+    background: #000;
+    border-radius: 6px;
+    overflow: hidden;
+    border: 1px solid #2b323d;
+    box-shadow: 0 8px 24px rgba(0,0,0,0.48);
+  }
+  .stage-wrap canvas {
+    width: 320px;
+    height: 320px;
+    display: block;
+    image-rendering: pixelated;
+    image-rendering: crisp-edges;
+  }
+  .crt-overlay {
+    position: absolute;
+    inset: 0;
+    pointer-events: none;
+    opacity: 0;
+    transition: opacity 0.15s;
+    background:
+      repeating-linear-gradient(
+        to bottom,
+        rgba(0,0,0,0.20) 0px,
+        rgba(0,0,0,0.20) 1px,
+        rgba(255,255,255,0.02) 1px,
+        rgba(255,255,255,0.02) 2px
+      ),
+      radial-gradient(ellipse at center, rgba(0,0,0,0) 60%, rgba(0,0,0,0.48) 100%);
+  }
+  .stage-wrap.crt .crt-overlay { opacity: 1; }
+  .stage-wrap.crt { border-radius: 14px; }
+  .desc {
+    font-size: 12px;
+    color: #ccd3df;
+  }
+  .desc strong { color: #fff1e8; }
+  .meta-row {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 5px 10px;
+    font-size: 11px;
+    color: var(--muted);
+    background: var(--panel2);
+    border: 1px solid var(--border);
+    border-radius: 6px;
+    padding: 8px 10px;
+  }
+  .meta-row b { color: #e2e8f0; }
+  .glance-box {
+    font-size: 11px;
+    color: #d7deea;
+    background: #1d232d;
+    border-left: 3px solid var(--accent);
+    padding: 6px 9px;
+    border-radius: 0 5px 5px 0;
+  }
+  .glance-box b { color: #ffecbe; }
+  .section-box {
+    background: var(--panel);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    padding: 16px;
+  }
+  .section-head {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: space-between;
+    align-items: center;
+    gap: 10px;
+    margin-bottom: 12px;
+  }
+  .section-head h3 {
+    margin: 0;
+    font-size: 14px;
+    color: #fff1e8;
+  }
+  .tabs { display: flex; flex-wrap: wrap; gap: 6px; }
+  .anatomy-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(128px, 1fr));
+    gap: 12px;
+  }
+  .tile-card {
+    background: var(--panel2);
+    border: 1px solid var(--border);
+    border-radius: 6px;
+    padding: 10px;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 6px;
+    text-align: center;
+  }
+  .tile-card canvas {
+    width: 72px;
+    height: 72px;
+    image-rendering: pixelated;
+    image-rendering: crisp-edges;
+    border: 1px solid #3c4657;
+    background: #0d1014;
+  }
+  .tile-card .tname { font-size: 12px; font-weight: bold; color: #fff1e8; }
+  .tile-card .tnote { font-size: 10px; color: var(--muted); line-height: 1.3; }
+  .readability-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(340px, 1fr));
+    gap: 14px;
+  }
+  .read-card {
+    background: var(--panel2);
+    border: 1px solid var(--border);
+    border-radius: 6px;
+    padding: 10px 12px;
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+  }
+  .read-card h4 { margin: 0; font-size: 12px; color: #fff1e8; }
+  .read-card canvas {
+    width: 100%;
+    height: 72px;
+    image-rendering: pixelated;
+    image-rendering: crisp-edges;
+    border: 1px solid #384152;
+    border-radius: 4px;
+  }
+  .read-legend { font-size: 10px; color: var(--muted); }
+  .swatch-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(235px, 1fr));
+    gap: 8px;
+  }
+  .swatch {
+    display: flex;
+    align-items: center;
+    gap: 9px;
+    background: var(--panel2);
+    border: 1px solid var(--border);
+    border-radius: 5px;
+    padding: 6px 8px;
+    font-size: 11px;
+  }
+  .swatch-box {
+    width: 24px;
+    height: 24px;
+    border-radius: 4px;
+    border: 1px solid rgba(255,255,255,0.22);
+    flex-shrink: 0;
+  }
+  .swatch-key { color: #fff1e8; font-weight: bold; }
+  .swatch-expr { color: var(--muted); font-size: 10px; word-break: break-all; }
+</style>
+</head>
+<body>
+<header>
+  <div>
+    <h1>Road Toads &mdash; Fire in the English Village Allotment (3 Visual Identities)</h1>
+    <div class="sub">
+      Native 160&times;160 pixel-art mockups (scaled 2&times; crisp) framed with Road Toads&rsquo; real pastel meadow, hedges, grass &amp; spectators.
+      Every identity uses bright animated fire + a <code>road_air</code>-style fluid smoke, heat-shimmer &amp; ember field for instant pick-up-and-play &ldquo;DO NOT STEP HERE&rdquo; readability.
+    </div>
+  </div>
+  <div class="controls">
+    <button id="btnCrt" class="active">CRT: ON</button>
+    <button id="btnBloom" class="active">Fire Bloom: ON</button>
+    <button id="btnFluid" class="active">Fluid Smoke &amp; Shimmer: ON</button>
+    <button id="btnAnim" class="active">Animate: ON</button>
+    <button id="btnToads" class="active">6 Toads: ON</button>
+  </div>
+</header>
+
+<main>
+  <!-- 3 SIDE-BY-SIDE 160x160 SCENES -->
+  <section class="grid-3">
+    <article class="card">
+      <div class="card-head">
+        <h2>1. Blight-Burn Trench</h2>
+        <span class="tag">Autumn &bull; Terracotta &amp; Zinc</span>
+      </div>
+      <div class="stage-wrap crt" id="wrap-0">
+        <canvas id="scene-0" width="160" height="160"></canvas>
+        <div class="crt-overlay"></div>
+      </div>
+      <div class="desc">
+        <strong>November Plot-Clearing Day:</strong> A clay-lined burning trench piled with blighted potato haulm &amp; dry cabbage stalks crackles across the red-brick path. Toads heave <strong>cool galvanized zinc cold-frames</strong> over the flames to bridge the trench.
+      </div>
+      <div class="meta-row">
+        <div><b>Floor:</b> Sun-baked terracotta brick</div>
+        <div><b>NoBlock:</b> Deep dark dug loam + veg</div>
+        <div><b>Hazard:</b> Crackling wood-fire trench</div>
+        <div><b>Block:</b> Silver-blue zinc trough</div>
+      </div>
+      <div class="glance-box">
+        <b>At-a-glance clarity:</b> Cool silver-blue metal blocks pop sharply off warm terracotta bricks; bright orange/yellow flames + pale drifting woodsmoke scream danger.
+      </div>
+    </article>
+
+    <article class="card">
+      <div class="card-head">
+        <h2>2. Frost-Night Smudge</h2>
+        <span class="tag">Blue-Hour Frost &bull; Paraffin</span>
+      </div>
+      <div class="stage-wrap crt" id="wrap-1">
+        <canvas id="scene-1" width="160" height="160"></canvas>
+        <div class="crt-overlay"></div>
+      </div>
+      <div class="desc">
+        <strong>April Late-Frost Snap:</strong> To save tender runner-bean seedlings &amp; strawberries, plot-holders lit sunken <strong>paraffin smudge-pot channels</strong> along the frost-rimed slate lane. Toads shove <strong>warm honey-ochre seed-crates</strong> to cross the fiery trenches.
+      </div>
+      <div class="meta-row">
+        <div><b>Floor:</b> Cool twilight frost-slate</div>
+        <div><b>NoBlock:</b> Frosted indigo-peat beds</div>
+        <div><b>Hazard:</b> Blazing paraffin fire channel</div>
+        <div><b>Block:</b> Honey-ochre wood crate</div>
+      </div>
+      <div class="glance-box">
+        <b>At-a-glance clarity:</b> Maximum warm-vs-cool contrast: blazing gold/crimson flames &amp; dark oily smoke plumes cut like beacons across cool blue-grey frosty flagstones.
+      </div>
+    </article>
+
+    <article class="card">
+      <div class="card-head">
+        <h2>3. Runaway Compost Flare</h2>
+        <span class="tag">Dry August &bull; Stone &amp; Teal Iron</span>
+      </div>
+      <div class="stage-wrap crt" id="wrap-2">
+        <canvas id="scene-2" width="160" height="160"></canvas>
+        <div class="crt-overlay"></div>
+      </div>
+      <div class="desc">
+        <strong>Show-Eve Heatwave:</strong> Grass clippings &amp; dry straw stacked too deep in the communal compost trench have <strong>spontaneously flared up</strong>! Toads shove <strong>weathered allotment-teal iron tool-crates</strong> across Cotswold flagstones to smother a crossing.
+      </div>
+      <div class="meta-row">
+        <div><b>Floor:</b> Sun-bleached Cotswold stone</div>
+        <div><b>NoBlock:</b> Straw-mulched chocolate beds</div>
+        <div><b>Hazard:</b> Roaring straw/compost fire</div>
+        <div><b>Block:</b> Allotment-teal iron crate</div>
+      </div>
+      <div class="glance-box">
+        <b>At-a-glance clarity:</b> Cool painted teal iron crates never clash with the roaring red/orange straw fire; fluttering fete bunting &amp; hazy ochre smoke sell the hot updraft.
+      </div>
+    </article>
+  </section>
+
+  <!-- 8x8 TILE & PROP ANATOMY ZOOM -->
+  <section class="section-box">
+    <div class="section-head">
+      <h3>8&times;8 Tile &amp; Prop Anatomy (9&times; Crisp Zoom)</h3>
+      <div class="tabs" id="anatomyTabs">
+        <button class="active" data-idx="0">1. Blight-Burn Trench</button>
+        <button data-idx="1">2. Frost-Night Smudge</button>
+        <button data-idx="2">3. Runaway Compost Flare</button>
+      </div>
+    </div>
+    <div class="anatomy-grid" id="anatomyGrid"></div>
+  </section>
+
+  <!-- 6-CHARACTER UNOUTLINED READABILITY TEST -->
+  <section class="section-box">
+    <div class="section-head">
+      <h3>6-Character Unoutlined Readability Test (Floor &bull; NoBlock Veg &bull; Sunken Bridge)</h3>
+      <div class="sub" style="font-size:11px;">FROG &bull; WOSH &bull; BIRD &bull; DUCK &bull; SNAKE &bull; MOUSE drawn unoutlined at native pixel proportions.</div>
+    </div>
+    <div class="readability-grid">
+      <div class="read-card">
+        <h4>1. Blight-Burn Trench</h4>
+        <canvas id="read-0" width="144" height="36"></canvas>
+        <div class="read-legend">Left: Terracotta Brick Floor &bull; Mid: Dark Loam NoBlock &bull; Right: Sunken Zinc Bridge</div>
+      </div>
+      <div class="read-card">
+        <h4>2. Frost-Night Smudge</h4>
+        <canvas id="read-1" width="144" height="36"></canvas>
+        <div class="read-legend">Left: Frost-Slate Floor &bull; Mid: Frosted Peat NoBlock &bull; Right: Sunken Wood Crate</div>
+      </div>
+      <div class="read-card">
+        <h4>3. Runaway Compost Flare</h4>
+        <canvas id="read-2" width="144" height="36"></canvas>
+        <div class="read-legend">Left: Cotswold Stone Floor &bull; Mid: Straw-Mulch NoBlock &bull; Right: Sunken Teal Iron Bridge</div>
+      </div>
+    </div>
+  </section>
+
+  <!-- STYLE.INI PALETTE SWATCHES -->
+  <section class="section-box">
+    <div class="section-head">
+      <h3>Exact <code>style.ini</code> Named-Lerp Palette Swatches</h3>
+      <div class="tabs" id="swatchTabs">
+        <button class="active" data-idx="0">1. Blight-Burn Trench</button>
+        <button data-idx="1">2. Frost-Night Smudge</button>
+        <button data-idx="2">3. Runaway Compost Flare</button>
+      </div>
+    </div>
+    <div class="swatch-grid" id="swatchGrid"></div>
+  </section>
+</main>
+
+<script>
+// Exact Road Toads NAMED_COLORS from windows/src/main.rs
+const NAMED = {
+  BLACK:      [0x00, 0x00, 0x00],
+  WHITE:      [0xff, 0xf1, 0xe8],
+  BLUE:       [0x1d, 0x2b, 0x53],
+  PURPLE:     [0x7e, 0x25, 0x53],
+  GREEN:      [0x00, 0xe4, 0x36],
+  GREEN_TREE: [0x80, 0xff, 0x80],
+  BROWN:      [0xab, 0x52, 0x36],
+  DARKGREY:   [0x5f, 0x57, 0x4f],
+  GREY:       [0xc2, 0xc3, 0xc7],
+  RED:        [0xff, 0x00, 0x4d],
+  ORANGE:     [0xff, 0xa3, 0x00],
+  YELLOW:     [0xff, 0xec, 0x27],
+  SEA:        [0x29, 0xad, 0xff],
+  LILAC:      [0x83, 0x76, 0x9c],
+  PINK:       [0xff, 0x77, 0xa8],
+  BEIGE:      [0xff, 0xcc, 0xaa],
+  BEIGE_TREE: [0xff, 0xee, 0xd5],
+  GRASS:      [0xc4, 0xe6, 0xb5],
+  PATH:       [0xd1, 0xbf, 0xdb],
+  RIVER:      [0x6c, 0x6c, 0xe2],
+  RIVER_DARK: [0x5b, 0x5b, 0xe7],
+  ROAD:       [0x64, 0x64, 0x69],
+  ICE:        [0xcb, 0xdb, 0xfc],
+  FROG:       [0x4a, 0xef, 0x5c],
+  BIRD:       [0xff, 0x40, 0x40],
+  SNAKE:      [0x80, 0xff, 0xff],
+  DUCK:       [0xd9, 0xa0, 0x66],
+  MOUSE:      [0x88, 0x48, 0x35],
+  WOSH:       [0xe3, 0xab, 0xd1],
+};
+
+function lerp(a, b, t) {
+  return [
+    Math.round(a[0] + (b[0] - a[0]) * t),
+    Math.round(a[1] + (b[1] - a[1]) * t),
+    Math.round(a[2] + (b[2] - a[2]) * t),
+  ];
+}
+function rgb(c) { return `rgb(${c[0]},${c[1]},${c[2]})`; }
+function rgba(c, a) { return `rgba(${c[0]},${c[1]},${c[2]},${a})`; }
+function hex(c) {
+  return '#' + c.map(v => v.toString(16).padStart(2, '0')).join('');
+}
+
+function evalColor(expr) {
+  expr = expr.trim();
+  if (NAMED[expr]) return NAMED[expr];
+  if (expr.startsWith('lerp(') && expr.endsWith(')')) {
+    const inner = expr.slice(5, -1);
+    let depth = 0, parts = [], cur = '';
+    for (let ch of inner) {
+      if (ch === '(') depth++;
+      else if (ch === ')') depth--;
+      if (ch === ',' && depth === 0) { parts.push(cur.trim()); cur = ''; }
+      else cur += ch;
+    }
+    parts.push(cur.trim());
+    return lerp(evalColor(parts[0]), evalColor(parts[1]), parseFloat(parts[2]));
+  }
+  return [255, 0, 255];
+}
+
+// 3 Fire-in-the-Allotment Visual Identities
+const BIOMES = [
+  {
+    id: 0,
+    name: '1. Blight-Burn Trench',
+    paletteExprs: {
+      stage_0:      'lerp(BEIGE, BROWN, 0.34)',
+      stage_1:      'lerp(BEIGE, LILAC, 0.38)',
+      no_block_0:   'lerp(BROWN, BLACK, 0.56)',
+      no_block_1:   'lerp(DARKGREY, BLACK, 0.44)',
+      wall_base:    'lerp(BROWN, DARKGREY, 0.46)',
+      wall_light:   'lerp(BEIGE, BROWN, 0.50)',
+      wall_dark:    'lerp(BLACK, BROWN, 0.35)',
+      block_base:   'lerp(GREY, SEA, 0.28)',
+      block_light:  'WHITE',
+      block_dark:   'BLUE',
+      lava_0:       'ORANGE',
+      lava_1:       'RED',
+      lava_glow:    'YELLOW',
+      char_bed:     'lerp(BLACK, DARKGREY, 0.28)',
+      bridge_base:  'lerp(DARKGREY, SEA, 0.28)',
+      bridge_light: 'lerp(GREY, WHITE, 0.42)',
+      bridge_ember: 'ORANGE',
+      smoke_color:  'lerp(GREY, WHITE, 0.35)',
+    },
+    tileNotes: {
+      floor:   'Sun-baked red-brick path (calm checker)',
+      noblock: 'Deep dug loam + winter cabbages & carrots',
+      wall:    'Creosoted raised timber bed + 2px dark face',
+      block:   'Cool silver-blue zinc trough (1px outline)',
+      hazard:  '2px dark clay lip + crackling haulm fire',
+      bridge:  'Sunken zinc plate + glowing ember seam',
+      beans:   'Autumn cane A-frame w/ scarlet pods',
+      prop:    'Plot 14 potting shed & terracotta pots',
+    },
+  },
+  {
+    id: 1,
+    name: '2. Frost-Night Smudge',
+    paletteExprs: {
+      stage_0:      'lerp(LILAC, GREY, 0.44)',
+      stage_1:      'lerp(BLUE, GREY, 0.56)',
+      no_block_0:   'lerp(BLUE, BLACK, 0.48)',
+      no_block_1:   'lerp(DARKGREY, BLUE, 0.46)',
+      wall_base:    'lerp(GREY, WHITE, 0.35)',
+      wall_light:   'WHITE',
+      wall_dark:    'lerp(BLUE, BLACK, 0.35)',
+      block_base:   'lerp(ORANGE, BROWN, 0.38)',
+      block_light:  'BEIGE_TREE',
+      block_dark:   'BLUE',
+      lava_0:       'ORANGE',
+      lava_1:       'RED',
+      lava_glow:    'YELLOW',
+      char_bed:     'lerp(BLACK, BLUE, 0.25)',
+      bridge_base:  'lerp(BROWN, DARKGREY, 0.26)',
+      bridge_light: 'lerp(BEIGE, BROWN, 0.32)',
+      bridge_ember: 'YELLOW',
+      smoke_color:  'lerp(BLUE, DARKGREY, 0.45)',
+    },
+    tileNotes: {
+      floor:   'Cool twilight frost-slate flagstones',
+      noblock: 'Frosted indigo-peat + leeks & strawberries',
+      wall:    'Whitewashed frost-rimed frame + 2px base',
+      block:   'Warm honey-ochre seed-crate (1px outline)',
+      hazard:  '2px brick lip + open-flame paraffin channel',
+      bridge:  'Sunken crate smothering pot + gold rim',
+      beans:   'Frost-dusted cane wigwam w/ red blooms',
+      prop:    'Lit shed window, water butt & jerrycan',
+    },
+  },
+  {
+    id: 2,
+    name: '3. Runaway Compost Flare',
+    paletteExprs: {
+      stage_0:      'lerp(BEIGE_TREE, DARKGREY, 0.24)',
+      stage_1:      'lerp(BEIGE, DARKGREY, 0.32)',
+      no_block_0:   'lerp(BROWN, DARKGREY, 0.44)',
+      no_block_1:   'lerp(BROWN, BLACK, 0.46)',
+      wall_base:    'lerp(GREEN, DARKGREY, 0.56)',
+      wall_light:   'lerp(BEIGE, BROWN, 0.44)',
+      wall_dark:    'lerp(BLACK, DARKGREY, 0.35)',
+      block_base:   'lerp(SEA, DARKGREY, 0.48)',
+      block_light:  'lerp(GRASS, WHITE, 0.45)',
+      block_dark:   'BLUE',
+      lava_0:       'RED',
+      lava_1:       'ORANGE',
+      lava_glow:    'YELLOW',
+      char_bed:     'lerp(BLACK, BROWN, 0.32)',
+      bridge_base:  'lerp(DARKGREY, SEA, 0.32)',
+      bridge_light: 'lerp(GREY, GRASS, 0.35)',
+      bridge_ember: 'ORANGE',
+      smoke_color:  'lerp(BEIGE, DARKGREY, 0.58)',
+    },
+    tileNotes: {
+      floor:   'Sun-bleached Cotswold / York flagstones',
+      noblock: 'Straw-mulched beds + marrows & onions',
+      wall:    'Summer hedgerow + chicken-wire & posts',
+      block:   'Weathered allotment-teal iron crate',
+      hazard:  '2px timber lip + roaring straw/compost fire',
+      bridge:  'Sunken iron crate + warm ember collar',
+      beans:   'Lush summer runner-bean trellis + blooms',
+      prop:    'Rainwater butt, seed trays & fete bunting',
+    },
+  },
+];
+
+for (const b of BIOMES) {
+  b.pal = {};
+  for (const [k, expr] of Object.entries(b.paletteExprs)) {
+    b.pal[k] = evalColor(expr);
+  }
+}
+
+// 20x20 tile grid (each tile = 8x8 px -> 160x160)
+// Layout:
+// Rows 0..1: Top meadow exit (Path + hedges)
+// Rows 2..12: Allotment Fire Stage (11 rows tall, 16 cols wide inside cols 2..17)
+// Rows 13..19: Bottom meadow approach + spectators (matching blocks/go.screen.png)
+const STAGE_MAP = [
+  'WWWWWWHHHHHHWWWWWWWW', // row 2: top wall with 2 fire-trench openings/vents? Wait: keep perimeter walls + inner fire trench!
+  'WWFFFFFNNNNFFFFFFFWW', // row 3: floor + veg beds
+  'WWFFBFFNNNNFFFBFFFWW', // row 4: pushable blocks + veg beds
+  'WWFFFFFFFFFFFBBFFFWW', // row 5: brick path
+  'WWHHHHHHHBHHHHHHHHWW', // row 6: FIRE TRENCH with 1 sunken bridge at col 9!
+  'WWHHHHHHHBHHHHHHHHWW', // row 7: 2-row wide fire trench with sunken bridge at col 9
+  'WWFFNNNNFFFFFNNNFFWW', // row 8: veg beds + floor
+  'WWFFNNNNFFBFFNNNFFWW', // row 9: veg beds + pushable block ready to shove
+  'WWFFFFFFFFFFFFFFFFWW', // row 10: entry path
+  'WWNNFFFFFFFFFFFFNNWW', // row 11: corner veg beds
+  'WWWWWFFFFFFFFFWWWWWW', // row 12: south allotment gate
+];
+// Note: cols 0..1 and 18..19 are side walls 'W' (2 tiles thick like blocks/go.screen.png)
+
+// Deterministic hash
+function hash2(x, y, seed = 0) {
+  let n = (x * 374761393 + y * 668265263 + seed * 1442695041) | 0;
+  n = (n ^ (n >> 13)) * 1274126177;
+  return ((n ^ (n >> 16)) >>> 0) / 4294967296;
+}
+
+// Lightweight CPU fluid/smoke/heat field (inspired by road_air.rs)
+// Grid: 40x24 cells (4px per cell across 160x96 stage region, y=16..112)
+function makeFluidSim(biomeId) {
+  const gw = 40, gh = 24;
+  const smoke = new Float32Array(gw * gh);
+  const smokeNext = new Float32Array(gw * gh);
+  const temp = new Float32Array(gw * gh);
+  const tempNext = new Float32Array(gw * gh);
+  const sparks = [];
+  for (let i = 0; i < 22; i++) {
+    sparks.push({
+      x: 18 + hash2(i, 1, biomeId) * 124,
+      y: 48 + hash2(i, 2, biomeId) * 16,
+      vx: (biomeId === 1 ? -0.14 : 0.16) + (hash2(i, 3, biomeId) - 0.5) * 0.18,
+      vy: -0.28 - hash2(i, 4, biomeId) * 0.35,
+      life: hash2(i, 5, biomeId),
+      maxLife: 0.7 + hash2(i, 6, biomeId) * 0.8,
+    });
+  }
+  return { gw, gh, smoke, smokeNext, temp, tempNext, sparks, biomeId };
+}
+
+const FLUIDS = [makeFluidSim(0), makeFluidSim(1), makeFluidSim(2)];
+
+function stepFluid(sim, t) {
+  const { gw, gh, smoke, smokeNext, temp, tempNext, sparks, biomeId } = sim;
+  const wind = (biomeId === 1 ? -0.22 : biomeId === 2 ? 0.18 : 0.28) + Math.sin(t * 0.03 + biomeId) * 0.08;
+
+  // Inject heat & smoke along fire trench rows (stage rows 6..7 -> screen y 48..64 -> fluid y 8..12)
+  for (let gx = 4; gx < gw - 4; gx++) {
+    // Skip sunken bridge column (col 9 -> x 72..80 -> gx 18..19)
+    const isBridge = (gx === 18 || gx === 19);
+    const baseRate = isBridge ? 0.15 : 0.92;
+    const pulse = 0.65 + 0.35 * Math.sin(t * 0.12 + gx * 0.9 + biomeId * 2.1);
+    const idx1 = 9 * gw + gx;
+    const idx2 = 10 * gw + gx;
+    temp[idx1] = Math.min(1.0, temp[idx1] + baseRate * pulse * 0.38);
+    temp[idx2] = Math.min(1.0, temp[idx2] + baseRate * pulse * 0.30);
+    // Smoke rises stronger in intermittent plumes
+    const plume = Math.max(0, Math.sin(gx * 0.55 - t * 0.05 + biomeId * 1.7));
+    if (plume > 0.2) {
+      smoke[idx1] = Math.min(1.0, smoke[idx1] + baseRate * plume * 0.22);
+    }
+  }
+
+  // Semi-Lagrangian advection + buoyancy + dissipation
+  for (let gy = 0; gy < gh; gy++) {
+    for (let gx = 0; gx < gw; gx++) {
+      const idx = gy * gw + gx;
+      const localTemp = temp[idx];
+      const vy = -(0.22 + localTemp * 0.32); // hot air rises
+      const vx = wind + Math.sin(gy * 0.5 + t * 0.06 + gx * 0.2) * 0.12;
+      let sx = gx - vx;
+      let sy = gy - vy;
+      if (sx < 0) sx = 0; if (sx > gw - 1.001) sx = gw - 1.001;
+      if (sy < 0) sy = 0; if (sy > gh - 1.001) sy = gh - 1.001;
+      const x0 = sx | 0, y0 = sy | 0;
+      const fx = sx - x0, fy = sy - y0;
+      const i00 = y0 * gw + x0;
+      const i10 = i00 + 1;
+      const i01 = i00 + gw;
+      const i11 = i01 + 1;
+
+      const sVal =
+        (smoke[i00] * (1 - fx) + smoke[i10] * fx) * (1 - fy) +
+        (smoke[i01] * (1 - fx) + smoke[i11] * fx) * fy;
+      const tVal =
+        (temp[i00] * (1 - fx) + temp[i10] * fx) * (1 - fy) +
+        (temp[i01] * (1 - fx) + temp[i11] * fx) * fy;
+
+      smokeNext[idx] = sVal * 0.915;
+      tempNext[idx] = tVal * 0.86;
+    }
+  }
+  smoke.set(smokeNext);
+  temp.set(tempNext);
+
+  // Step rising embers/sparks
+  for (let i = 0; i < sparks.length; i++) {
+    const sp = sparks[i];
+    sp.life += 0.016;
+    sp.x += sp.vx + wind * 0.75 + Math.sin(t * 0.15 + i) * 0.1;
+    sp.y += sp.vy;
+    if (sp.life > sp.maxLife || sp.y < 14 || sp.x < 16 || sp.x > 144) {
+      sp.life = 0;
+      let nx = 18 + hash2(i, (t | 0) + 7, biomeId) * 124;
+      if (nx > 71 && nx < 81) nx += 14; // avoid bridge center
+      sp.x = nx;
+      sp.y = 50 + hash2(i, (t | 0) + 19, biomeId) * 12;
+      sp.vy = -0.26 - hash2(i, (t | 0) + 31, biomeId) * 0.36;
+    }
+  }
+}
+
+// Pre-warm fluid sims so frame 0 already looks alive
+for (let k = 0; k < 40; k++) {
+  for (const sim of FLUIDS) stepFluid(sim, k);
+}
+
+// --- TILE DRAWING PRIMITIVES (8x8) ---
+function drawFloorTile(ctx, x, y, col, row, biome) {
+  const p = biome.pal;
+  const alt = (col + row) & 1;
+  ctx.fillStyle = rgb(alt ? p.stage_1 : p.stage_0);
+  ctx.fillRect(x, y, 8, 8);
+  // Subtle material grain (low noise so unoutlined toads pop)
+  const mortar = rgb(lerp(alt ? p.stage_1 : p.stage_0, p.wall_dark, 0.14));
+  const hi = rgb(lerp(alt ? p.stage_1 : p.stage_0, NAMED.WHITE, 0.18));
+  if (biome.id === 0) {
+    // Terracotta brick subtle mortar ticks
+    ctx.fillStyle = mortar;
+    ctx.fillRect(x, y + 7, 8, 1);
+    ctx.fillRect(x + (alt ? 3 : 6), y, 1, 4);
+    ctx.fillRect(x + (alt ? 6 : 2), y + 4, 1, 3);
+  } else if (biome.id === 1) {
+    // Frost-slate flagstone corner sheen
+    ctx.fillStyle = hi;
+    ctx.fillRect(x + 1, y + 1, 2, 1);
+    ctx.fillStyle = mortar;
+    ctx.fillRect(x, y + 7, 7, 1);
+    ctx.fillRect(x + 7, y, 1, 8);
+  } else {
+    // Cotswold buff flagstone subtle seam
+    ctx.fillStyle = mortar;
+    ctx.fillRect(x, y + 7, 8, 1);
+    ctx.fillRect(x + (alt ? 7 : 0), y + 1, 1, 6);
+    ctx.fillStyle = hi;
+    ctx.fillRect(x + 2, y + 1, 3, 1);
+  }
+}
+
+function drawNoBlockTile(ctx, x, y, col, row, biome, tick) {
+  const p = biome.pal;
+  const alt = (col + row) & 1;
+  ctx.fillStyle = rgb(alt ? p.no_block_1 : p.no_block_0);
+  ctx.fillRect(x, y, 8, 8);
+  // Furrow lines
+  ctx.fillStyle = rgb(lerp(p.no_block_0, NAMED.BLACK, 0.35));
+  ctx.fillRect(x, y + 3, 8, 1);
+  ctx.fillRect(x, y + 7, 8, 1);
+
+  // Allotment crops (tiny 4x3 / 5x4 tidy veg)
+  const h = hash2(col, row, biome.id + 11);
+  if (biome.id === 0) {
+    // Autumn plot: cabbages, carrot greens, red rhubarb
+    if (h < 0.42) {
+      // Blue-green winter cabbage
+      ctx.fillStyle = rgb(lerp(NAMED.GREEN, NAMED.BLUE, 0.45));
+      ctx.fillRect(x + 2, y + 1, 4, 4);
+      ctx.fillStyle = rgb(NAMED.GRASS);
+      ctx.fillRect(x + 3, y + 2, 2, 2);
+    } else if (h < 0.75) {
+      // Orange-topped carrots + leafy greens
+      ctx.fillStyle = rgb(NAMED.ORANGE);
+      ctx.fillRect(x + 2, y + 4, 2, 2);
+      ctx.fillRect(x + 5, y + 3, 2, 2);
+      ctx.fillStyle = rgb(lerp(NAMED.GREEN, NAMED.DARKGREY, 0.25));
+      ctx.fillRect(x + 2, y + 2, 2, 2);
+      ctx.fillRect(x + 5, y + 1, 2, 2);
+    } else {
+      // Red-stemmed rhubarb
+      ctx.fillStyle = rgb(NAMED.RED);
+      ctx.fillRect(x + 3, y + 4, 2, 2);
+      ctx.fillStyle = rgb(lerp(NAMED.GREEN, NAMED.DARKGREY, 0.3));
+      ctx.fillRect(x + 1, y + 1, 6, 3);
+      ctx.fillStyle = rgb(NAMED.GREEN_TREE);
+      ctx.fillRect(x + 2, y + 2, 2, 1);
+    }
+  } else if (biome.id === 1) {
+    // Frost-night plot: pale leeks, frosted cabbages, strawberry cloche dots
+    if (h < 0.40) {
+      // Pale white-stemmed leeks
+      ctx.fillStyle = rgb(NAMED.WHITE);
+      ctx.fillRect(x + 2, y + 4, 1, 2);
+      ctx.fillRect(x + 5, y + 4, 1, 2);
+      ctx.fillStyle = rgb(lerp(NAMED.GREEN, NAMED.SEA, 0.38));
+      ctx.fillRect(x + 2, y + 1, 1, 3);
+      ctx.fillRect(x + 5, y + 1, 1, 3);
+      ctx.fillRect(x + 1, y + 1, 1, 1);
+      ctx.fillRect(x + 6, y + 1, 1, 1);
+    } else if (h < 0.72) {
+      // Frost-dusted purple-green cabbage
+      ctx.fillStyle = rgb(lerp(NAMED.PURPLE, NAMED.BLUE, 0.35));
+      ctx.fillRect(x + 2, y + 2, 4, 4);
+      ctx.fillStyle = rgb(NAMED.ICE);
+      ctx.fillRect(x + 3, y + 2, 2, 1);
+    } else {
+      // Strawberry blossoms under frost
+      ctx.fillStyle = rgb(lerp(NAMED.GREEN, NAMED.BLUE, 0.4));
+      ctx.fillRect(x + 1, y + 2, 6, 3);
+      ctx.fillStyle = rgb(NAMED.WHITE);
+      ctx.fillRect(x + 2, y + 2, 1, 1);
+      ctx.fillRect(x + 5, y + 3, 1, 1);
+      ctx.fillStyle = rgb(NAMED.RED);
+      ctx.fillRect(x + 4, y + 4, 1, 1);
+    }
+  } else {
+    // Dry August plot: straw mulch wisps + giant marrows, strawberries, show onions
+    ctx.fillStyle = rgb(lerp(NAMED.BEIGE, NAMED.YELLOW, 0.25));
+    ctx.fillRect(x + 1, y + 6, 2, 1);
+    ctx.fillRect(x + 5, y + 1, 2, 1);
+    if (h < 0.38) {
+      // Giant green/yellow prize marrow
+      ctx.fillStyle = rgb(lerp(NAMED.GREEN, NAMED.DARKGREY, 0.2));
+      ctx.fillRect(x + 1, y + 2, 6, 3);
+      ctx.fillStyle = rgb(NAMED.YELLOW);
+      ctx.fillRect(x + 2, y + 3, 4, 1);
+    } else if (h < 0.72) {
+      // Strawberries
+      ctx.fillStyle = rgb(lerp(NAMED.GREEN, NAMED.DARKGREY, 0.25));
+      ctx.fillRect(x + 1, y + 2, 5, 3);
+      ctx.fillStyle = rgb(NAMED.RED);
+      ctx.fillRect(x + 2, y + 4, 1, 1);
+      ctx.fillRect(x + 5, y + 3, 1, 1);
+    } else {
+      // Show onions
+      ctx.fillStyle = rgb(NAMED.BEIGE);
+      ctx.fillRect(x + 2, y + 4, 2, 2);
+      ctx.fillRect(x + 5, y + 4, 2, 2);
+      ctx.fillStyle = rgb(NAMED.GREEN_TREE);
+      ctx.fillRect(x + 2, y + 1, 1, 3);
+      ctx.fillRect(x + 5, y + 1, 1, 3);
+    }
+  }
+}
+
+function drawWallTile(ctx, x, y, col, row, biome) {
+  const p = biome.pal;
+  ctx.fillStyle = rgb(p.wall_base);
+  ctx.fillRect(x, y, 8, 6);
+  // 2px dark 3/4 front face (matching Road Toads hedges & walls)
+  ctx.fillStyle = rgb(p.wall_dark);
+  ctx.fillRect(x, y + 6, 8, 2);
+
+  if (biome.id === 0) {
+    // Creosoted timber raised-bed planks
+    ctx.fillStyle = rgb(p.wall_light);
+    ctx.fillRect(x, y, 8, 1);
+    ctx.fillStyle = rgb(p.wall_dark);
+    ctx.fillRect(x, y + 3, 8, 1);
+    ctx.fillRect(x + ((col + row) % 2 ? 3 : 6), y + 1, 1, 2);
+    ctx.fillRect(x + ((col + row) % 2 ? 6 : 2), y + 4, 1, 2);
+  } else if (biome.id === 1) {
+    // Whitewashed frost-rimed raised-bed / greenhouse cold-wall
+    ctx.fillStyle = rgb(p.wall_light);
+    ctx.fillRect(x, y, 8, 2);
+    ctx.fillStyle = rgb(lerp(p.wall_base, NAMED.BLUE, 0.25));
+    ctx.fillRect(x + 1, y + 3, 6, 2);
+    ctx.fillStyle = rgb(p.wall_dark);
+    ctx.fillRect(x + 7, y, 1, 6);
+  } else {
+    // Lush summer hedgerow + chicken-wire timber fence posts
+    ctx.fillStyle = rgb(lerp(NAMED.GREEN, NAMED.DARKGREY, 0.42));
+    ctx.fillRect(x + 1, y + 1, 6, 4);
+    ctx.fillStyle = rgb(NAMED.GREY);
+    // Chicken wire crosshatch
+    ctx.fillRect(x + 1, y + 2, 1, 1);
+    ctx.fillRect(x + 3, y + 4, 1, 1);
+    ctx.fillRect(x + 5, y + 2, 1, 1);
+    // Timber post
+    ctx.fillStyle = rgb(p.wall_light);
+    ctx.fillRect(x, y, 2, 6);
+    ctx.fillStyle = rgb(NAMED.BROWN);
+    ctx.fillRect(x + 1, y + 1, 1, 5);
+  }
+}
+
+function drawBlockTile(ctx, x, y, biome) {
+  const p = biome.pal;
+  // Crisp 1px dark outline (matching lobby crates & cars)
+  ctx.fillStyle = rgb(p.block_dark);
+  ctx.fillRect(x, y, 8, 8);
+  // Inner body
+  ctx.fillStyle = rgb(p.block_base);
+  ctx.fillRect(x + 1, y + 1, 6, 6);
+  // Top highlight bevel
+  ctx.fillStyle = rgb(p.block_light);
+  ctx.fillRect(x + 1, y + 1, 6, 1);
+
+  if (biome.id === 0) {
+    // Galvanized zinc cold-frame/trough with corrugated specular ribs
+    ctx.fillRect(x + 2, y + 2, 1, 4);
+    ctx.fillRect(x + 5, y + 2, 1, 4);
+    ctx.fillStyle = rgb(lerp(p.block_base, p.block_dark, 0.35));
+    ctx.fillRect(x + 1, y + 6, 6, 1);
+  } else if (biome.id === 1) {
+    // Honey-ochre slatted wooden seed-crate
+    ctx.fillRect(x + 1, y + 1, 1, 6);
+    ctx.fillStyle = rgb(lerp(p.block_base, p.block_dark, 0.45));
+    ctx.fillRect(x + 1, y + 3, 6, 1);
+    ctx.fillRect(x + 1, y + 5, 6, 1);
+    ctx.fillStyle = rgb(p.block_light);
+    ctx.fillRect(x + 3, y + 2, 2, 1);
+  } else {
+    // Weathered allotment-teal painted iron tool-crate with handle & rivets
+    ctx.fillStyle = rgb(p.block_light);
+    ctx.fillRect(x + 2, y + 1, 4, 1);
+    ctx.fillRect(x + 1, y + 2, 1, 4);
+    ctx.fillStyle = rgb(p.block_dark);
+    ctx.fillRect(x + 3, y + 3, 2, 1);
+    ctx.fillStyle = rgb(lerp(p.block_base, NAMED.BLACK, 0.3));
+    ctx.fillRect(x + 1, y + 6, 6, 1);
+  }
+}
+
+function drawHazardTile(ctx, x, y, col, row, biome, tick, isTopRow) {
+  const p = biome.pal;
+  // Charred dark trench bed
+  ctx.fillStyle = rgb(p.char_bed);
+  ctx.fillRect(x, y, 8, 8);
+
+  // Recessed 2px dark top lip (matching bank_wall_px in rivers/go.screen.png)
+  const startY = isTopRow ? 2 : 0;
+  if (isTopRow) {
+    ctx.fillStyle = rgb(p.wall_dark);
+    ctx.fillRect(x, y, 8, 2);
+    ctx.fillStyle = rgb(lerp(p.wall_dark, p.lava_0, 0.25));
+    ctx.fillRect(x, y + 1, 8, 1);
+  }
+
+  // Animated fire tongues (bright RED / ORANGE / YELLOW — instant danger!)
+  const phase = tick * 0.16 + col * 1.37 + row * 2.13 + biome.id * 1.7;
+  // Base hot bed
+  ctx.fillStyle = rgb(p.lava_1);
+  ctx.fillRect(x, y + startY + 1, 8, 8 - startY - 1);
+
+  // Charred twigs/smudge-pot rims for grounded allotment texture
+  ctx.fillStyle = rgb(p.char_bed);
+  if (biome.id === 1) {
+    // Paraffin smudge-pot dark iron rim peeks
+    ctx.fillRect(x, y + 7, 2, 1);
+    ctx.fillRect(x + 6, y + 7, 2, 1);
+  } else {
+    ctx.fillRect(x + ((col * 3) % 5), y + 7, 3, 1);
+  }
+
+  // Orange middle flame waves
+  ctx.fillStyle = rgb(p.lava_0);
+  for (let px = 0; px < 8; px++) {
+    const wave = Math.sin(phase + px * 0.9);
+    const h = Math.max(2, Math.min(6 - startY, Math.round(3.5 + wave * 2.0)));
+    ctx.fillRect(x + px, y + 8 - h, 1, h);
+  }
+
+  // Bright YELLOW core tongues
+  ctx.fillStyle = rgb(p.lava_glow);
+  for (let px = 1; px < 7; px += 2) {
+    const flick = Math.sin(phase * 1.4 + px * 1.7);
+    if (flick > -0.2) {
+      const h = Math.max(1, Math.min(4 - (isTopRow ? 1 : 0), Math.round(2.2 + flick * 1.8)));
+      ctx.fillRect(x + px, y + 7 - h, 2, h);
+    }
+  }
+}
+
+function drawBridgeTile(ctx, x, y, biome, tick) {
+  const p = biome.pal;
+  // Glowing ember seam around sunken bridge
+  const pulse = 0.7 + 0.3 * Math.sin(tick * 0.14 + x * 0.2);
+  ctx.fillStyle = rgb(lerp(p.lava_1, p.bridge_ember, pulse));
+  ctx.fillRect(x, y, 8, 8);
+  // Sunken plate (1px inset)
+  ctx.fillStyle = rgb(p.block_dark);
+  ctx.fillRect(x + 1, y + 1, 6, 6);
+  ctx.fillStyle = rgb(p.bridge_base);
+  ctx.fillRect(x + 1, y + 1, 6, 5);
+  ctx.fillStyle = rgb(p.bridge_light);
+  if (biome.id === 0) {
+    ctx.fillRect(x + 2, y + 1, 1, 4);
+    ctx.fillRect(x + 5, y + 1, 1, 4);
+  } else if (biome.id === 1) {
+    ctx.fillRect(x + 1, y + 1, 6, 1);
+    ctx.fillRect(x + 1, y + 3, 6, 1);
+  } else {
+    ctx.fillRect(x + 2, y + 1, 4, 1);
+    ctx.fillRect(x + 2, y + 4, 4, 1);
+  }
+}
+
+// Runner-bean bamboo cane frame prop (8x10, anchored on wall/edge)
+function drawRunnerBeans(ctx, x, y, biome, tick, seed = 0) {
+  const sway = Math.round(Math.sin(tick * 0.06 + seed * 1.9) * 0.8);
+  const cane = biome.id === 1 ? NAMED.BEIGE_TREE : NAMED.BEIGE;
+  const leaf = biome.id === 0
+    ? lerp(NAMED.GREEN, NAMED.BROWN, 0.35)
+    : biome.id === 1
+      ? lerp(NAMED.GREEN, NAMED.SEA, 0.4)
+      : lerp(NAMED.GREEN, NAMED.DARKGREY, 0.2);
+
+  // Bamboo A-frame canes
+  ctx.fillStyle = rgb(cane);
+  ctx.fillRect(x + 1, y + 4, 1, 4);
+  ctx.fillRect(x + 2, y + 2, 1, 3);
+  ctx.fillRect(x + 6, y + 4, 1, 4);
+  ctx.fillRect(x + 5, y + 2, 1, 3);
+  ctx.fillRect(x + 3 + sway, y, 2, 2);
+
+  // Climbing vine foliage
+  ctx.fillStyle = rgb(leaf);
+  ctx.fillRect(x + 1 + sway, y + 1, 6, 3);
+  ctx.fillRect(x + 2, y + 4, 4, 2);
+
+  // Scarlet runner-bean flowers + green pods
+  ctx.fillStyle = rgb(NAMED.RED);
+  ctx.fillRect(x + 2 + sway, y + 1, 1, 1);
+  ctx.fillRect(x + 5 + sway, y + 2, 1, 1);
+  ctx.fillStyle = rgb(NAMED.GREEN_TREE);
+  ctx.fillRect(x + 3, y + 4, 1, 2);
+  ctx.fillRect(x + 5, y + 5, 1, 2);
+}
+
+// Biome-specific allotment corner prop (8x8 for anatomy, also placed on perimeter)
+function drawCornerProp(ctx, x, y, biome, tick) {
+  if (biome.id === 0) {
+    // Green-roofed potting shed corner + "14" plaque + terracotta pot
+    ctx.fillStyle = rgb(lerp(NAMED.GREEN, NAMED.DARKGREY, 0.52));
+    ctx.fillRect(x, y, 8, 3);
+    ctx.fillStyle = rgb(NAMED.BROWN);
+    ctx.fillRect(x, y + 3, 8, 4);
+    ctx.fillStyle = rgb(NAMED.WHITE);
+    ctx.fillRect(x + 2, y + 4, 4, 2);
+    ctx.fillStyle = rgb(NAMED.BLACK);
+    ctx.fillRect(x + 3, y + 4, 1, 2);
+    ctx.fillRect(x, y + 7, 8, 1);
+  } else if (biome.id === 1) {
+    // Rainwater butt + red paraffin jerrycan + lit shed glow
+    ctx.fillStyle = rgb(lerp(NAMED.GREEN, NAMED.BLUE, 0.52));
+    ctx.fillRect(x + 1, y + 1, 4, 6);
+    ctx.fillStyle = rgb(NAMED.ICE);
+    ctx.fillRect(x + 1, y + 1, 4, 1); // frost rim
+    // Red paraffin jerrycan
+    ctx.fillStyle = rgb(NAMED.RED);
+    ctx.fillRect(x + 5, y + 4, 3, 3);
+    ctx.fillStyle = rgb(NAMED.YELLOW);
+    ctx.fillRect(x + 6, y + 3, 1, 1);
+  } else {
+    // Green rainwater butt + wooden seed tray + fete pennant
+    ctx.fillStyle = rgb(lerp(NAMED.GREEN, NAMED.DARKGREY, 0.45));
+    ctx.fillRect(x + 1, y + 1, 4, 6);
+    ctx.fillStyle = rgb(NAMED.SEA);
+    ctx.fillRect(x + 2, y + 1, 2, 1);
+    // Stacked seed tray
+    ctx.fillStyle = rgb(NAMED.BEIGE);
+    ctx.fillRect(x + 5, y + 4, 3, 3);
+    ctx.fillStyle = rgb(NAMED.GREEN_TREE);
+    ctx.fillRect(x + 5, y + 3, 3, 1);
+  }
+}
+
+// --- UNOUTLINED ROAD TOADS CHARACTERS (6 skins) ---
+function drawToad(ctx, x, y, skinName) {
+  const c = NAMED[skinName];
+  // Subtle ground shadow
+  ctx.fillStyle = 'rgba(0,0,0,0.28)';
+  ctx.fillRect(x + 1, y + 6, 6, 1);
+
+  if (skinName === 'FROG') {
+    ctx.fillStyle = rgb(c);
+    ctx.fillRect(x + 1, y + 2, 6, 4);
+    ctx.fillRect(x + 1, y + 1, 2, 1);
+    ctx.fillRect(x + 5, y + 1, 2, 1);
+    ctx.fillStyle = rgb(NAMED.WHITE);
+    ctx.fillRect(x + 1, y + 1, 2, 2);
+    ctx.fillRect(x + 5, y + 1, 2, 2);
+    ctx.fillStyle = rgb(NAMED.BLACK);
+    ctx.fillRect(x + 2, y + 1, 1, 1);
+    ctx.fillRect(x + 5, y + 1, 1, 1);
+  } else if (skinName === 'WOSH') {
+    ctx.fillStyle = rgb(c);
+    ctx.fillRect(x + 2, y + 1, 3, 5);
+    ctx.fillRect(x + 1, y + 4, 5, 2);
+    ctx.fillStyle = rgb(NAMED.BLACK);
+    ctx.fillRect(x + 4, y + 1, 1, 1);
+  } else if (skinName === 'BIRD') {
+    ctx.fillStyle = rgb(c);
+    ctx.fillRect(x + 1, y + 1, 5, 5);
+    ctx.fillStyle = rgb(NAMED.YELLOW);
+    ctx.fillRect(x + 6, y + 3, 2, 1);
+    ctx.fillStyle = rgb(NAMED.WHITE);
+    ctx.fillRect(x + 4, y + 2, 2, 1);
+    ctx.fillStyle = rgb(NAMED.BLACK);
+    ctx.fillRect(x + 5, y + 2, 1, 1);
+  } else if (skinName === 'DUCK') {
+    ctx.fillStyle = rgb(c);
+    ctx.fillRect(x + 1, y + 2, 5, 4);
+    ctx.fillRect(x + 2, y + 1, 3, 2);
+    ctx.fillStyle = rgb(NAMED.ORANGE);
+    ctx.fillRect(x + 5, y + 2, 2, 1);
+    ctx.fillStyle = rgb(NAMED.BLACK);
+    ctx.fillRect(x + 4, y + 1, 1, 1);
+  } else if (skinName === 'SNAKE') {
+    ctx.fillStyle = rgb(c);
+    ctx.fillRect(x + 1, y + 4, 5, 2);
+    ctx.fillRect(x + 4, y + 1, 2, 4);
+    ctx.fillStyle = rgb(NAMED.WHITE);
+    ctx.fillRect(x + 4, y + 1, 2, 1);
+    ctx.fillStyle = rgb(NAMED.BLACK);
+    ctx.fillRect(x + 5, y + 1, 1, 1);
+  } else if (skinName === 'MOUSE') {
+    ctx.fillStyle = rgb(c);
+    ctx.fillRect(x + 1, y + 2, 5, 4);
+    ctx.fillRect(x + 1, y + 1, 2, 1);
+    ctx.fillRect(x + 4, y + 1, 2, 1);
+    ctx.fillStyle = rgb(NAMED.PINK);
+    ctx.fillRect(x + 6, y + 5, 2, 1);
+    ctx.fillStyle = rgb(NAMED.BLACK);
+    ctx.fillRect(x + 2, y + 2, 1, 1);
+    ctx.fillRect(x + 4, y + 2, 1, 1);
+  }
+}
+
+// --- MEADOW & SPECTATORS (authentic Road Toads framing from blocks/go.screen.png) ---
+function drawMeadowRow(ctx, row, tick, isTop) {
+  const y = row * 8;
+  for (let col = 0; col < 20; col++) {
+    const x = col * 8;
+    const isHedge = (col < 3 || col > 16) && (isTop || row < 15);
+    if (isHedge) {
+      ctx.fillStyle = rgb(lerp(NAMED.GREEN, NAMED.DARKGREY, 0.35));
+      ctx.fillRect(x, y, 8, 6);
+      ctx.fillStyle = rgb(NAMED.BLACK);
+      ctx.fillRect(x, y + 6, 8, 2);
+      ctx.fillStyle = rgb(lerp(NAMED.GREEN, NAMED.GRASS, 0.25));
+      ctx.fillRect(x + 1, y + 1, 2, 1);
+      ctx.fillRect(x + 5, y + 3, 2, 1);
+    } else {
+      const alt = (col + row) & 1;
+      ctx.fillStyle = rgb(alt ? NAMED.PATH : NAMED.GRASS);
+      ctx.fillRect(x, y, 8, 8);
+      // Occasional swaying grass tufts & pink flowers
+      const h = hash2(col, row, 77);
+      if (h > 0.86 && col >= 3 && col <= 16) {
+        const sw = Math.round(Math.sin(tick * 0.05 + col) * 0.8);
+        ctx.fillStyle = rgb(lerp(NAMED.GREEN, NAMED.DARKGREY, 0.45));
+        ctx.fillRect(x + 3, y + 5, 2, 2);
+        ctx.fillRect(x + 2 + sw, y + 3, 1, 3);
+        ctx.fillRect(x + 5 + sw, y + 3, 1, 3);
+      } else if (h < 0.06 && col >= 4 && col <= 15) {
+        ctx.fillStyle = rgb(NAMED.PINK);
+        ctx.fillRect(x + 3, y + 3, 3, 3);
+        ctx.fillStyle = rgb(NAMED.WHITE);
+        ctx.fillRect(x + 4, y + 4, 1, 1);
+      }
+    }
+  }
+}
+
+function drawSpectators(ctx) {
+  // Simple bleachers on bottom-left (cols 0..3, rows 15..19) & bottom-right (cols 16..19)
+  const skins = ['BIRD', 'DUCK', 'FROG', 'SNAKE', 'MOUSE', 'WOSH'];
+  for (let side = 0; side < 2; side++) {
+    const bx = side === 0 ? 0 : 128;
+    ctx.fillStyle = rgb(lerp(NAMED.DARKGREY, NAMED.LILAC, 0.35));
+    ctx.fillRect(bx, 120, 32, 40);
+    ctx.fillStyle = rgb(NAMED.DARKGREY);
+    ctx.fillRect(bx + (side === 0 ? 24 : 0), 120, 8, 40);
+    for (let r = 0; r < 4; r++) {
+      for (let c = 0; c < 3; c++) {
+        const idx = (r * 3 + c + side * 2) % skins.length;
+        const sx = bx + (side === 0 ? c * 8 : 8 + c * 8);
+        drawToad(ctx, sx, 122 + r * 9, skins[idx]);
+      }
+    }
+  }
+}
+
+// --- MAIN 160x160 SCENE RENDER ---
+const state = { crt: true, bloom: true, fluid: true, anim: true, toads: true };
+let globalTick = 0;
+
+// Offscreen scratch buffer for heat-shimmer displacement
+const scratchCanvas = document.createElement('canvas');
+scratchCanvas.width = 160;
+scratchCanvas.height = 160;
+const scratchCtx = scratchCanvas.getContext('2d');
+
+function drawScene(canvas, biome, sim, tick) {
+  const ctx = canvas.getContext('2d');
+  ctx.imageSmoothingEnabled = false;
+
+  // 1. Meadow top (rows 0..1) and bottom (rows 13..19)
+  for (let r = 0; r < 2; r++) drawMeadowRow(ctx, r, tick, true);
+  for (let r = 13; r < 20; r++) drawMeadowRow(ctx, r, tick, false);
+  drawSpectators(ctx);
+
+  // 2. Allotment Fire Stage (rows 2..12)
+  for (let sr = 0; sr < STAGE_MAP.length; sr++) {
+    const row = sr + 2;
+    const line = STAGE_MAP[sr];
+    for (let col = 0; col < 20; col++) {
+      const ch = line[col];
+      const x = col * 8, y = row * 8;
+      if (ch === 'W') {
+        drawWallTile(ctx, x, y, col, row, biome);
+      } else if (ch === 'F') {
+        drawFloorTile(ctx, x, y, col, row, biome);
+      } else if (ch === 'N') {
+        drawNoBlockTile(ctx, x, y, col, row, biome, tick);
+      } else if (ch === 'H') {
+        const isTop = sr === 0 || STAGE_MAP[sr - 1][col] !== 'H';
+        drawHazardTile(ctx, x, y, col, row, biome, tick, isTop);
+      } else if (ch === 'B') {
+        // Bridge if on fire trench rows (sr 4..5), else pushable block on floor
+        if (sr === 4 || sr === 5) {
+          drawBridgeTile(ctx, x, y, biome, tick);
+        } else {
+          drawFloorTile(ctx, x, y, col, row, biome);
+          drawBlockTile(ctx, x, y, biome);
+        }
+      }
+    }
+  }
+
+  // 3. Allotment props: runner-bean cane frames, potting shed / water butt / fete bunting
+  drawRunnerBeans(ctx, 24, 14, biome, tick, 1);
+  drawRunnerBeans(ctx, 32, 14, biome, tick, 2);
+  drawRunnerBeans(ctx, 112, 14, biome, tick, 3);
+  drawRunnerBeans(ctx, 120, 14, biome, tick, 4);
+  drawRunnerBeans(ctx, 16, 86, biome, tick, 5);
+  drawCornerProp(ctx, 136, 16, biome, tick);
+  drawCornerProp(ctx, 8, 96, biome, tick);
+
+  // Identity 2: warm glowing shed window on top-right wall
+  if (biome.id === 1) {
+    ctx.fillStyle = rgb(NAMED.YELLOW);
+    ctx.fillRect(147, 19, 4, 3);
+  }
+  // Identity 3: fluttering village-fete bunting across top border
+  if (biome.id === 2) {
+    const bCols = [NAMED.RED, NAMED.YELLOW, NAMED.WHITE, NAMED.SEA];
+    for (let i = 0; i < 10; i++) {
+      const bx = 42 + i * 7;
+      const by = 17 + Math.round(Math.sin(tick * 0.1 + i * 0.8) * 0.8);
+      ctx.fillStyle = rgb(NAMED.DARKGREY);
+      ctx.fillRect(bx - 1, 16, 7, 1);
+      ctx.fillStyle = rgb(bCols[i % bCols.length]);
+      ctx.fillRect(bx, by, 3, 2);
+      ctx.fillRect(bx + 1, by + 2, 1, 1);
+    }
+  }
+
+  // 4. Heat shimmer pass (road_air.rs style horizontal wave displacement scaled by fluid temp)
+  if (state.fluid) {
+    scratchCtx.clearRect(0, 0, 160, 160);
+    scratchCtx.drawImage(canvas, 0, 0);
+    for (let py = 18; py < 66; py++) {
+      const gy = ((py - 16) / 4) | 0;
+      if (gy < 0 || gy >= sim.gh) continue;
+      // Check max heat on this scanline
+      let rowHeat = 0;
+      for (let gx = 4; gx < 36; gx++) {
+        const tv = sim.temp[gy * sim.gw + gx];
+        if (tv > rowHeat) rowHeat = tv;
+      }
+      if (rowHeat > 0.16) {
+        const shift = Math.round(Math.sin(py * 0.45 - tick * 0.22 + biome.id) * Math.min(1.2, rowHeat * 1.3));
+        if (shift !== 0) {
+          ctx.drawImage(scratchCanvas, 16, py, 128, 1, 16 + shift, py, 128, 1);
+        }
+      }
+    }
+  }
+
+  // 5. Six unoutlined Road Toads characters on Floor, NoBlock, and Bridge
+  if (state.toads) {
+    drawToad(ctx, 72, 48, 'FROG');   // crossing sunken bridge!
+    drawToad(ctx, 56, 72, 'WOSH');   // on floor approaching block
+    drawToad(ctx, 88, 72, 'BIRD');   // next to pushable block
+    drawToad(ctx, 32, 64, 'SNAKE');  // hopping over veg NoBlock
+    drawToad(ctx, 112, 80, 'DUCK');  // on entry floor
+    drawToad(ctx, 48, 32, 'MOUSE');  // on upper veg NoBlock
+  }
+
+  // 6. Fluid-sim banded smoke & rising glowing sparks (road_air.rs 3-band style)
+  if (state.fluid) {
+    const sc = biome.pal.smoke_color;
+    for (let gy = 0; gy < sim.gh; gy++) {
+      for (let gx = 0; gx < sim.gw; gx++) {
+        const sv = sim.smoke[gy * sim.gw + gx];
+        if (sv > 0.11) {
+          const alpha = sv > 0.34 ? 0.42 : sv > 0.20 ? 0.26 : 0.13;
+          ctx.fillStyle = rgba(sc, alpha);
+          ctx.fillRect(gx * 4, 16 + gy * 4, 4, 4);
+        }
+      }
+    }
+    // Rising sparks / embers
+    for (const sp of sim.sparks) {
+      const bright = sp.life < sp.maxLife * 0.45;
+      ctx.fillStyle = rgb(bright ? NAMED.YELLOW : NAMED.ORANGE);
+      ctx.fillRect(Math.round(sp.x), Math.round(sp.y), 1, 1);
+    }
+  }
+
+  // 7. Soft additive fire bloom pass (draw_bloom_prepass simulation)
+  if (state.bloom) {
+    ctx.save();
+    ctx.globalCompositeOperation = 'lighter';
+    const pulse = 0.14 + 0.05 * Math.sin(tick * 0.15 + biome.id);
+    const grad = ctx.createLinearGradient(0, 42, 0, 70);
+    grad.addColorStop(0, 'rgba(255,140,0,0)');
+    grad.addColorStop(0.45, `rgba(255,120,20,${pulse})`);
+    grad.addColorStop(0.75, `rgba(255,70,10,${pulse * 0.85})`);
+    grad.addColorStop(1, 'rgba(255,80,0,0)');
+    ctx.fillStyle = grad;
+    ctx.fillRect(14, 42, 132, 28);
+    ctx.restore();
+  }
+}
+
+// --- 8x8 ANATOMY PANEL ---
+let activeAnatomy = 0;
+function renderAnatomy() {
+  const grid = document.getElementById('anatomyGrid');
+  grid.innerHTML = '';
+  const biome = BIOMES[activeAnatomy];
+  const items = [
+    { key: 'floor',   title: 'Floor',        draw: (c) => drawFloorTile(c, 0, 0, 0, 0, biome) },
+    { key: 'noblock', title: 'NoBlock Veg',  draw: (c) => drawNoBlockTile(c, 0, 0, 1, 0, biome, globalTick) },
+    { key: 'wall',    title: 'Wall (3/4)',   draw: (c) => drawWallTile(c, 0, 0, 0, 0, biome) },
+    { key: 'block',   title: 'Push Block',   draw: (c) => drawBlockTile(c, 0, 0, biome) },
+    { key: 'hazard',  title: 'Fire Hazard',  draw: (c) => drawHazardTile(c, 0, 0, 2, 0, biome, globalTick, true) },
+    { key: 'bridge',  title: 'Sunken Bridge',draw: (c) => drawBridgeTile(c, 0, 0, biome, globalTick) },
+    { key: 'beans',   title: 'Runner Beans', draw: (c) => { drawWallTile(c, 0, 0, 0, 0, biome); drawRunnerBeans(c, 0, 0, biome, globalTick, 1); } },
+    { key: 'prop',    title: 'Shed / Butt',  draw: (c) => { drawFloorTile(c, 0, 0, 0, 0, biome); drawCornerProp(c, 0, 0, biome, globalTick); } },
+  ];
+  for (const it of items) {
+    const card = document.createElement('div');
+    card.className = 'tile-card';
+    const cv = document.createElement('canvas');
+    cv.width = 8; cv.height = 8;
+    const cx = cv.getContext('2d');
+    cx.imageSmoothingEnabled = false;
+    it.draw(cx);
+    card.appendChild(cv);
+    const n = document.createElement('div');
+    n.className = 'tname';
+    n.textContent = it.title;
+    const d = document.createElement('div');
+    d.className = 'tnote';
+    d.textContent = biome.tileNotes[it.key];
+    card.appendChild(n);
+    card.appendChild(d);
+    grid.appendChild(card);
+  }
+}
+
+// --- 6-CHARACTER READABILITY STRIPS ---
+function renderReadability() {
+  const skins = ['FROG', 'WOSH', 'BIRD', 'DUCK', 'SNAKE', 'MOUSE'];
+  for (let i = 0; i < 3; i++) {
+    const cv = document.getElementById(`read-${i}`);
+    const ctx = cv.getContext('2d');
+    ctx.imageSmoothingEnabled = false;
+    const biome = BIOMES[i];
+    // 18 tiles wide x 4.5 tiles tall (144x36): 6 cols Floor, 6 cols NoBlock, 6 cols Bridge
+    for (let r = 0; r < 5; r++) {
+      for (let c = 0; c < 18; c++) {
+        if (c < 6) drawFloorTile(ctx, c * 8, r * 8, c, r, biome);
+        else if (c < 12) drawNoBlockTile(ctx, c * 8, r * 8, c, r, biome, 0);
+        else drawBridgeTile(ctx, c * 8, r * 8, biome, 10);
+      }
+    }
+    // 6 skins on Floor (2 rows of 3)
+    for (let s = 0; s < 6; s++) {
+      const rx = (s % 3) * 14 + 4;
+      const ry = ((s / 3) | 0) * 16 + 5;
+      drawToad(ctx, rx, ry, skins[s]);
+      drawToad(ctx, rx + 48, ry, skins[s]);
+      drawToad(ctx, rx + 96, ry, skins[s]);
+    }
+  }
+}
+
+// --- PALETTE SWATCHES ---
+let activeSwatch = 0;
+function renderSwatches() {
+  const grid = document.getElementById('swatchGrid');
+  grid.innerHTML = '';
+  const biome = BIOMES[activeSwatch];
+  for (const [k, expr] of Object.entries(biome.paletteExprs)) {
+    const c = biome.pal[k];
+    const el = document.createElement('div');
+    el.className = 'swatch';
+    el.innerHTML = `
+      <div class="swatch-box" style="background:${rgb(c)}"></div>
+      <div>
+        <div class="swatch-key">${k} <span style="color:#8fa0b8;font-weight:normal;">${hex(c)}</span></div>
+        <div class="swatch-expr">${expr}</div>
+      </div>
+    `;
+    grid.appendChild(el);
+  }
+}
+
+// --- CONTROLS ---
+function wireToggle(id, key, label, onChange) {
+  const btn = document.getElementById(id);
+  btn.addEventListener('click', () => {
+    state[key] = !state[key];
+    btn.classList.toggle('active', state[key]);
+    btn.textContent = `${label}: ${state[key] ? 'ON' : 'OFF'}`;
+    if (onChange) onChange();
+  });
+}
+wireToggle('btnCrt', 'crt', 'CRT', () => {
+  for (let i = 0; i < 3; i++) {
+    document.getElementById(`wrap-${i}`).classList.toggle('crt', state.crt);
+  }
+});
+wireToggle('btnBloom', 'bloom', 'Fire Bloom');
+wireToggle('btnFluid', 'fluid', 'Fluid Smoke & Shimmer');
+wireToggle('btnAnim', 'anim', 'Animate');
+wireToggle('btnToads', 'toads', '6 Toads');
+
+document.querySelectorAll('#anatomyTabs button').forEach(btn => {
+  btn.addEventListener('click', () => {
+    document.querySelectorAll('#anatomyTabs button').forEach(b => b.classList.remove('active'));
+    btn.classList.add('active');
+    activeAnatomy = parseInt(btn.dataset.idx, 10);
+    renderAnatomy();
+  });
+});
+document.querySelectorAll('#swatchTabs button').forEach(btn => {
+  btn.addEventListener('click', () => {
+    document.querySelectorAll('#swatchTabs button').forEach(b => b.classList.remove('active'));
+    btn.classList.add('active');
+    activeSwatch = parseInt(btn.dataset.idx, 10);
+    renderSwatches();
+  });
+});
+
+renderAnatomy();
+renderReadability();
+renderSwatches();
+
+// --- ANIMATION LOOP (~30fps fluid/fire cadence) ---
+const sceneCanvases = [0, 1, 2].map(i => document.getElementById(`scene-${i}`));
+let lastTime = 0;
+function loop(ts) {
+  if (ts - lastTime >= 33) {
+    lastTime = ts;
+    if (state.anim) {
+      globalTick++;
+      for (const sim of FLUIDS) stepFluid(sim, globalTick);
+    }
+    for (let i = 0; i < 3; i++) {
+      drawScene(sceneCanvases[i], BIOMES[i], FLUIDS[i], globalTick);
+    }
+    if (state.anim && globalTick % 6 === 0) {
+      renderAnatomy();
+    }
+  }
+  requestAnimationFrame(loop);
+}
+requestAnimationFrame(loop);
+</script>
+</body>
+</html>

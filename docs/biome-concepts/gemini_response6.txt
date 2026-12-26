@@ -1,0 +1,117 @@
+Here are **3 distinct visual identities** for **"Fire in the English Village Allotment"**, all grounded in real British allotment gardening and built around Road Toads' instant pick-up-and-play readability.
+
+All three match the 160×160 spatial grammar of the attached captures (`blocks/go.screen.png`, `grass_walk/side.screen.png`, `rivers/go.screen.png`, `road_hop/lane2_15.screen.png`, `ice/go.screen.png`, `snow_walk/on_ice_20.screen.png`, `lobby/go.screen.png`): calm low-noise checkerboard floors for unoutlined toads, 3/4 walls with a 2px dark front face (like the hedges and brick walls), sunken hazards with a recessed 2px dark top lip (like `bank_wall_px` in `rivers/go.screen.png`), 1px dark-outlined pushable blocks (like the crates in `lobby/go.screen.png` & cars in `road_hop/lane2_15.screen.png`), and a `road_air`-style fluid-sim field driving drifting smoke, heat shimmer, and rising embers.
+
+---
+
+### Identity 1: **"Blight-Burn Trench"** *(Crisp November Plot-Clearing — Sun-Baked Terracotta, Dark Loam & Cool Zinc)*
+- **Allotment Fire Story:** Late-autumn **Potato Blight & Stalk-Clearing Day** on Plot 14. Rather than let blight overwinter in the compost heap, the committee dug a clay-lined burning trench across the central brick path and piled it with dry potato haulm, dead cabbage stalks, and pruned brambles. Toads heave **fireproof galvanized zinc cold-frames / corrugated tin troughs** over the crackling haulm fire without squashing the winter veg beds.
+- **Palette Emphasis (Named PICO-8 Lerps):** Warm dusty terracotta brick (`Floor`) + very dark dug loam (`NoBlock`) + creosoted timber raised beds (`Wall`) + blazing `ORANGE`/`RED`/`YELLOW` wood-fire over charred ash (`Hazard`) + cool silver-blue galvanized zinc (`Block`). Clearly distinct from pastel `Path`, periwinkle `River`, charcoal `Road`, and bright `Ice`.
+
+```ini
+[RowColorsConfig]
+stage_0      = lerp(BEIGE, BROWN, 0.34)      # Sun-baked terracotta brick A
+stage_1      = lerp(BEIGE, LILAC, 0.38)      # Weathered dusty rose-brick B
+
+[BlockStageColorsConfig]
+no_block_0   = lerp(BROWN, BLACK, 0.56)      # Deep dug allotment loam A
+no_block_1   = lerp(DARKGREY, BLACK, 0.44)   # Furrowed winter soil B
+wall_base    = lerp(BROWN, DARKGREY, 0.46)   # Creosoted raised-bed timber
+wall_light   = lerp(BEIGE, BROWN, 0.50)      # Weathered plank top bevel
+wall_dark    = lerp(BLACK, BROWN, 0.35)      # 2px dark 3/4 front face
+block_base   = lerp(GREY, SEA, 0.28)         # Galvanized zinc cold-frame/trough
+block_light  = WHITE                         # Corrugated specular ribs
+block_dark   = BLUE                          # Crisp 1px dark outline
+lava_0       = ORANGE                        # Crackling haulm flames
+lava_1       = RED                           # Deep fire bed
+lava_glow    = YELLOW                        # Bright flame tips & sparks
+bridge_base  = lerp(DARKGREY, SEA, 0.28)     # Sunken zinc bridge plate
+bridge_light = lerp(GREY, WHITE, 0.42)       # Sunken corrugated ribs
+bridge_ember = ORANGE                        # Glowing ember seam around plate
+```
+
+- **Tile, Props & Foliage:**
+  - `Floor` vs `NoBlock`: Subtle red-brick mortar lines vs. deep furrowed soil planted with 4×3 blue-green winter cabbages, orange-topped carrots, and red-stemmed rhubarb.
+  - `Wall`: Creosoted timber raised beds with a 2px dark front face.
+  - `Block` → `Bridge`: Cool silver-blue zinc trough with `WHITE` specular ribs; pushed into the fire trench, it drops 1px into a settled metal plate ringed by a pulsing `ORANGE` ember seam.
+  - `Props`: Bamboo runner-bean A-frames with autumn foliage, scarlet `RED` blooms & `GREEN_TREE` pods; green-roofed potting shed corner with a `"14"` committee sign and terracotta pots.
+- **Fluid-Sim & Juice:** Pale woodsmoke (`lerp(GREY, WHITE, 0.35)`) drifting in 3 solid bands across the brickwork (like exhaust in `road_hop/lane2_15.screen.png`), rising `YELLOW`/`ORANGE` sparks, vertical heat shimmer distorting the brick path & canes above the trench, soft fire bloom (`draw_bloom_prepass`), and a burst of sparks + grey ash when a trough lands.
+- **Zero-Explanation Readability & Characters:** Bright animated fire + drifting smoke immediately reads as lethal; cool silver-blue metal blocks pop sharply against warm terracotta brick; all 6 unoutlined skins (`FROG`, `WOSH`, `BIRD`, `DUCK`, `SNAKE`, `MOUSE`) separate cleanly on both light brick and dark loam.
+
+---
+
+### Identity 2: **"Frost-Night Smudge"** *(April Late-Frost Snap — Twilight Frost-Slate, Blazing Paraffin Channels & Honey-Ochre Crates)*
+- **Allotment Fire Story:** A sudden **April late-frost snap at dusk**. To save tender early potatoes, runner-bean seedlings, and strawberry blossoms from freezing, plot-holders lit rows of **sunken paraffin orchard heaters / oil-drum smudge pots** in brick-lined drainage channels along the allotment lane. Under cool twilight frost-slate, the open-flame paraffin channels blaze like beacons while toads shove **warm honey-ochre wooden seed-crates** across the flagstones.
+- **Palette Emphasis (Named PICO-8 Lerps):** Cool twilight frost-slate (`Floor` — lighter & bluer than charcoal `Road`, deeper than `Ice`/`Path`) + frosted dark indigo-peat (`NoBlock`) + whitewashed frost-rimed greenhouse/bed walls (`Wall`) + maximum-contrast open-flame gold/orange/crimson paraffin channels (`Hazard`) + warm honey-ochre slatted wood crates (`Block`).
+
+```ini
+[RowColorsConfig]
+stage_0      = lerp(LILAC, GREY, 0.44)       # Twilight frost-slate flag A
+stage_1      = lerp(BLUE, GREY, 0.56)        # Cool silver-flint flag B
+
+[BlockStageColorsConfig]
+no_block_0   = lerp(BLUE, BLACK, 0.48)       # Frosted dark indigo-peat A
+no_block_1   = lerp(DARKGREY, BLUE, 0.46)    # Cold furrowed veg soil B
+wall_base    = lerp(GREY, WHITE, 0.35)       # Whitewashed frost-rimed frame
+wall_light   = WHITE                         # Crisp frost-rimed top edge
+wall_dark    = lerp(BLUE, BLACK, 0.35)       # 2px dark 3/4 base
+block_base   = lerp(ORANGE, BROWN, 0.38)     # Honey-ochre slatted seed-crate
+block_light  = BEIGE_TREE                    # Warm timber bevel
+block_dark   = BLUE                          # Crisp 1px dark outline
+lava_0       = ORANGE                        # Blazing paraffin flames
+lava_1       = RED                           # Intense heater channel
+lava_glow    = YELLOW                        # Bright gold flame core
+bridge_base  = lerp(BROWN, DARKGREY, 0.26)   # Sunken scorched crate
+bridge_light = lerp(BEIGE, BROWN, 0.32)      # Sunken top slats
+bridge_ember = YELLOW                        # Bright gold rim around crate
+```
+
+- **Tile, Props & Foliage:**
+  - `Floor` vs `NoBlock`: Cool blue-slate flagstones with subtle corner sheen vs. dark frosted peat beds growing white-stemmed leeks, frost-dusted purple cabbages, and white-blossomed strawberries.
+  - `Wall`: Whitewashed village raised-bed / cold-frame walls with a cool dark-indigo 2px front face.
+  - `Block` → `Bridge`: Warm honey-ochre slatted seed-crate; pushed into the heater channel, it drops 1px to smother the pot with a bright `YELLOW` glow seam.
+  - `Props`: Frost-dusted bamboo runner-bean wigwams with `RED` blooms, a frost-rimmed green rainwater butt, a red paraffin jerrycan, and a warm `YELLOW` glowing potting-shed window.
+- **Fluid-Sim & Juice:** Dark oily smudge-smoke (`lerp(BLUE, DARKGREY, 0.45)`) curling leeward in crisp bands, pronounced heat shimmer rising off the hot channels, strong warm additive bloom contrasting against the cool blue-hour ground, and a soot + spark puff on bridge drop.
+- **Zero-Explanation Readability & Characters:** Arguably the strongest pure color-temperature hierarchy — cool twilight stone, dark indigo soil, warm honey push-blocks, and blazing gold/red fire. Desaturated cool slate makes every warm/bright toad (`FROG`, `BIRD`, `DUCK`, `WOSH`, `SNAKE`) pop effortlessly while keeping `MOUSE` crisp.
+
+---
+
+### Identity 3: **"Runaway Compost Flare"** *(Dry August Heatwave — Sun-Bleached Cotswold Stone, Roaring Straw/Compost Fire & Teal Iron Crates)*
+- **Allotment Fire Story:** Peak **dry August heatwave** on the eve of the Village Produce Show. Grass clippings, dry straw, and manure were stacked way too deep in the communal compost trench and have **spontaneously flared up** into a roaring, straw-spitting fire. Toads scramble to shove **weathered allotment-teal painted iron tool-crates** across sun-bleached Cotswold flagstones to smother a crossing.
+- **Palette Emphasis (Named PICO-8 Lerps):** Warm sun-bleached Cotswold / York-stone buff (`Floor` — warmer & deeper than `Ice` snow in `snow_walk/on_ice_20.screen.png`) + straw-mulched chocolate soil (`NoBlock`) + lush green hedgerow & chicken-wire fence (`Wall`) + roaring `RED`/`ORANGE`/`YELLOW` straw/compost fire (`Hazard`) + cool weathered allotment-teal iron crates (`Block` — intentionally cool so blocks never clash with fire hue).
+
+```ini
+[RowColorsConfig]
+stage_0      = lerp(BEIGE_TREE, DARKGREY, 0.24)  # Sun-bleached Cotswold flag A
+stage_1      = lerp(BEIGE, DARKGREY, 0.32)       # Warm sandstone flag B
+
+[BlockStageColorsConfig]
+no_block_0   = lerp(BROWN, DARKGREY, 0.44)       # Straw-mulched veg bed A
+no_block_1   = lerp(BROWN, BLACK, 0.46)          # Rich turned soil B
+wall_base    = lerp(GREEN, DARKGREY, 0.56)       # Summer hedgerow & chicken wire
+wall_light   = lerp(BEIGE, BROWN, 0.44)          # Timber fence posts
+wall_dark    = lerp(BLACK, DARKGREY, 0.35)       # 2px dark fence base
+block_base   = lerp(SEA, DARKGREY, 0.48)         # Weathered allotment-teal iron
+block_light  = lerp(GRASS, WHITE, 0.45)          # Painted metal top lip
+block_dark   = BLUE                              # Crisp 1px dark outline
+lava_0       = RED                               # Roaring dry-straw fire
+lava_1       = ORANGE                            # Golden compost flames
+lava_glow    = YELLOW                            # Leaping straw sparks
+bridge_base  = lerp(DARKGREY, SEA, 0.32)         # Sunken teal iron plate
+bridge_light = lerp(GREY, GRASS, 0.35)           # Sunken metal rim
+bridge_ember = ORANGE                            # Warm ember collar
+```
+
+- **Tile, Props & Foliage:**
+  - `Floor` vs `NoBlock`: Calm warm buff flagstones vs. straw-flecked chocolate beds bursting with giant `GREEN`/`YELLOW` prize marrows, `RED` strawberries, and `BEIGE` show onions.
+  - `Wall`: Lush summer hedgerow fronted by `GREY` chicken-wire crosshatching and `BEIGE`/`BROWN` timber posts over a 2px dark base.
+  - `Block` → `Bridge`: Cool weathered allotment-teal iron tool-crate with handle/rivets; shoved into the flaming compost pit, it drops 1px into a solid metal bridge ringed by `ORANGE` embers.
+  - `Props`: Lush full-summer runner-bean bamboo trellises loaded with scarlet blossoms & pods, a green rainwater butt, stacked wooden seed trays, and fluttering `RED`/`YELLOW`/`WHITE`/`SEA` village-fete bunting (echoing the party energy of `lobby/go.screen.png`).
+- **Fluid-Sim & Juice:** Hazy warm ochre-grey smoke (`lerp(BEIGE, DARKGREY, 0.58)`) wafting across the sunny flagstones, rising golden straw-sparks, rippling summer heat haze, bunting fluttering in the updraft, and a burst of sparks + ash when an iron crate drops into the trench.
+- **Zero-Explanation Readability & Characters:** Cool teal-iron crates stand out immediately from both golden stone and roaring red/orange fire; mid-light buff flagstones keep bright `WOSH` and `SNAKE` legible while giving dark `MOUSE` and vivid `FROG`, `BIRD`, and `DUCK` strong value/saturation separation.
+
+---
+
+### Mockup Artifacts Written
+- **`docs/biome-concepts/allotment_fire_directions_6.html`** — Interactive concept board comparing all 3 fire identities side-by-side at native 160×160 (scaled 2× crisp) framed with Road Toads' real pastel meadow, hedges, swaying grass, flowers, and spectators; live CPU fluid-sim smoke bands, scanline heat-shimmer displacement, rising sparks/embers, additive fire bloom, swaying runner-bean cane frames, vegetable beds, shed/water butt/jerrycan/fete bunting; toggles for CRT, Fire Bloom, Fluid Smoke & Shimmer, Animation, and 6 Toads; switchable 9× zoomed 8×8 Tile & Prop Anatomy cards; a 6-character unoutlined readability test (`Floor` / `NoBlock` / `Bridge`); and exact `style.ini` named-lerp palette swatches.
+- **`docs/biome-concepts/allotment_fire_directions_6_tiles.svg`** — Static crisp-pixel SVG tile sheet comparing all 3 fire identities' 7 core 8×8 tiles (`Floor`, `NoBlock Veg`, `Wall`, `Push Block`, `Fire Hazard`, `Bridge`, `Runner Beans`) at 10× scale.

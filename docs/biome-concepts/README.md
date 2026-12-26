@@ -29,3 +29,17 @@ drop the Miracle-Gro / mad-scientist fertiliser angle. The 3 new variations are 
    York-stone flags + straw-mulched beds + olive-teal water.
 3. **Show-Day Compost Pit** — village produce show, steaming wet compost trench; crimson
    show-produce crates; flint-slate lane + peat beds + fete bunting.
+
+## Round 6: Fire in the allotment
+
+Creator chose the fire direction (the clearest hazard to read at a glance, and a good fit
+for a road-air-style smoke/heat/ember fluid field) and asked for 3 distinct visual
+identities for it. Prompt is `gemini_prompt6.txt`, response `gemini_response6.txt`,
+board `allotment_fire_directions_6.html`, tile sheet `allotment_fire_directions_6_tiles.svg`:
+
+1. **Blight-Burn Trench** — late-autumn potato-blight/stalk clearing fire in a brick-path
+   trench; galvanised zinc cold-frame blocks; terracotta brick + dark loam + cool zinc.
+2. **Frost-Night Smudge** — April frost snap; sunken paraffin heaters in drainage
+   channels at twilight; honey-ochre wooden seed crates; frost-slate + indigo peat.
+3. **Runaway Compost Flare** — dry August heatwave; self-heating compost trench flares up;
+   weathered allotment-teal iron crates; Cotswold stone + straw-mulched beds + bunting.
