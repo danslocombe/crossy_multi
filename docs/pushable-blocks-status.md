@@ -1,6 +1,6 @@
 # Pushable blocks: current state (end-of-day notes)
 
-Branch `pushable-blocks`, pushed to `origin/pushable-blocks` (up to `92e8691`). Design/plan: `docs/pushable-blocks.md`.
+Branch `pushable-blocks`, pushed to `origin/pushable-blocks` (up to `92e8691`). Design/plan: `docs/pushable-blocks.md`. Chosen art direction for the block/lava stages: Identity 3 ("Runaway Compost Flare") in `docs/biome-concepts/`, build-out plan in `docs/fire-biome.md`.
 
 ## What is built and working
 

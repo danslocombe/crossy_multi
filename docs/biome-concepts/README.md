@@ -43,3 +43,5 @@ board `allotment_fire_directions_6.html`, tile sheet `allotment_fire_directions_
    channels at twilight; honey-ochre wooden seed crates; frost-slate + indigo peat.
 3. **Runaway Compost Flare** — dry August heatwave; self-heating compost trench flares up;
    weathered allotment-teal iron crates; Cotswold stone + straw-mulched beds + bunting.
+
+Chosen direction: **Identity 3, Runaway Compost Flare** (round 6). Build-out plan: `docs/fire-biome.md`.

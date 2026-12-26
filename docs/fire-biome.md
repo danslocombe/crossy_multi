@@ -1,0 +1,166 @@
+# Fire biome (allotment) visual build-out
+
+Builds on the pushable-block prototype (`docs/pushable-blocks.md` and
+`docs/pushable-blocks-status.md`) and the chosen art direction **Identity 3: Runaway Compost
+Flare** from `docs/biome-concepts/allotment_fire_directions_6.html`.
+
+The goal is that the biome reads at a glance with no rules explained:
+
+- pale stone **pathways** = walkable, pushable-block surface;
+- dark tilled **allotment beds** = walkable, but blocks cannot be pushed onto them;
+- roaring **fire trench** = lethal until bridged by a pushed block;
+- flame/soot particles announce the biome as you scroll into it, like snowflakes announce ice.
+
+Core mechanics stay as they are. This is a client presentation/art pass, plus a new ambient
+particle system.
+
+## Naming
+
+Call the themed presentation the **fire biome** throughout the client and config so the intent is
+obvious:
+
+- Rename the client presentation `BlockStageColorsConfig` -> `FireBiomeColorsConfig` and its
+  accessor/config registration accordingly.
+- Rename the row palette keys `stage_0`/`stage_1` -> `fire_biome_0`/`fire_biome_1` in
+  `RowColorsConfig` / `style.ini`.
+- Put fire-biome-only rendering, props, particles and config in a new
+  `windows/src/fire_biome.rs` (or add to it as the theme grows), keeping generic core names
+  (`RowType::BlockStage`, `BlockStageCell`, `DeathCause::Lava`, `BlockMoveState::Bridge`) as the
+  mechanics underneath. No core/serialization changes are needed for the art pass.
+
+If a later rename of the core `BlockStage`/`Lava` names is wanted, do it separately from the art
+change so rollback/None network format and existing tests are not disturbed unnecessarily.
+
+## Tile grammar and mapping
+
+| Core cell | Fire biome read | Notes |
+| --- | --- | --- |
+| `Floor` | Flagstone/brick **pathway** | Pale, hard, gridded slabs. Blocks slide and push here. |
+| `NoBlock` | Dark tilled **vegetable bed** | Walkable by toads, blocks cannot enter. Rich dark soil, furrows, crops. |
+| `Lava` (unfilled) | **Fire trench** | Recessed dark lip, animated red/orange/yellow flames, soot/ember particles. |
+| `Lava` (filled) | **Sunken iron crate bridge** | Teal iron crate dropped flat, ember collar around it. |
+| `Wall` | **Hedgerow + chicken wire / timber** | 3/4 wall with bright top cap and 2px dark front face. |
+| Pushable block | **Weathered allotment-teal iron crate** | 1px dark outline, handles/rivets, clearly fireproof. |
+| Bridge | **Sunken iron plate / crate** | Same teal metal, ringed by glowing ember seam. |
+
+Palette baseline from Identity 3 (use named PICO-8 colours/lerps only, no hex):
+
+```ini
+[RowColorsConfig]
+fire_biome_0 = lerp(BEIGE_TREE, DARKGREY, 0.24)   # Sun-bleached Cotswold flag A
+fire_biome_1 = lerp(BEIGE, DARKGREY, 0.32)        # Warm sandstone flag B
+
+[FireBiomeColorsConfig]
+no_block_0   = lerp(BROWN, DARKGREY, 0.44)        # Straw-mulched veg bed A
+no_block_1   = lerp(BROWN, BLACK, 0.46)           # Rich turned soil B
+wall_base    = lerp(GREEN, DARKGREY, 0.56)        # Summer hedgerow / chicken wire
+wall_light   = lerp(BEIGE, BROWN, 0.44)           # Timber fence posts
+wall_dark    = lerp(BLACK, DARKGREY, 0.35)        # 2px dark fence base
+block_base   = lerp(SEA, DARKGREY, 0.48)          # Weathered allotment-teal iron
+block_light  = lerp(GRASS, WHITE, 0.45)           # Painted metal top lip
+block_dark   = BLUE                               # Crisp 1px dark outline
+bridge_base  = lerp(DARKGREY, SEA, 0.32)          # Sunken teal iron plate
+bridge_light = lerp(GREY, GRASS, 0.35)            # Sunken metal rim
+bridge_ember = ORANGE                             # Warm ember collar
+lava_0       = RED                                # Roaring dry-straw fire
+lava_1       = ORANGE                             # Golden compost flames
+lava_glow    = YELLOW                             # Leaping straw sparks
+```
+
+These are starting points to tune in `style.ini` against captures; keep the row/bed contrast high
+and the fire hues separate from the cool teal pushable crates.
+
+## Steps
+
+### 1. Config rename + palette swap
+
+- Rename the client config/struct/table keys as above and update `windows/config/style.ini`.
+- Set defaults to Identity 3's palette, keeping values in config rather than hard-coded.
+- Confirm hot reload (`set`/`get`, config files) and that `config::init_config_watcher` registers
+  the renamed config.
+- No visual geometry changes yet beyond colours: capture the current `blocks` scene, apply, and
+  check every tile is still readable at 160x160.
+
+### 2. Make pathway vs allotment bed unmistakable
+
+This is the priority readability fix.
+
+- **Floor/pathway:** draw calm flagstones — rectangular slab seams/mortar lines, alternating
+  `fire_biome_0/1`, low visual noise. Hard, pale, regular.
+- **NoBlock/vegetable bed:** draw dark tilled soil with furrows/bed edges and a slightly broken
+  edge against the path. No block can enter it; toads can still walk over it.
+- **Wall:** hedgerow/chicken-wire and timber-post look per Identity 3, keeping the existing 3/4
+  top-cap + 2px dark front face so it matches hedges elsewhere in the game.
+- **Block:** teal iron crate with a crisp 1px dark outline, handle/rivets, flat metal top — reads
+  as a heavy fireproof object.
+- **Bridge:** sunken teal iron plate/crate with an ember seam so a filled hazard clearly shows
+  "safe to cross".
+- **Fire:** replace the current checker lava with animated flame tongues/shapes (multi-frame code
+  drawing or small sprite sheet) over a dark recessed trench lip. Bright red/orange/yellow with
+  visible motion; keep it clearly sunken like river banks.
+- Draw order: ground/path/bed, then fire/lava, then bridges, blocks and props, still through the
+  existing view/committed split (no state reads at draw time).
+
+### 3. Fire-biome props and foliage
+
+- Remove the old rock props on `NoBlock` for this biome (or leave `stage_rock_chance = 0` and
+  replace with themed props).
+- Add **vegetable patch props** on `NoBlock` cells: cabbages, leeks, carrot/onion tops, rhubarb,
+  marrows, strawberries. Spawn deterministically per visible row as it appears (same scheme as
+  `PropController::generate_foliage`, seeded from seed/round/row), drawn in the fire-biome module
+  and pruned when offscreen. Keep density/tuning in config.
+- Add **runner-bean cane frames** (bamboo/cane A-frames with green leaves, scarlet flowers and
+  hanging pods) as taller bed/wall-edge props. They can start sparse in this step and become the
+  featured second-step prop.
+- Keep props visual-only, deterministic, and out of the way of player readability.
+
+### 4. Ambient fire/soot announcer particles
+
+Follow the ice biome's `Snowflake` pattern in `windows/src/entities.rs` (spawned per visible
+`IcyRow` in `PropController::tick`, ticked in `tick_visuals`, pruned with the camera):
+
+- Add a fire-biome particle kind (embers/soot flecks, maybe a mix: tiny bright `YELLOW`/`ORANGE`
+  embers rising and drifting, dark `DARKGREY`/`BLACK` soot flakes falling/sweeping).
+- In `PropController::tick`, for each visible `BlockStage` row containing unfilled fire cells, spawn
+  particles with deterministic `FroggyRand` and config chances (`FireBiomeParticlesConfig` or
+  fields on `FireBiomeConfig`); spawn across the row/hazard cells so the biome announces itself
+  as it comes into view.
+- Tick motion in `tick_visuals`: embers rise/sway/fade, soot drifts sideways/falls; lifetimes and
+  spawn rates bounded by config. Prune dead particles with the rest in `Client::tick`.
+- Draw over the row ground (and consider ember emitters in `draw_bloom_prepass` so fire glow shows
+  in screen captures), with no writes in `draw`.
+- Optional stretch once the base particles look good: a small road-air-style fluid field local to
+  the fire trench, carrying smoke and heat shimmer across neighbouring tiles; reuse the
+  `road_air.rs` pattern rather than blocking the main art pass on it.
+
+### 5. Second-step imagery: bunting + runner-bean planters
+
+After the ground/fire read is solid:
+
+- Add village-fete **bunting** strung between posts/over a stage's top edge, styled like the
+  flies arena's bunting (red/yellow/sea/white flags, slight sway); keep it above entities and
+  non-blocking.
+- Flesh out **runner-bean planters/cane frames** as a signature structure (e.g. along bed edges,
+  stage sides or top), with pods/flowers as part of the fire-biome prop set.
+- Both should be config-tweakable (chances/density/colours) and remain visual-only.
+
+### 6. Verification and docs
+
+- Add/refresh a scene showing the fire biome clearly (existing `blocks.rtt` / `goto blocks`, or a
+  dedicated `fire_biome.rtt`) and check captures with `scenes.py run ... --tag before/after` and
+  `--screen` where bloom/glow matters.
+- Confirm determinism: capture output at different ticks-per-frame matches; props/particles use
+  `FroggyRand` keyed off seed/round/row/tick, never frame draw state.
+- Run `cargo test --manifest-path core/Cargo.toml`,
+  `cargo test --manifest-path windows/Cargo.toml --no-default-features`, and the functional
+  suite; core tests should not need changes unless something genuinely mechanical changes.
+- Update `docs/pushable-blocks-status.md`, `docs/biome-concepts/README.md` and `AGENTS.md`
+  (config list / fire biome notes) as the implementation lands.
+
+## Explicitly not in this pass
+
+- Making block stages default-on (`GameConfig::block_stages` stays off until bots and seeded
+  expectations are updated).
+- Teaching bots about block stages or generator frequency/threat tuning.
+- Rollback harness new scenarios (state/network format unchanged).
+- Steam/publish-specific work.
