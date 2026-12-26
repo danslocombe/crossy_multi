@@ -101,8 +101,8 @@ pub struct RowColorsConfig {
     pub road_1: ConfigColor,
     pub icy_0: ConfigColor,
     pub icy_1: ConfigColor,
-    pub stage_0: ConfigColor,
-    pub stage_1: ConfigColor,
+    pub fire_biome_0: ConfigColor,
+    pub fire_biome_1: ConfigColor,
 
     // Lobby rows above the start fade to lobby_fade_color over this many rows.
     pub lobby_fade_rows: f32,
@@ -110,32 +110,6 @@ pub struct RowColorsConfig {
 }
 
 pub static mut g_row_colors_config: MaybeUninit<RowColorsConfig> = MaybeUninit::uninit();
-
-// Block/lava stage presentation (style.ini): floor tiles, walls, pushable blocks, bridges and lava. Drawn in code
-// so they read differently from the starting gate's block sprite.
-#[derive(Debug, Default, FieldsInspect)]
-pub struct BlockStageColorsConfig {
-    pub no_block_0: ConfigColor,
-    pub no_block_1: ConfigColor,
-    pub wall_base: ConfigColor,
-    pub wall_light: ConfigColor,
-    pub wall_dark: ConfigColor,
-    pub block_base: ConfigColor,
-    pub block_light: ConfigColor,
-    pub block_dark: ConfigColor,
-    pub bridge_base: ConfigColor,
-    pub bridge_light: ConfigColor,
-    pub bridge_ember: ConfigColor,
-    pub lava_0: ConfigColor,
-    pub lava_1: ConfigColor,
-    pub lava_glow: ConfigColor,
-}
-
-pub static mut g_block_stage_colors_config: MaybeUninit<BlockStageColorsConfig> = MaybeUninit::uninit();
-
-pub fn block_stage_colors_config() -> &'static BlockStageColorsConfig {
-    unsafe { g_block_stage_colors_config.assume_init_ref() }
-}
 
 // The flies minigame's HUD (ui.ini): its clock, the marker over the prize, and the flies' shadows.
 #[derive(Debug, Default, FieldsInspect)]
@@ -781,6 +755,7 @@ impl Client {
         self.scene.world.entities.dust.prune_dead(camera_y_max);
         self.scene.world.entities.crowns.prune_dead(camera_y_max);
         self.scene.world.entities.snowflakes.prune_dead(camera_y_max);
+        self.scene.world.entities.fire_motes.prune_dead(camera_y_max);
 
         self.session.prev_rules = Some(committed.rules_state.fst.clone());
 
@@ -1268,7 +1243,7 @@ DISCONNECTED",
                     (*colors.icy_0, *colors.icy_1)
                 },
                 RowType::BlockStage(_) => {
-                    (*colors.stage_0, *colors.stage_1)
+                    (*colors.fire_biome_0, *colors.fire_biome_1)
                 },
                 RowType::Lobby => {
                     let t = if y > 0 {
@@ -1305,33 +1280,28 @@ DISCONNECTED",
 
                 if let RowType::BlockStage(descr) = &row.row_type {
                     use crossy_multi_core::map::block_stage::BlockStageCell;
-                    let stage_colors = block_stage_colors_config();
+                    let stage_colors = crate::fire_biome::fire_biome_colors_config();
                     let px_y = y * 8;
                     for x in 0..20 {
                         let px = x * 8;
                         match descr.cells.cell(x) {
                             BlockStageCell::Wall => {
-                                draw_stage_wall(px, px_y, stage_colors);
+                                crate::fire_biome::draw_wall_tile(px, px_y, x, y, stage_colors);
                             }
                             BlockStageCell::NoBlock => {
-                                let base = if (x + y) % 2 == 0 { *stage_colors.no_block_0 } else { *stage_colors.no_block_1 };
-                                raylib_sys::DrawRectangle(px, px_y, 8, 8, base);
+                                crate::fire_biome::draw_bed_tile(px, px_y, x, y, stage_colors);
                             }
                             BlockStageCell::Lava => {
-                                raylib_sys::DrawRectangle(px, px_y, 8, 8, *stage_colors.lava_0);
-                                if (x + y) % 2 == 0 {
-                                    raylib_sys::DrawRectangle(px, px_y, 4, 4, *stage_colors.lava_1);
-                                    raylib_sys::DrawRectangle(px + 4, px_y + 4, 4, 4, *stage_colors.lava_1);
-                                }
-                                else {
-                                    raylib_sys::DrawRectangle(px + 4, px_y, 4, 4, *stage_colors.lava_1);
-                                    raylib_sys::DrawRectangle(px, px_y + 4, 4, 4, *stage_colors.lava_1);
-                                }
-                                let bubble_x = px + 1 + ((self.t / 7 + x * 3 + y) % 6);
-                                let bubble_y = px_y + 1 + ((self.t / 11 + x + y * 3) % 6);
-                                raylib_sys::DrawRectangle(bubble_x, bubble_y, 2, 2, *stage_colors.lava_glow);
+                                let top_of_fire = match self.session.game.map().block_stage_cell(round_id, crossy_multi_core::CoordPos::new(x, y - 1)) {
+                                    Some(BlockStageCell::Lava) => false,
+                                    _ => true,
+                                };
+                                crate::fire_biome::draw_fire_tile(px, px_y, x, y, self.t, top_of_fire, stage_colors);
                             }
-                            BlockStageCell::Floor => {},
+                            BlockStageCell::Floor => {
+                                let base = if (x + y) % 2 == 0 { col_0 } else { col_1 };
+                                crate::fire_biome::draw_path_tile(px, px_y, x, y, base, stage_colors);
+                            },
                         }
                     }
                 }
@@ -1527,7 +1497,7 @@ DISCONNECTED",
     // moving. No client state.
     unsafe fn draw_blocks(&self) { unsafe {
         use crossy_multi_core::blocks::{BlockMoveState, BLOCK_PUSH_TICKS};
-        let cfg = block_stage_colors_config();
+        let cfg = crate::fire_biome::fire_biome_colors_config();
         let view = self.view();
         for region in view.blocks.regions.iter() {
             let Some(region) = region else {
@@ -1538,7 +1508,7 @@ DISCONNECTED",
                 if let BlockMoveState::Bridge = block.move_state {
                     let px = block.pos.x * 8;
                     let py = block.pos.y * 8;
-                    draw_stage_bridge(px, py, cfg);
+                    crate::fire_biome::draw_bridge(px, py, self.t, cfg);
                     continue;
                 }
                 let mut x = block.pos.x as f32;
@@ -1548,7 +1518,7 @@ DISCONNECTED",
                     x += (target.x - block.pos.x) as f32 * t;
                     y += (target.y - block.pos.y) as f32 * t;
                 }
-                draw_stage_block((x * 8.0).round() as i32, (y * 8.0).round() as i32, cfg);
+                crate::fire_biome::draw_block((x * 8.0).round() as i32, (y * 8.0).round() as i32, cfg);
             }
         }
     }}
@@ -2120,106 +2090,6 @@ fn tile_centre(tile: crossy_multi_core::CoordPos) -> V2 {
 }
 
 // A flies minigame tongue, from a mouth to its tip.
-
-// Block/lava stage pieces, drawn in code from BlockStageColorsConfig so walls and pushable blocks look distinct
-// from the starting gate's block sprite.
-unsafe fn draw_stage_wall(px : i32, py : i32, cfg : &BlockStageColorsConfig) {
-    unsafe {
-        raylib_sys::DrawRectangle(px, py, 8, 8, *cfg.wall_base);
-        raylib_sys::DrawRectangle(px, py, 8, 1, *cfg.wall_light);
-        raylib_sys::DrawRectangle(px, py + 1, 1, 6, *cfg.wall_light);
-        raylib_sys::DrawRectangle(px, py + 7, 8, 1, *cfg.wall_dark);
-        raylib_sys::DrawRectangle(px + 7, py + 1, 1, 6, *cfg.wall_dark);
-        raylib_sys::DrawRectangle(px + 1, py + 3, 6, 1, *cfg.wall_dark);
-        raylib_sys::DrawRectangle(px + 3, py + 4, 1, 3, *cfg.wall_dark);
-        raylib_sys::DrawRectangle(px + 5, py + 4, 1, 3, *cfg.wall_dark);
-    }
-}
-
-unsafe fn draw_stage_block(px : i32, py : i32, cfg : &BlockStageColorsConfig) {
-    unsafe {
-        raylib_sys::DrawRectangle(px, py, 8, 8, *cfg.block_dark);
-        raylib_sys::DrawRectangle(px + 1, py + 1, 6, 6, *cfg.block_base);
-        raylib_sys::DrawRectangle(px + 1, py + 1, 6, 1, *cfg.block_light);
-        raylib_sys::DrawRectangle(px + 1, py + 1, 1, 6, *cfg.block_light);
-        raylib_sys::DrawRectangle(px + 2, py + 4, 4, 1, *cfg.block_dark);
-        raylib_sys::DrawRectangle(px + 4, py + 5, 1, 1, *cfg.block_dark);
-        raylib_sys::DrawRectangle(px + 6, py + 6, 1, 1, *cfg.block_dark);
-    }
-}
-
-// Small rocks used as the block/lava stage's NoBlock floor props (STAGE_ROCK_FRAMES variants). Drawn from the stage
-// palette so they sit with the biome's other tiles; flip mirrors them horizontally.
-unsafe fn stage_rock_rect(px : i32, py : i32, flipped : bool, x : i32, y : i32, w : i32, h : i32, col : raylib_sys::Color) {
-    unsafe {
-        let rx = if flipped { 8 - x - w } else { x };
-        raylib_sys::DrawRectangle(px + rx, py + y, w, h, col);
-    }
-}
-
-pub unsafe fn draw_stage_rock(px : i32, py : i32, variant : i32, flipped : bool) { unsafe {
-    let cfg = block_stage_colors_config();
-    let base = *cfg.wall_base;
-    let light = *cfg.wall_light;
-    let dark = *cfg.wall_dark;
-    let ember = *cfg.bridge_ember;
-    let v = variant.rem_euclid(crate::entities::STAGE_ROCK_FRAMES as i32);
-    match v {
-        0 => {
-            stage_rock_rect(px, py, flipped, 2, 4, 4, 3, dark);
-            stage_rock_rect(px, py, flipped, 2, 4, 3, 2, base);
-            stage_rock_rect(px, py, flipped, 3, 4, 2, 1, light);
-        }
-        1 => {
-            stage_rock_rect(px, py, flipped, 1, 5, 3, 2, dark);
-            stage_rock_rect(px, py, flipped, 1, 5, 2, 1, base);
-            stage_rock_rect(px, py, flipped, 2, 4, 1, 1, light);
-            stage_rock_rect(px, py, flipped, 5, 4, 2, 3, dark);
-            stage_rock_rect(px, py, flipped, 5, 4, 2, 2, base);
-            stage_rock_rect(px, py, flipped, 5, 4, 1, 1, light);
-        }
-        2 => {
-            stage_rock_rect(px, py, flipped, 1, 4, 5, 3, dark);
-            stage_rock_rect(px, py, flipped, 2, 3, 3, 1, base);
-            stage_rock_rect(px, py, flipped, 1, 4, 4, 2, base);
-            stage_rock_rect(px, py, flipped, 2, 4, 2, 1, light);
-            stage_rock_rect(px, py, flipped, 4, 5, 1, 1, dark);
-        }
-        3 => {
-            stage_rock_rect(px, py, flipped, 0, 6, 2, 1, dark);
-            stage_rock_rect(px, py, flipped, 2, 5, 2, 2, dark);
-            stage_rock_rect(px, py, flipped, 2, 5, 2, 1, base);
-            stage_rock_rect(px, py, flipped, 5, 6, 2, 1, dark);
-            stage_rock_rect(px, py, flipped, 3, 6, 1, 1, light);
-        }
-        4 => {
-            stage_rock_rect(px, py, flipped, 2, 5, 4, 2, dark);
-            stage_rock_rect(px, py, flipped, 3, 3, 2, 2, dark);
-            stage_rock_rect(px, py, flipped, 3, 4, 2, 2, base);
-            stage_rock_rect(px, py, flipped, 2, 5, 2, 1, base);
-            stage_rock_rect(px, py, flipped, 3, 4, 1, 1, light);
-        }
-        _ => {
-            stage_rock_rect(px, py, flipped, 1, 4, 4, 3, dark);
-            stage_rock_rect(px, py, flipped, 2, 3, 2, 1, base);
-            stage_rock_rect(px, py, flipped, 1, 4, 3, 2, base);
-            stage_rock_rect(px, py, flipped, 2, 4, 1, 1, light);
-            stage_rock_rect(px, py, flipped, 4, 5, 1, 1, ember);
-        }
-    }
-}}
-
-unsafe fn draw_stage_bridge(px : i32, py : i32, cfg : &BlockStageColorsConfig) {
-    unsafe {
-        raylib_sys::DrawRectangle(px, py, 8, 8, *cfg.bridge_base);
-        raylib_sys::DrawRectangle(px, py, 8, 1, *cfg.bridge_light);
-        raylib_sys::DrawRectangle(px, py + 7, 8, 1, *cfg.bridge_ember);
-        raylib_sys::DrawRectangle(px + 1, py + 2, 2, 2, *cfg.bridge_light);
-        raylib_sys::DrawRectangle(px + 5, py + 4, 2, 2, *cfg.bridge_light);
-        raylib_sys::DrawRectangle(px + 0, py + 3, 1, 1, *cfg.bridge_ember);
-        raylib_sys::DrawRectangle(px + 7, py + 2, 1, 1, *cfg.bridge_ember);
-    }
-}
 
 fn draw_tongue(mouth: V2, tip: V2) {
     unsafe {

@@ -42,6 +42,17 @@ pub struct ParticlesConfig {
     pub snowflake_max_radius: f32,
     pub snowflake_lifetime: i32,
 
+    // Fire biome ambient particles: chance per tick per visible fire cell of a new ember/soot mote.
+    pub fire_ember_spawn_chance: f32,
+    pub fire_soot_spawn_chance: f32,
+    pub fire_ember_rise: f32,
+    pub fire_soot_fall: f32,
+    pub fire_mote_drift: f32,
+    pub fire_mote_sway: f32,
+    pub fire_mote_sway_freq: f32,
+    pub fire_ember_lifetime: i32,
+    pub fire_soot_lifetime: i32,
+
     // A winner's crowns appear one at a time, crown_stagger_frames apart, and last crown_lifetime frames.
     pub crown_stagger_frames: i32,
     pub crown_lifetime: i32,
@@ -58,8 +69,9 @@ pub fn particles_config() -> &'static ParticlesConfig {
 pub struct PropsConfig {
     // Chance per tile of a foliage prop on path and lobby rows.
     pub foliage_chance: f32,
-    // Chance per tile of a small rock prop on a block stage's NoBlock floor.
-    pub stage_rock_chance: f32,
+    // Fire biome: chance per NoBlock bed tile of a vegetable prop, and per Wall tile of a runner-bean frame.
+    pub fire_biome_veg_chance: f32,
+    pub fire_biome_bean_chance: f32,
     // The flies arena: chance per tile of a foliage prop in its room, and on the grass round its walls.
     pub arena_foliage_chance: f32,
     pub arena_border_foliage_chance: f32,
@@ -202,6 +214,42 @@ impl PropController {
                     entities.snowflakes.create(Pos::Absolute(V2::new(x, row.y as f32 * 8.0 - 32.0)));
                 }
             }
+            if let RowType::BlockStage(descr) = &row.row.row_type {
+                use crossy_multi_core::map::block_stage::BlockStageCell;
+                for x in 0..20 {
+                    if descr.cells.cell(x) != BlockStageCell::Lava {
+                        continue;
+                    }
+                    Self::spawn_fire_motes(rand, self.t, row.y, x, entities);
+                }
+            }
+        }
+    }
+
+    // Announcing the fire biome: embers rise and soot drifts off each visible fire cell, keyed off tick/row/x so
+    // captures repeat frame for frame.
+    fn spawn_fire_motes(rand: FroggyRand, t: i32, row_y: i32, x: i32, entities: &mut EntityManager) {
+        let cfg = particles_config();
+        let cell_rand = rand.subrand((t, row_y, x));
+
+        if cell_rand.gen_unit("fire_ember") < cfg.fire_ember_spawn_chance {
+            let px = x as f32 * 8.0 + cell_rand.gen_unit("ember_x") * 8.0;
+            let py = row_y as f32 * 8.0 + 2.0 + cell_rand.gen_unit("ember_y") * 5.0;
+            let mote = entities.fire_motes.create(Pos::Absolute(V2::new(px, py)));
+            mote.kind = FireMoteKind::Ember;
+            mote.t_max = cfg.fire_ember_lifetime;
+            mote.drift = (cell_rand.gen_unit("ember_drift") - 0.5) * cfg.fire_mote_drift;
+            mote.seed = cell_rand.gen_unit("ember_seed") * std::f32::consts::TAU;
+        }
+
+        if cell_rand.gen_unit("fire_soot") < cfg.fire_soot_spawn_chance {
+            let px = x as f32 * 8.0 + cell_rand.gen_unit("soot_x") * 8.0;
+            let py = row_y as f32 * 8.0 + cell_rand.gen_unit("soot_y") * 8.0;
+            let mote = entities.fire_motes.create(Pos::Absolute(V2::new(px, py)));
+            mote.kind = FireMoteKind::Soot;
+            mote.t_max = cfg.fire_soot_lifetime;
+            mote.drift = (cell_rand.gen_unit("soot_drift") - 0.5) * cfg.fire_mote_drift;
+            mote.seed = cell_rand.gen_unit("soot_seed") * std::f32::consts::TAU;
         }
     }
 
@@ -365,25 +413,41 @@ impl PropController {
                         }
                     }
                 },
-                // Block/lava stages: small rocks on the NoBlock floor (their own biome props, not the path's flowers).
+                // Fire biome: vegetable crops on NoBlock beds, and runner-bean cane frames on wall tiles.
                 RowType::BlockStage(descr) => {
                     use crossy_multi_core::map::block_stage::BlockStageCell;
+                    let props = props_config();
                     for x in 0..20 {
-                        if descr.cells.cell(x) != BlockStageCell::NoBlock {
-                            continue;
-                        }
-                        if rand.gen_unit((x, self.gen_to, "prop")) < props_config().stage_rock_chance {
-                            let pos = Pos::new_coord(x, self.gen_to);
-                            let prop_id = entities.create_entity(Entity {
-                                id: 0,
-                                entity_type: EntityType::Prop,
-                                pos,
-                            });
-                            let rock = entities.props.get_mut(prop_id).unwrap();
-                            rock.sprite = "rocks";
-                            rock.image_index = rand.gen_usize_range((x, self.gen_to, "ii"), 0, STAGE_ROCK_FRAMES - 1) as i32;
-                            rock.flipped = rand.gen_unit((x, self.gen_to, "flip")) < 0.5;
-                            rock.dynamic_depth = Some(-100.0);
+                        match descr.cells.cell(x) {
+                            BlockStageCell::NoBlock => {
+                                if rand.gen_unit((x, self.gen_to, "fire_biome_veg")) < props.fire_biome_veg_chance {
+                                    let prop_id = entities.create_entity(Entity {
+                                        id: 0,
+                                        entity_type: EntityType::Prop,
+                                        pos: Pos::new_coord(x, self.gen_to),
+                                    });
+                                    let veg = entities.props.get_mut(prop_id).unwrap();
+                                    veg.sprite = "fire_veg";
+                                    veg.image_index = rand.gen_usize_range((x, self.gen_to, "fire_veg_ii"), 0, crate::fire_biome::FIRE_BIOME_VEG_FRAMES - 1) as i32;
+                                    veg.flipped = rand.gen_unit((x, self.gen_to, "fire_veg_flip")) < 0.5;
+                                    veg.dynamic_depth = Some(-100.0);
+                                }
+                            }
+                            BlockStageCell::Wall => {
+                                if rand.gen_unit((x, self.gen_to, "fire_biome_bean")) < props.fire_biome_bean_chance {
+                                    let prop_id = entities.create_entity(Entity {
+                                        id: 0,
+                                        entity_type: EntityType::Prop,
+                                        pos: Pos::new_coord(x, self.gen_to),
+                                    });
+                                    let beans = entities.props.get_mut(prop_id).unwrap();
+                                    beans.sprite = "fire_beans";
+                                    beans.image_index = rand.gen_usize_range((x, self.gen_to, "fire_bean_ii"), 0, crate::fire_biome::FIRE_BIOME_BEAN_FRAMES - 1) as i32;
+                                    beans.flipped = rand.gen_unit((x, self.gen_to, "fire_bean_flip")) < 0.5;
+                                    beans.dynamic_depth = Some(-1.0);
+                                }
+                            }
+                            _ => {}
                         }
                     }
                 },
@@ -446,6 +510,7 @@ pub enum EntityType {
     Dust,
     Crown,
     Snowflake,
+    FireMote,
     OutfitSwitcher,
     RaftSail,
 }
@@ -606,6 +671,7 @@ pub struct EntityManager {
     pub dust: EntityContainer<Dust>,
     pub crowns: EntityContainer<Crown>,
     pub snowflakes: EntityContainer<Snowflake>,
+    pub fire_motes: EntityContainer<FireMote>,
     pub outfit_switchers: EntityContainer<OutfitSwitcher>,
     pub raft_sails: EntityContainer<RaftSail>,
 }
@@ -623,6 +689,7 @@ macro_rules! map_over_entity {
             EntityType::Dust => $self.dust.$f($e),
             EntityType::Crown => $self.crowns.$f($e),
             EntityType::Snowflake => $self.snowflakes.$f($e),
+            EntityType::FireMote => $self.fire_motes.$f($e),
             EntityType::OutfitSwitcher => $self.outfit_switchers.$f($e),
             EntityType::RaftSail => $self.raft_sails.$f($e),
             EntityType::Unknown => {
@@ -645,6 +712,7 @@ impl EntityManager {
             dust: EntityContainer::<Dust>::new(EntityType::Dust),
             crowns: EntityContainer::<Crown>::new(EntityType::Crown),
             snowflakes: EntityContainer::<Snowflake>::new(EntityType::Snowflake),
+            fire_motes: EntityContainer::<FireMote>::new(EntityType::FireMote),
             outfit_switchers: EntityContainer::<OutfitSwitcher>::new(EntityType::OutfitSwitcher),
             raft_sails: EntityContainer::<RaftSail>::new(EntityType::RaftSail),
         }
@@ -689,13 +757,11 @@ impl EntityManager {
         self.dust.tick_visuals();
         self.crowns.tick_visuals();
         self.snowflakes.tick_visuals();
+        self.fire_motes.tick_visuals();
         self.outfit_switchers.tick_visuals();
         self.raft_sails.tick_visuals();
     }
 }
-
-// Small rock variants drawn in code (client::draw_stage_rock), used by block/lava stage props.
-pub const STAGE_ROCK_FRAMES : usize = 6;
 
 pub struct Prop {
     id : i32,
@@ -954,6 +1020,36 @@ impl Snowflake {
     }
 }
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum FireMoteKind {
+    Ember,
+    Soot,
+}
+
+pub struct FireMote {
+    pub id : i32,
+    pub pos: V2,
+    pub t: i32,
+    pub t_max: i32,
+    pub kind: FireMoteKind,
+    pub drift: f32,
+    pub seed: f32,
+}
+
+impl FireMote {
+    pub fn new(id: i32, pos: V2) -> Self {
+        Self {
+            id,
+            pos,
+            t: 0,
+            t_max: 1,
+            kind: FireMoteKind::Ember,
+            drift: 0.0,
+            seed: 0.0,
+        }
+    }
+}
+
 pub struct OutfitSwitcher {
     pub id : i32,
     pub pos: CoordPos,
@@ -997,8 +1093,11 @@ impl IsEntity for Prop {
 
     fn alive(&self, camera_y_max: f32) -> bool {
         // @Perf
-        let h = if self.sprite == "rocks" {
+        let h = if self.sprite == "fire_veg" {
             8
+        }
+        else if self.sprite == "fire_beans" {
+            12
         }
         else {
             crate::sprites::get_sprite(self.sprite)[0].height as i32
@@ -1019,13 +1118,17 @@ impl IsEntity for Prop {
     }
 
     fn draw(&self) {
-        if self.sprite == "rocks" {
+        if self.sprite == "fire_veg" || self.sprite == "fire_beans" {
             unsafe {
-                crate::client::draw_stage_rock(
-                    (self.pos.x as f32 * 8.0 + self.draw_offset.x) as i32,
-                    (self.pos.y as f32 * 8.0 + self.draw_offset.y) as i32,
-                    self.image_index,
-                    self.flipped);
+                let cfg = crate::fire_biome::fire_biome_colors_config();
+                let px = (self.pos.x as f32 * 8.0 + self.draw_offset.x) as i32;
+                let py = (self.pos.y as f32 * 8.0 + self.draw_offset.y) as i32;
+                if self.sprite == "fire_veg" {
+                    crate::fire_biome::draw_veg_prop(px, py, self.image_index, self.flipped, cfg);
+                }
+                else {
+                    crate::fire_biome::draw_runner_beans_prop(px, py, self.image_index, self.flipped, cfg);
+                }
             }
             return;
         }
@@ -1352,6 +1455,62 @@ impl IsEntity for Snowflake {
 
     fn alive(&self, _camera_y_max: f32) -> bool {
         self.t < particles_config().snowflake_lifetime
+    }
+}
+
+impl IsEntity for FireMote {
+    fn create(e: Entity) -> Self {
+        Self::new(e.id, e.pos.get_abs())
+    }
+
+    fn get(&self) -> Entity {
+        Entity {
+            id: self.id,
+            entity_type: EntityType::FireMote,
+            pos: Pos::Absolute(self.pos),
+        }
+    }
+
+    fn set_pos(&mut self, pos : Pos) {
+        if let Pos::Absolute(p) = pos {
+            self.pos = p;
+        }
+    }
+
+    fn get_depth(&self) -> i32 {
+        self.pos.y as i32 + 20
+    }
+
+    fn tick_visuals(&mut self) {
+        self.t += 1;
+        let cfg = particles_config();
+        match self.kind {
+            FireMoteKind::Ember => self.pos.y -= cfg.fire_ember_rise,
+            FireMoteKind::Soot => self.pos.y += cfg.fire_soot_fall,
+        }
+        self.pos.x += self.drift + ((self.t as f32 * cfg.fire_mote_sway_freq + self.seed).sin()) * cfg.fire_mote_sway;
+    }
+
+    fn draw(&self) {
+        unsafe {
+            let t = self.t as f32 / self.t_max.max(1) as f32;
+            let alpha = (1.0 - t).clamp(0.0, 1.0);
+            let (col, w, h) = match self.kind {
+                FireMoteKind::Ember => {
+                    let col = if self.seed > std::f32::consts::PI { crate::YELLOW } else { crate::ORANGE };
+                    (crate::sprites::with_opacity(col, alpha), 2, 2)
+                }
+                FireMoteKind::Soot => {
+                    let col = if self.seed > std::f32::consts::PI { crate::DARKGREY } else { crate::BLACK };
+                    (crate::sprites::with_opacity(col, alpha * 0.75), 2, 1)
+                }
+            };
+            raylib_sys::DrawRectangle(self.pos.x.round() as i32, self.pos.y.round() as i32, w, h, col);
+        }
+    }
+
+    fn alive(&self, _camera_y_max: f32) -> bool {
+        self.t < self.t_max
     }
 }
 

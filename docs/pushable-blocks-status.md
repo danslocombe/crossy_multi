@@ -109,3 +109,21 @@ interactive blocks.
 - Recent commits: plan, lobby pushes, stage design, stage implementation/verifier/mechanics, `blocks` scene,
   theming + NoBlock/rocks tuning.
 - Untracked storepage/`ducks_pc.md`/web-server files were already there before this work; left alone.
+
+
+## Fire biome presentation (branch `fire-biome`)
+
+Started the build-out from `docs/fire-biome.md` (chosen Identity 3, Runaway Compost Flare):
+
+- Client/config renamed to the fire biome: `FireBiomeColorsConfig` in `windows/src/fire_biome.rs`,
+  `RowColorsConfig.fire_biome_0/1` in `style.ini`; old `BlockStageColorsConfig`/`stage_0/1` keys gone.
+- Tiles drawn in `fire_biome.rs`: pale flagstone path (`Floor`), dark furrowed vegetable beds
+  (`NoBlock`) with crop props (`fire_veg`, 6 variants), hedgerow/chicken-wire walls, animated fire
+  trench with recessed top lip, teal iron crates and sunken ember-ringed bridges.
+- `PropController` spawns `fire_veg` crops on beds (`PropsConfig.fire_biome_veg_chance`) and runner-bean
+  cane frames on walls (`fire_biome_bean_chance`); old stage rock props removed.
+- Ambient `FireMote` particles (rising embers, drifting soot) spawn off visible fire cells in
+  `PropController::tick` keyed by tick/row/x, config in `ParticlesConfig` (`effects.ini`), ticked
+  in `EntityManager` and pruned in `Client::tick`.
+- Still to do: bunting/runner-bean planters second step, optional road-air-style smoke/heat fluid
+  field, bloom prepass fire glow, visual tuning against captures.

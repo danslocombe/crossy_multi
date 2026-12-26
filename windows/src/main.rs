@@ -60,6 +60,7 @@ mod draw_analysis;
 mod perf_log;
 mod snow;
 mod road_air;
+mod fire_biome;
 mod title_screen;
 mod raft;
 mod settings;
