@@ -130,6 +130,16 @@ impl AirField {
         }
     }
 
+    pub fn add_v(&mut self, x0: f32, y0: f32, x1: f32, y1: f32, v: f32) {
+        let (xs, ys) = self.cells_in(x0, y0, x1, y1);
+        for cy in ys {
+            for cx in xs.clone() {
+                let i = cy * self.w + cx;
+                self.v[i] += v;
+            }
+        }
+    }
+
     // Pulls the air within radius pixels of a world point towards velocity (u, v, cells a tick) by drag at the centre,
     // fading to nothing at the edge.
     pub fn drag_round(&mut self, center: V2, radius: f32, u: f32, v: f32, drag: f32) {
@@ -348,9 +358,10 @@ pub struct AirRenderer {
 }
 
 impl AirRenderer {
-    pub fn load() -> Self {
+    // shader_file: "road_air.fs" for solid banded fumes, "fire_smoke.fs" for soft-edged smoke.
+    pub fn load(shader_file: &str) -> Self {
         Self {
-            fumes_shader: FumesShader::load(),
+            fumes_shader: FumesShader::load(shader_file),
             haze_shader: HazeShader::load(),
             ground: unsafe { raylib_sys::LoadRenderTexture(160, 160) },
         }
@@ -477,8 +488,8 @@ struct FumesShader {
 }
 
 impl FumesShader {
-    fn load() -> Self {
-        let shader = load_shader("road_air.fs");
+    fn load(file: &str) -> Self {
+        let shader = load_shader(file);
         Self {
             shader,
             loc_fumes: location(shader, "fumes"),

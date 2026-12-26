@@ -192,7 +192,7 @@ pub struct RoadAirState {
 impl RoadAir {
     pub fn load() -> Self {
         Self {
-            renderer: AirRenderer::load(),
+            renderer: AirRenderer::load("road_air.fs"),
         }
     }
 }

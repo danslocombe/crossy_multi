@@ -19,6 +19,7 @@ use fields_iter::FieldsInspect;
 
 use crate::air_field::{AirField, AirRenderer, AirStepConfig, FumesDrawConfig, HazeDrawConfig};
 use crate::config_types::ConfigColor;
+use crate::entities::{EntityContainer, FireMote};
 use crate::player_local::PlayerLocal;
 
 const LEVEL_BOTTOM_ROW: i32 = 20;
@@ -37,11 +38,17 @@ pub struct FireBiomeAirConfig {
     // Per unbridged fire cell per tick.
     pub fire_smoke: f32,
     pub fire_heat: f32,
+    // Upward velocity added at the fire cells, and downward pull on cooled smoke (hot smoke is held up while
+    // temperature * smoke_heat is near 1).
+    pub fire_jet: f32,
+    pub smoke_fall: f32,
+    pub smoke_heat: f32,
 
-    // Rolling wind (cells a tick), like the foliage breeze.
+    // Rolling wind (cells a tick), like the foliage breeze, plus ambient vertical turbulence for eddies.
     pub wind_amp: f32,
     pub wind_period: f32,
     pub wind_wavelength: f32,
+    pub turbulence: f32,
 
     // Players: while hopping pull the air towards their velocity; landing pushes it out.
     pub player_radius: f32,
@@ -89,6 +96,22 @@ pub fn is_bridged(state: &GameState, x: i32, y: i32) -> bool {
         }
     }
     false
+}
+
+
+// Sample one bilinear field value at world pixel (x, y) in a grid of cell size `cell` and grid top `grid_top`.
+fn sample_world(field: &[f32], w: usize, h: usize, grid_top: f32, cell: f32, x: f32, y: f32) -> f32 {
+    let gx = (x / cell - 0.5).clamp(0.0, (w - 1) as f32);
+    let gy = ((y - grid_top) / cell - 0.5).clamp(0.0, (h - 1) as f32);
+    let x0 = gx.floor() as usize;
+    let y0 = gy.floor() as usize;
+    let x1 = (x0 + 1).min(w - 1);
+    let y1 = (y0 + 1).min(h - 1);
+    let fx = gx - x0 as f32;
+    let fy = gy - y0 as f32;
+    let a = field[y0 * w + x0] * (1.0 - fx) + field[y0 * w + x1] * fx;
+    let b = field[y1 * w + x0] * (1.0 - fx) + field[y1 * w + x1] * fx;
+    a * (1.0 - fy) + b * fy
 }
 
 struct FireAirBlock {
@@ -142,7 +165,7 @@ pub struct FireBiomeAirState {
 impl FireBiomeAir {
     pub fn load() -> Self {
         Self {
-            renderer: AirRenderer::load(),
+            renderer: AirRenderer::load("fire_smoke.fs"),
         }
     }
 
@@ -221,6 +244,7 @@ impl FireBiomeAirState {
         for block in self.blocks.iter_mut() {
             Self::add_fire_sources(block, map, view, round_id);
             Self::add_wind(block, cfg, self.t);
+            Self::add_smoke_fall(block, cfg);
             block.field.step(&AirStepConfig {
                 buoyancy: cfg.buoyancy,
                 vorticity: cfg.vorticity,
@@ -229,6 +253,23 @@ impl FireBiomeAirState {
                 scalar_keep: cfg.smoke_keep,
                 temperature_keep: cfg.temperature_keep,
             });
+        }
+    }
+
+    // Tracer motes (smoke/soot/embers) are carried by the same air velocity as the smoke field.
+    pub fn advect_motes(&self, motes: &mut EntityContainer<FireMote>) {
+        for mote in motes.inner.iter_mut() {
+            for block in self.blocks.iter() {
+                let field = &block.field;
+                if !field.contains_y(mote.pos.y) {
+                    continue;
+                }
+                let u = sample_world(&field.u, field.w, field.h, field.grid_top, field.cell, mote.pos.x, mote.pos.y);
+                let v = sample_world(&field.v, field.w, field.h, field.grid_top, field.cell, mote.pos.x, mote.pos.y);
+                mote.pos.x += u * field.cell;
+                mote.pos.y += v * field.cell;
+                break;
+            }
         }
     }
 
@@ -297,8 +338,24 @@ impl FireBiomeAirState {
                         cfg.fire_heat,
                         0.0,
                     );
+                    block.field.add_v(
+                        x as f32 * 8.0,
+                        row as f32 * 8.0,
+                        (x + 1) as f32 * 8.0,
+                        (row + 1) as f32 * 8.0,
+                        -cfg.fire_jet,
+                    );
                 }
             }
+        }
+    }
+
+    // Cooled smoke is heavier than warm smoke: once its heat has faded it sinks back, while hot smoke rises.
+    fn add_smoke_fall(block: &mut FireAirBlock, cfg: &FireBiomeAirConfig) {
+        for i in 0..block.field.scalar.len() {
+            let heat = (block.field.temperature[i] * cfg.smoke_heat).clamp(0.0, 1.0);
+            let heavy = block.field.scalar[i].clamp(0.0, 1.0) * (1.0 - heat);
+            block.field.v[i] += cfg.smoke_fall * heavy;
         }
     }
 
@@ -312,7 +369,10 @@ impl FireBiomeAirState {
             let world_y = block.field.grid_top + (cy as f32 + 0.5) * block.field.cell;
             let wind = (period_phase - world_y * k).sin() * cfg.wind_amp;
             for cx in 0..block.field.w {
-                block.field.u[cy * block.field.w + cx] += wind;
+                let world_x = (cx as f32 + 0.5) * block.field.cell;
+                let i = cy * block.field.w + cx;
+                block.field.u[i] += wind + (period_phase * 1.1 - world_y * k * 1.3 + world_x * 0.23).sin() * cfg.turbulence * 0.5;
+                block.field.v[i] += (period_phase * 1.6 + world_y * k * 0.7 + world_x * 0.17).sin() * cfg.turbulence;
             }
         }
     }

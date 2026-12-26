@@ -107,49 +107,54 @@ pub unsafe fn draw_wall_tile(px: i32, py: i32, col: i32, row: i32, bottom_of_wal
     }
 }
 
-// An animated fire trench tile. `top_of_fire` is true when the cell above is not fire, so the recessed dark lip is
-// drawn along the top of the trench only; `bottom_of_fire` leaves a dark charred edge at the bottom of the pit.
-pub unsafe fn draw_fire_tile(px: i32, py: i32, col: i32, row: i32, tick: i32, top_of_fire: bool, bottom_of_fire: bool, cfg: &FireBiomeColorsConfig) {
+// The charred base of a fire trench tile. The animated flames are drawn later, after the heat shimmer, by
+// draw_fire_flames_tile so the shimmer bends the ground and trench but not the flames themselves.
+pub unsafe fn draw_fire_tile(px: i32, py: i32, top_of_fire: bool, cfg: &FireBiomeColorsConfig) {
     unsafe {
-        // Dark charred trench bed.
         raylib_sys::DrawRectangle(px, py, 8, 8, *cfg.char_bed);
-
-        let start_y = if top_of_fire { 2 } else { 0 };
         if top_of_fire {
             // Recessed 2px dark lip at the top of the trench, with a faint ember bounce under it.
             raylib_sys::DrawRectangle(px, py, 8, 2, *cfg.wall_dark);
             raylib_sys::DrawRectangle(px, py + 1, 8, 1, lerp_color_rgba(*cfg.wall_dark, *cfg.lava_0, 0.28));
         }
+    }
+}
 
-        let flame_top = start_y + 1;
-        let flame_bottom = if bottom_of_fire { 7 } else { 8 };
-        if flame_bottom <= flame_top {
+// Cohesive animated flames over a fire trench tile: 1px columns of layered red/orange/yellow flame with travelling
+// waves (global x so adjacent tiles connect), so tongues lick upward smoothly instead of jittering per pixel/tile.
+pub unsafe fn draw_fire_flames_tile(px: i32, py: i32, col: i32, row: i32, tick: i32, top_of_fire: bool, bottom_of_fire: bool, cfg: &FireBiomeColorsConfig) {
+    unsafe {
+        let start_y = if top_of_fire { 1 } else { 0 };
+        let base_y = if bottom_of_fire { 7 } else { 8 };
+        if base_y <= start_y + 1 {
             return;
         }
+        // Let the top of a fire trench lick a few pixels above the rim (small 1px tongues, not blocks).
+        let max_h = if top_of_fire { (base_y - start_y) as f32 + 3.0 } else { (base_y - start_y) as f32 };
+        let t = tick as f32;
+        let red = *cfg.lava_0;
+        let orange = *cfg.lava_1;
+        let yellow = *cfg.lava_glow;
 
-        // Outer red flame bed: 2px-wide lobes with a gentle undulating top edge (no 1px stripes).
-        let phase = tick as f32 * 0.16 + col as f32 * 1.37 + row as f32 * 2.13;
-        for lobe in 0..4 {
-            let wave = (phase + lobe as f32 * 1.7).sin();
-            let off = if wave > 0.0 { 0 } else { 1 };
-            let top = flame_top + off;
-            if top < flame_bottom {
-                raylib_sys::DrawRectangle(px + lobe * 2, py + top, 2, flame_bottom - top, *cfg.lava_0);
+        for i in 0..8 {
+            let wx = (col * 8 + i) as f32;
+            let wy = (row * 8) as f32;
+            let p1 = wx * 0.55 - t * 0.38 + wy * 0.10;
+            let p2 = wx * 1.15 + t * 0.24 - wy * 0.06;
+            let wave = p1.sin() * 0.62 + p2.sin() * 0.38;
+            let h_red = ((max_h * 0.50) + max_h * 0.45 * wave).round().clamp(1.0, max_h) as i32;
+            let x = px + i;
+            raylib_sys::DrawRectangle(x, py + base_y - h_red, 1, h_red, red);
+
+            let wave2 = (p1 + 0.7).sin() * 0.60 + (p2 + 0.4).sin() * 0.40;
+            let h_orange = ((max_h * 0.34) + max_h * 0.32 * wave2).round().clamp(1.0, h_red as f32) as i32;
+            raylib_sys::DrawRectangle(x, py + base_y - h_orange, 1, h_orange, orange);
+
+            // Yellow cores only on the hotter tongues, so they don't form a continuous stripe.
+            if (p1 * 1.7 + 1.3).sin() > 0.15 {
+                let h_yellow = ((h_orange as f32 * 0.55).round().max(1.0) as i32).min(h_orange);
+                raylib_sys::DrawRectangle(x, py + base_y - h_yellow, 1, h_yellow, yellow);
             }
-        }
-
-        // Orange mid-flame band, inset from the red rim.
-        let orange_y = flame_top + 1;
-        let orange_bottom = if bottom_of_fire { flame_bottom } else { flame_bottom - 1 };
-        if orange_bottom > orange_y {
-            raylib_sys::DrawRectangle(px + 1, py + orange_y, 6, orange_bottom - orange_y, *cfg.lava_1);
-        }
-
-        // Lower-centre yellow hot spots, flickering between two positions.
-        let core_y = (orange_bottom - 2).max(orange_y);
-        if orange_bottom > core_y {
-            let core_x = 3 + if (phase * 1.4).sin() > 0.0 { 0 } else { 1 };
-            raylib_sys::DrawRectangle(px + core_x, py + core_y, 2, (orange_bottom - core_y).min(2), *cfg.lava_glow);
         }
     }
 }

@@ -138,3 +138,5 @@ Block/bridge art changed from the teal iron crate to a plump hessian compost sac
 Fire biome steady-state foliage added: rope-based leafy veg clumps on beds and runner-bean vines on side hedges (`FireBiomeFoliage`).
 
 Fire air fluid sim added (`fire_air.rs` + shared `air_field.rs`): row-band smoke/temperature grids over visible fire stages, smoke bands and heat shimmer, shared solver with road air.
+
+Fire/smoke look pass: traveling-wave flame tongues drawn after heat shimmer, smooth smoke shader, smoke jet/fall/turbulence and field-advected FireMotes.

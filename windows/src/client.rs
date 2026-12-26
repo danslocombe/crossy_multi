@@ -724,6 +724,7 @@ impl Client {
             self.scene.world.grass.tick(self.session.game.map(), view.get_round_id(), self.session.camera.y as i32 / 8, &self.scene.world.entities.players.inner, &self.scene.world.entities.cars.inner);
             self.scene.world.fire_biome_foliage.tick(self.session.game.map(), view.get_round_id(), self.session.camera.y as i32 / 8, &self.scene.world.entities.players.inner);
             self.scene.world.fire_air.tick(self.session.game.map(), view, self.session.camera.y as i32 / 8, &self.scene.world.entities.players.inner);
+            self.scene.world.fire_air.advect_motes(&mut self.scene.world.entities.fire_motes);
         }
         {
             let _b = crate::timed_block!("WearTick");
@@ -891,7 +892,6 @@ impl Client {
                 use crossy_multi_core::map::block_stage::BlockStageCell;
                 let view = self.view();
                 let screen_y = self.session.camera.y as i32 / 8;
-                let color = sprites::with_opacity(*cfg.fire_glow_color, cfg.fire_glow_opacity);
                 let rows = self.session.game.map().get_row_view(view.get_round_id(), screen_y);
                 for row in &rows {
                     if let RowType::BlockStage(descr) = &row.row.row_type {
@@ -899,14 +899,17 @@ impl Client {
                             if descr.cells.cell(x) != BlockStageCell::Lava || crate::fire_air::is_bridged(view, x, row.y) {
                                 continue;
                             }
+                            let flicker = 0.85 + 0.15 * (self.ui.visual_effects.t as f32 * 0.35 + x as f32 * 1.7 + row.y as f32 * 0.9).sin();
+                            let color = sprites::with_opacity(*cfg.fire_glow_color, cfg.fire_glow_opacity * flicker);
                             let p = V2::new(x as f32 * 8.0 + 4.0, row.y as f32 * 8.0 + 4.0);
                             raylib_sys::DrawCircleV(to_vector2(p), cfg.fire_glow_radius, color);
                         }
                     }
                 }
+                let ember_color = sprites::with_opacity(*cfg.fire_glow_color, cfg.fire_glow_opacity);
                 for mote in self.scene.world.entities.fire_motes.inner.iter() {
                     if mote.kind == crate::entities::FireMoteKind::Ember {
-                        raylib_sys::DrawCircleV(to_vector2(mote.pos), 1.0, color);
+                        raylib_sys::DrawCircleV(to_vector2(mote.pos), 1.0, ember_color);
                     }
                 }
             }
@@ -1336,11 +1339,7 @@ DISCONNECTED",
                                     Some(BlockStageCell::Lava) => false,
                                     _ => true,
                                 };
-                                let bottom_of_fire = match map.block_stage_cell(round_id, crossy_multi_core::CoordPos::new(x, y + 1)) {
-                                    Some(BlockStageCell::Lava) => false,
-                                    _ => true,
-                                };
-                                crate::fire_biome::draw_fire_tile(px, px_y, x, y, self.t, top_of_fire, bottom_of_fire, stage_colors);
+                                crate::fire_biome::draw_fire_tile(px, px_y, top_of_fire, stage_colors);
                             }
                             BlockStageCell::Floor => {
                                 let base = if (x + y) % 2 == 0 { col_0 } else { col_1 };
@@ -1537,6 +1536,35 @@ DISCONNECTED",
         }
     }}
 
+    // The fire biome's animated flames, drawn after the haze so the shimmer warps the trench and ground but not the
+    // flames. Bridged cells are skipped (the bridge covers them).
+    unsafe fn draw_fire_biome_flames(&self, screen_y: i32) { unsafe {
+        use crossy_multi_core::map::block_stage::BlockStageCell;
+        let view = self.view();
+        let map = self.session.game.map();
+        let round_id = view.get_round_id();
+        let cfg = crate::fire_biome::fire_biome_colors_config();
+        let rows = map.get_row_view(round_id, screen_y);
+        for row in &rows {
+            if let RowType::BlockStage(descr) = &row.row.row_type {
+                for x in 0..20 {
+                    if descr.cells.cell(x) != BlockStageCell::Lava || crate::fire_air::is_bridged(view, x, row.y) {
+                        continue;
+                    }
+                    let top_of_fire = match map.block_stage_cell(round_id, crossy_multi_core::CoordPos::new(x, row.y - 1)) {
+                        Some(BlockStageCell::Lava) => false,
+                        _ => true,
+                    };
+                    let bottom_of_fire = match map.block_stage_cell(round_id, crossy_multi_core::CoordPos::new(x, row.y + 1)) {
+                        Some(BlockStageCell::Lava) => false,
+                        _ => true,
+                    };
+                    crate::fire_biome::draw_fire_flames_tile(x * 8, row.y * 8, x, row.y, self.t, top_of_fire, bottom_of_fire, cfg);
+                }
+            }
+        }
+    }}
+
     // Pushable blocks and lava bridges (core's blocks.rs), from the view: styled tiles sliding between tiles while
     // moving. No client state.
     unsafe fn draw_blocks(&self) { unsafe {
@@ -1730,6 +1758,7 @@ DISCONNECTED",
         let camera_target = V2::new(camera.target.x, camera.target.y);
         self.gfx.road_air.draw_haze(&self.scene.world.road_air, camera_target, self.ui.visual_effects.t as f32);
         self.gfx.fire_air.draw_haze(&self.scene.world.fire_air, camera_target, self.ui.visual_effects.t as f32);
+        self.draw_fire_biome_flames(screen_y);
         if let Some(scene) = reflection {
             self.gfx.reflection.draw_ice(&self.ice_tiles(screen_y), scene, self.ui.visual_effects.t as f32);
         }

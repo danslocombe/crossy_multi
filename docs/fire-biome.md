@@ -205,3 +205,21 @@ textures and shaders with road air via new `windows/src/air_field.rs`:
   player hop drag and landing push mirror road air. Smoke draws in bands before entities and heat shimmers the
   ground over the fire stage rows via `Client::draw_heat_prepass`.
 - Config: `[FireBiomeAirConfig]` in `effects.ini`.
+
+## Fire/smoke look pass
+
+- **Flames** are no longer a per-tile checker texture: `draw_fire_flames_tile` in `fire_biome.rs` draws 1px
+  columns of layered red/orange/yellow with two travelling waves in global x, so tongues lick upward smoothly
+  and connect across tiles. Flames draw after the heat shimmer (so the shimmer doesn't jitter them), extend a few
+  pixels above the top rim on the top row, and skip bridged cells. Bloom glow on fire cells flickers slightly per
+  tick.
+- **Smoke** uses a new soft shader `resources/shaders/fire_smoke.fs` (smooth density/alpha ramps instead of road
+  air's solid bands, with a little warm tint near heat). The fire air grid now covers 8 air rows above the stage;
+  fire cells emit smoke/heat plus an upward jet (`fire_jet`), cooled smoke sinks (`smoke_fall`, held up by
+  `smoke_heat`), and there is ambient vertical turbulence (`turbulence`) plus stronger vorticity for eddies.
+  `FireMote` particles are also carried by the field velocity (`FireBiomeAirState::advect_motes`).
+- Tuned from probe captures of a stage at mid-screen (`tmp/scenes/fire_air_probe6/` and `fire_air_probe_final/`):
+  wind `0.001` (slow drift), buoyancy `0.02`, smoke_keep `0.985`, temperature_keep `0.95`, smoke_fall `0.008`,
+  vorticity `0.85`, turbulence `0.0015`; shimmer reduced to `shift_px = 2.5`, `wave_speed = 0.16`.
+- Note: `blocks` scene at tick 1 has the fire row at the very top edge of the screen, so most of its plume rises
+  off-screen there; a climbing probe shows the full plume.
