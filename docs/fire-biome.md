@@ -223,3 +223,11 @@ textures and shaders with road air via new `windows/src/air_field.rs`:
   vorticity `0.85`, turbulence `0.0015`; shimmer reduced to `shift_px = 2.5`, `wave_speed = 0.16`.
 - Note: `blocks` scene at tick 1 has the fire row at the very top edge of the screen, so most of its plume rises
   off-screen there; a climbing probe shows the full plume.
+
+## Status check (accepted steady-state look)
+
+The creator likes the current motes + flow + smoke:
+- `FireMote` particles (embers/soot/smoke puffs, field-advected) and the fire air flow/plume read well.
+- Soft `fire_smoke.fs` shader, jet + buoyancy + cooled-smoke fall + turbulence/vorticity is the accepted smoke basis.
+- Next iteration is the **flames themselves**: the current 1px-column travelling-wave fill still reads as a flat
+  two-dimensional sinusoidal ribbon; needs a more fire-like layered/tongue silhouette.

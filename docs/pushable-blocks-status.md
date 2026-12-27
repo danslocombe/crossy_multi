@@ -140,3 +140,5 @@ Fire biome steady-state foliage added: rope-based leafy veg clumps on beds and r
 Fire air fluid sim added (`fire_air.rs` + shared `air_field.rs`): row-band smoke/temperature grids over visible fire stages, smoke bands and heat shimmer, shared solver with road air.
 
 Fire/smoke look pass: traveling-wave flame tongues drawn after heat shimmer, smooth smoke shader, smoke jet/fall/turbulence and field-advected FireMotes.
+
+Accepted smoke/motes/flow basis. Next: iterate flames away from flat sinusoidal columns toward layered fire tongues.
