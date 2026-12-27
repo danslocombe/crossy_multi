@@ -142,3 +142,5 @@ Fire air fluid sim added (`fire_air.rs` + shared `air_field.rs`): row-band smoke
 Fire/smoke look pass: traveling-wave flame tongues drawn after heat shimmer, smooth smoke shader, smoke jet/fall/turbulence and field-advected FireMotes.
 
 Accepted smoke/motes/flow basis. Next: iterate flames away from flat sinusoidal columns toward layered fire tongues.
+
+Flames iterated: layered per-pixel curling tongues (red/orange/yellow depth layers + white-hot core) instead of flat sinusoidal columns.

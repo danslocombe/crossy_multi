@@ -120,8 +120,9 @@ pub unsafe fn draw_fire_tile(px: i32, py: i32, top_of_fire: bool, cfg: &FireBiom
     }
 }
 
-// Cohesive animated flames over a fire trench tile: 1px columns of layered red/orange/yellow flame with travelling
-// waves (global x so adjacent tiles connect), so tongues lick upward smoothly instead of jittering per pixel/tile.
+// Cohesive animated flames over a fire trench tile: three depth layers (red back, orange mid, yellow front)
+// computed per pixel from swaying, tapering tongues of noise in global x, so flames curl, overlap and taper to
+// pointed tips instead of reading as a flat vertical-column sine texture.
 pub unsafe fn draw_fire_flames_tile(px: i32, py: i32, col: i32, row: i32, tick: i32, top_of_fire: bool, bottom_of_fire: bool, cfg: &FireBiomeColorsConfig) {
     unsafe {
         let start_y = if top_of_fire { 1 } else { 0 };
@@ -129,31 +130,55 @@ pub unsafe fn draw_fire_flames_tile(px: i32, py: i32, col: i32, row: i32, tick: 
         if base_y <= start_y + 1 {
             return;
         }
-        // Let the top of a fire trench lick a few pixels above the rim (small 1px tongues, not blocks).
-        let max_h = if top_of_fire { (base_y - start_y) as f32 + 3.0 } else { (base_y - start_y) as f32 };
+        // Top-row tongues lick a few pixels above the rim; lower rows fill their tile.
+        let max_h = if top_of_fire {
+            base_y as f32 - start_y as f32 + 4.0
+        }
+        else {
+            (base_y - start_y) as f32
+        };
         let t = tick as f32;
-        let red = *cfg.lava_0;
-        let orange = *cfg.lava_1;
-        let yellow = *cfg.lava_glow;
 
-        for i in 0..8 {
-            let wx = (col * 8 + i) as f32;
-            let wy = (row * 8) as f32;
-            let p1 = wx * 0.55 - t * 0.38 + wy * 0.10;
-            let p2 = wx * 1.15 + t * 0.24 - wy * 0.06;
-            let wave = p1.sin() * 0.62 + p2.sin() * 0.38;
-            let h_red = ((max_h * 0.50) + max_h * 0.45 * wave).round().clamp(1.0, max_h) as i32;
-            let x = px + i;
-            raylib_sys::DrawRectangle(x, py + base_y - h_red, 1, h_red, red);
+        // layer: (height fraction, color, phase, sway, speed)
+        let colors = [*cfg.lava_0, *cfg.lava_1, *cfg.lava_glow];
+        let heights = [1.0, 0.72, 0.46];
+        let phases = [0.0, 1.7, 3.1];
+        let sways = [1.9, 1.5, 1.1];
+        let speeds = [0.16, 0.23, 0.31];
 
-            let wave2 = (p1 + 0.7).sin() * 0.60 + (p2 + 0.4).sin() * 0.40;
-            let h_orange = ((max_h * 0.34) + max_h * 0.32 * wave2).round().clamp(1.0, h_red as f32) as i32;
-            raylib_sys::DrawRectangle(x, py + base_y - h_orange, 1, h_orange, orange);
+        for layer in 0..3 {
+            let layer_h = max_h * heights[layer];
+            let max_px = layer_h.floor().max(1.0) as i32;
+            let color = colors[layer];
+            let phase = phases[layer];
+            let sway_amp = sways[layer];
+            let speed = speeds[layer];
 
-            // Yellow cores only on the hotter tongues, so they don't form a continuous stripe.
-            if (p1 * 1.7 + 1.3).sin() > 0.15 {
-                let h_yellow = ((h_orange as f32 * 0.55).round().max(1.0) as i32).min(h_orange);
-                raylib_sys::DrawRectangle(x, py + base_y - h_yellow, 1, h_yellow, yellow);
+            for hp in 1..=max_px {
+                let h = (hp as f32 - 0.5) / layer_h;
+                if h > 1.0 {
+                    continue;
+                }
+                let y = py + base_y - hp;
+                for xi in 0..8 {
+                    let wx = (col * 8 + xi) as f32;
+                    let wy = (row * 8) as f32;
+                    // Sway grows with height so tongues lean and curl, anchored at the trench base.
+                    let sway = (h * h) * sway_amp * (t * speed + phase + wx * 0.22 + wy * 0.03).sin()
+                        + h * sway_amp * 0.35 * (t * (speed * 1.7) + hp as f32 * 0.55 + wx * 0.45 + phase * 1.7).sin();
+                    let sx = wx + sway;
+                    let lobe_1 = 0.5 + 0.5 * (sx * 0.78 + t * 0.17 + phase + h * 0.5).sin();
+                    let lobe_2 = 0.5 + 0.5 * (sx * 1.83 - t * 0.23 + phase * 2.1 - h * 0.9).sin();
+                    let n = lobe_1 * 0.65 + lobe_2 * 0.35;
+                    let threshold = 0.10 + 0.82 * h;
+                    if n > threshold {
+                        raylib_sys::DrawRectangle(px + xi, y, 1, 1, color);
+                    }
+                    // A few white-hot pixels low in the front layer.
+                    if layer == 2 && h < 0.42 && n > threshold + 0.24 {
+                        raylib_sys::DrawRectangle(px + xi, y, 1, 1, lerp_color_rgba(color, crate::WHITE, 0.55));
+                    }
+                }
             }
         }
     }

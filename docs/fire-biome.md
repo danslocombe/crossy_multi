@@ -231,3 +231,14 @@ The creator likes the current motes + flow + smoke:
 - Soft `fire_smoke.fs` shader, jet + buoyancy + cooled-smoke fall + turbulence/vorticity is the accepted smoke basis.
 - Next iteration is the **flames themselves**: the current 1px-column travelling-wave fill still reads as a flat
   two-dimensional sinusoidal ribbon; needs a more fire-like layered/tongue silhouette.
+
+## Flame iteration
+
+Replaced the flat per-column travelling-wave flames with a layered per-pixel flame field in
+`fire_biome::draw_fire_flames_tile`:
+- Three depth layers: red back (tall), orange mid, yellow front (short), each computed per pixel from
+  swaying, tapering noise lobes in global x with its own phase/speed, so tongues lean, curl, taper to
+  points and overlap each other; a few white-hot pixels sit low in the front layer.
+- Top-row flames still lick a few pixels above the rim, drawn after the heat shimmer and skipped on
+  bridged cells; bloom glow flickers per cell.
+- Checked with probe captures at a mid-screen stage: `tmp/scenes/fire_flame_probe1/start_16/170/180_zoom.png`.
